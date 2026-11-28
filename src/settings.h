@@ -114,6 +114,31 @@ struct Settings {
     bool   logPrivate    = false;    // app-wide: wallpaper names, track titles and the weather place unmasked in the log
 };
 
+// One row per Overlook.ini key: its name, where it may be set, the Settings field it fills and,
+// for numbers, the range it is clamped to. Defaults live only in Settings{} above. The reader loops
+// over this table; the settings window takes its defaults and app-wide flags from it; --ini-test
+// checks the table, the reader and the default ini against each other.
+enum class KeyType {
+    Bool, Num, Str, Color,
+    Special,   // read by its own code in settings.cpp (WeatherMaxWidth, CentreOn, WeatherUnits, ...)
+};
+struct KeyDef {
+    const wchar_t* name;
+    KeyType type;
+    bool appWide;                           // read from [Clock] only; otherwise [Monitor <which>] can override it
+    bool inDefaultIni;                      // written by WriteDefaultIni (Show and the Debug* keys are not)
+    bool   Settings::*b = nullptr;          // the field: exactly one of these is set
+    double Settings::*n = nullptr;
+    std::wstring Settings::*s = nullptr;
+    COLORREF Settings::*c = nullptr;
+    int    Settings::*i = nullptr;
+    double lo = 0, hi = 0;                  // Num (and WeatherMaxWidth): the clamp
+    const wchar_t* specialDef = nullptr;    // Special with a bool field: the default as ini text ("C", "ink"...)
+};
+const KeyDef* SettingKeys(size_t* count);
+const KeyDef* FindKey(const std::wstring& name);   // case-insensitive; nullptr if unknown
+std::wstring DefaultText(const KeyDef& k);         // Settings{}'s value as ini text ("1", "16.5", "#FFFFFF", "C")
+
 std::wstring DataDir();   // where Overlook.ini, .log and .weather.ini live: the exe's folder, or %APPDATA%\Overlook if it can't be written
 std::wstring ExeBase();   // DataDir() + the exe's name without ".exe"
 std::wstring IniPath();
@@ -126,6 +151,7 @@ Settings LoadSettingsFrom(const std::wstring& path);   // the same from any file
 std::vector<std::wstring> MonitorSections();
 // base with the keys of [Monitor <spec>] applied (app-wide keys stay as in base).
 Settings MonitorSettings(const Settings& base, const std::wstring& spec);
+Settings MonitorSettingsFrom(const std::wstring& path, const Settings& base, const std::wstring& spec);   // the same from any file
 void SaveBool(const wchar_t* key, bool v);
 void SaveString(const wchar_t* key, const std::wstring& v);   // into [Clock]
 bool SaveStringTo(const std::wstring& path, const wchar_t* key, const std::wstring& v);   // the same into any file, keeping its encoding

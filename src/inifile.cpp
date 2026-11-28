@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <cmath>
 #include <cwctype>
 #include <string>
 #include <vector>
@@ -440,6 +441,231 @@ void RunCase(Report& r, const std::string& label, const std::vector<char>& orig,
     r.Check(d.Bytes().size() >= 2 && d.Bytes()[0] == orig[0] && d.Bytes()[1] == orig[1], label + ": encoding/BOM unchanged");
 }
 
+// ---- the key table (settings.h) against the reader and the default ini
+
+bool SameField(const KeyDef& k, const Settings& a, const Settings& b) {
+    if (k.b) return a.*k.b == b.*k.b;
+    if (k.n) return a.*k.n == b.*k.n;
+    if (k.s) return a.*k.s == b.*k.s;
+    if (k.c) return a.*k.c == b.*k.c;
+    if (k.i) return a.*k.i == b.*k.i;
+    return false;
+}
+
+std::wstring Fmt(double v) {
+    wchar_t buf[64];
+    swprintf_s(buf, L"%g", v);
+    return buf;
+}
+
+// A value that reads as something other than the default.
+std::wstring AltText(const KeyDef& k) {
+    const Settings d;
+    if (k.specialDef) return _wcsicmp(k.specialDef, L"C") == 0 ? L"F" : _wcsicmp(k.specialDef, L"ink") == 0 ? L"colon" : L"beta";
+    if (k.b) return d.*k.b ? L"0" : L"1";
+    if (k.s) return L"zz test";
+    if (k.c) return L"#123456";
+    if (k.i) return L"61";
+    for (double f : { 0.37, 0.61 }) {
+        const double v = std::round((k.lo + (k.hi - k.lo) * f) * 10) / 10;
+        if (v != d.*k.n) return Fmt(v);
+    }
+    return L"?";
+}
+
+void WriteText(const std::wstring& path, const std::wstring& text) { WriteFileReplace(path, ToBytes(text, CP_UTF8)); }
+
+std::vector<std::wstring> SectionKeys(const IniDoc& d, const std::wstring& section) {
+    std::vector<std::wstring> keys;
+    std::wstring sec;
+    for (const auto& l : IniTestAccess::Lines(d)) {
+        const Parsed p = Parse(l.text);
+        if (p.kind == Kind::Header) sec = p.name;
+        else if (p.kind == Kind::Key && _wcsicmp(sec.c_str(), section.c_str()) == 0) keys.push_back(p.name);
+    }
+    return keys;
+}
+
+// The clamps as they were when the table was introduced: a table typo can't change one unnoticed.
+struct Range { const wchar_t* key; double lo, hi; };
+const Range kClampsBefore[] = {
+    { L"VerticalPosition", 0, 100 }, { L"HorizontalOffset", -10000, 10000 }, { L"TimeSize", 4, 1000 },
+    { L"DateSize", 4, 400 }, { L"Gap", -500, 1000 }, { L"TimeLetterSpacing", -50, 100 }, { L"DateLetterSpacing", -50, 100 },
+    { L"Opacity", 0, 100 }, { L"BrightThreshold", 0, 100 }, { L"Tint", 0, 100 }, { L"ShadowOpacity", 0, 100 },
+    { L"ShadowBlur", 0, 100 }, { L"ShadowOffsetY", -100, 100 }, { L"FeelsLikeDiff", 0, 50 }, { L"WindThreshold", 0, 500 },
+    { L"SunHours", 0, 24 }, { L"WeatherMaxWidth", 50, 1000 }, { L"PixelShiftRange", 1, 20 }, { L"NightOpacity", 0, 100 },
+    { L"UVThreshold", 0, 20 }, { L"NowPlayingLinger", 0, 3600 }, { L"NowPlayingPausedOpacity", 0, 100 },
+    { L"SecondaryOpacity", 0, 100 }, { L"WeatherSize", 4, 400 }, { L"WeatherGap", -500, 1000 }, { L"RainThreshold", 0, 100 },
+    { L"WeatherEffectsOpacity", 0, 100 }, { L"TransitionMs", 0, 5000 }, { L"OpticalCentring", 0, 100 },
+    { L"RainHours", 1, 48 }, { L"DebugWind", -60, 60 }, { L"DebugDensity", 25, 200 },
+};
+
+void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defPath) {
+    size_t n = 0;
+    const KeyDef* keys = SettingKeys(&n);
+    const Settings def;
+
+    // The table itself: unique names, one field per row, no field twice.
+    {
+        std::string bad;
+        for (size_t a = 0; a < n; ++a) {
+            const KeyDef& k = keys[a];
+            const int fields = !!k.b + !!k.n + !!k.s + !!k.c + !!k.i;
+            if (fields != 1) bad += " " + Narrow(k.name) + "(fields)";
+            if (k.type == KeyType::Num && !(k.lo < k.hi)) bad += " " + Narrow(k.name) + "(range)";
+            for (size_t b = a + 1; b < n; ++b) {
+                const KeyDef& o = keys[b];
+                if (_wcsicmp(k.name, o.name) == 0) bad += " " + Narrow(k.name) + "(name twice)";
+                if ((k.b && k.b == o.b) || (k.n && k.n == o.n) || (k.s && k.s == o.s) || (k.c && k.c == o.c) || (k.i && k.i == o.i))
+                    bad += " " + Narrow(k.name) + "/" + Narrow(o.name) + "(same field)";
+            }
+        }
+        r.Check(bad.empty(), "table: " + std::to_string(n) + " keys, unique names and fields" + (bad.empty() ? "" : ":" + bad));
+    }
+
+    // An empty file reads as Settings{}, and so does every key written as DefaultText.
+    {
+        const std::wstring p = dir + L"\\t-empty.ini";
+        WriteText(p, L"[Clock]\r\n");
+        const Settings s = LoadSettingsFrom(p);
+        std::wstring all = L"[Clock]\r\n";
+        for (size_t a = 0; a < n; ++a) all += std::wstring(keys[a].name) + L"=" + DefaultText(keys[a]) + L"\r\n";
+        const std::wstring p2 = dir + L"\\t-defaulttext.ini";
+        WriteText(p2, all);
+        const Settings s2 = LoadSettingsFrom(p2);
+        std::string bad, bad2;
+        for (size_t a = 0; a < n; ++a) {
+            if (!SameField(keys[a], s, def)) bad += " " + Narrow(keys[a].name);
+            if (!SameField(keys[a], s2, def)) bad2 += " " + Narrow(keys[a].name);
+        }
+        r.Check(bad.empty(), "table: an empty [Clock] reads as the defaults" + (bad.empty() ? "" : ", differs:" + bad));
+        r.Check(bad2.empty(), "table: DefaultText of every key reads back as the default" + (bad2.empty() ? "" : ", differs:" + bad2));
+    }
+
+    // The default ini: exactly the listed keys, each with its DefaultText, read as the defaults.
+    {
+        IniDoc d;
+        d.Load(defPath);
+        const auto inFile = SectionKeys(d, L"Clock");
+        std::string missing, unknown, wrong, differs;
+        for (size_t a = 0; a < n; ++a) {
+            const KeyDef& k = keys[a];
+            std::wstring v;
+            const bool has = d.Get(L"Clock", k.name, v);
+            if (k.inDefaultIni && !has) missing += " " + Narrow(k.name);
+            if (!k.inDefaultIni && has) unknown += " " + Narrow(k.name) + "(unlisted)";
+            if (has && v != DefaultText(k)) wrong += " " + Narrow(k.name) + "=" + Narrow(v);
+        }
+        for (auto& key : inFile) if (!FindKey(key)) unknown += " " + Narrow(key);
+        const Settings s = LoadSettingsFrom(defPath);
+        for (size_t a = 0; a < n; ++a) if (!SameField(keys[a], s, def)) differs += " " + Narrow(keys[a].name);
+        r.Check(missing.empty(), "default ini: has every listed key of the table" + (missing.empty() ? "" : ", missing:" + missing));
+        r.Check(unknown.empty(), "default ini: has no key the table doesn't list" + (unknown.empty() ? "" : ":" + unknown));
+        r.Check(wrong.empty(), "default ini: every value is the table's default" + (wrong.empty() ? "" : ", differs:" + wrong));
+        r.Check(differs.empty(), "default ini: reads as Settings{}" + (differs.empty() ? "" : ", differs:" + differs));
+
+        // Its "except Monitor, ..." comment names exactly the app-wide keys it lists.
+        std::wstring text;
+        bool on = false;
+        for (const auto& l : IniTestAccess::Lines(d)) {
+            const size_t at = l.text.find(L"except ");
+            if (!on && at != std::wstring::npos && !l.text.empty() && l.text[0] == L';') { on = true; text = l.text.substr(at + 7); }
+            else if (on) text += L" " + l.text.substr(1);
+            if (on && text.find(L'.') != std::wstring::npos) break;
+        }
+        text = text.substr(0, text.find(L'.'));
+        for (size_t at; (at = text.find(L" and ")) != std::wstring::npos;) text.replace(at, 5, L",");
+        std::vector<std::wstring> listed;
+        for (size_t from = 0; from <= text.size();) {
+            const size_t comma = text.find(L',', from);
+            const std::wstring item = Trim(text.substr(from, comma == std::wstring::npos ? std::wstring::npos : comma - from));
+            if (!item.empty()) listed.push_back(item);
+            if (comma == std::wstring::npos) break;
+            from = comma + 1;
+        }
+        std::string extra, absent;
+        for (auto& item : listed) { const KeyDef* k = FindKey(item); if (!k || !k->appWide) extra += " " + Narrow(item); }
+        for (size_t a = 0; a < n; ++a) {
+            if (!keys[a].appWide || !keys[a].inDefaultIni) continue;
+            bool found = false;
+            for (auto& item : listed) found |= _wcsicmp(item.c_str(), keys[a].name) == 0;
+            if (!found) absent += " " + Narrow(keys[a].name);
+        }
+        r.Check(!listed.empty() && extra.empty() && absent.empty(),
+                "default ini: its per-monitor comment names the " + std::to_string(listed.size()) + " app-wide keys" +
+                (extra.empty() ? "" : ", not app-wide:" + extra) + (absent.empty() ? "" : ", missing:" + absent));
+    }
+
+    // Each key fills its own field and no other.
+    {
+        std::string bad;
+        const std::wstring p = dir + L"\\t-one.ini";
+        for (size_t a = 0; a < n; ++a) {
+            WriteText(p, L"[Clock]\r\n" + std::wstring(keys[a].name) + L"=" + AltText(keys[a]) + L"\r\n");
+            const Settings s = LoadSettingsFrom(p);
+            if (SameField(keys[a], s, def)) bad += " " + Narrow(keys[a].name) + "(unread)";
+            for (size_t b = 0; b < n; ++b)
+                if (b != a && !SameField(keys[b], s, def)) bad += " " + Narrow(keys[a].name) + "->" + Narrow(keys[b].name);
+        }
+        r.Check(bad.empty(), "table: each key changes its own field only" + (bad.empty() ? "" : ":" + bad));
+    }
+
+    // [Monitor x] overrides exactly the keys that aren't app-wide.
+    {
+        std::wstring text = L"[Clock]\r\n[Monitor t]\r\n";
+        for (size_t a = 0; a < n; ++a) text += std::wstring(keys[a].name) + L"=" + AltText(keys[a]) + L"\r\n";
+        const std::wstring p = dir + L"\\t-monitor.ini";
+        WriteText(p, text);
+        const Settings base = LoadSettingsFrom(p);
+        const Settings m = MonitorSettingsFrom(p, base, L"t");
+        std::string bad;
+        size_t per = 0;
+        for (size_t a = 0; a < n; ++a) {
+            const bool changed = !SameField(keys[a], m, base);
+            if (changed == keys[a].appWide) bad += " " + Narrow(keys[a].name);
+            per += !keys[a].appWide;
+        }
+        r.Check(bad.empty(), "table: [Monitor ...] overrides the " + std::to_string(per) + " per-monitor keys and no app-wide one" +
+                (bad.empty() ? "" : ", wrong:" + bad));
+    }
+
+    // Clamps: as before the table, and applied at both ends.
+    {
+        std::string bad;
+        std::wstring lo = L"[Clock]\r\n", hi = L"[Clock]\r\n";
+        for (size_t a = 0; a < n; ++a) {
+            const KeyDef& k = keys[a];
+            if (!k.n) continue;
+            const Range* was = nullptr;
+            for (const Range& c : kClampsBefore) if (_wcsicmp(c.key, k.name) == 0) was = &c;
+            if (!was || was->lo != k.lo || was->hi != k.hi) bad += " " + Narrow(k.name) + "(range changed)";
+            lo += std::wstring(k.name) + L"=-1e9\r\n";
+            hi += std::wstring(k.name) + L"=1e9\r\n";
+        }
+        for (const Range& c : kClampsBefore) { const KeyDef* k = FindKey(c.key); if (!k || !k->n) bad += " " + Narrow(c.key) + "(gone)"; }
+        const std::wstring pl = dir + L"\\t-low.ini", ph = dir + L"\\t-high.ini";
+        WriteText(pl, lo);
+        WriteText(ph, hi);
+        const Settings sl = LoadSettingsFrom(pl), sh = LoadSettingsFrom(ph);
+        for (size_t a = 0; a < n; ++a) {
+            const KeyDef& k = keys[a];
+            if (k.n && (sl.*k.n != k.lo || sh.*k.n != k.hi)) bad += " " + Narrow(k.name) + "(not clamped)";
+        }
+        r.Check(bad.empty(), "table: " + std::to_string(ARRAYSIZE(kClampsBefore)) + " number ranges as before, clamped at both ends" +
+                (bad.empty() ? "" : ":" + bad));
+    }
+
+    // Colour: the clock's reader also takes what wcstoul takes in six characters (0x0FFF, +FFFFF);
+    // the settings window shows those as invalid. Kept as it is, so no file reads differently.
+    {
+        const std::wstring p = dir + L"\\t-color.ini";
+        WriteText(p, L"[Clock]\r\nColor=0x0FFF\r\nDarkColor=+FFFFF\r\n");
+        const Settings s = LoadSettingsFrom(p);
+        r.Check(s.color == RGB(0x00, 0x0F, 0xFF) && s.darkColor == RGB(0x0F, 0xFF, 0xFF),
+                "colour: Color=0x0FFF and DarkColor=+FFFFF read as before (#000FFF, #0FFFFF)");
+    }
+}
+
 }   // namespace
 
 int RunIniTest(const std::wstring& dir) {
@@ -561,6 +787,9 @@ int RunIniTest(const std::wstring& dir) {
             }
         }
     }
+
+    // (f) the key table, the reader and the default ini agree
+    RunTableChecks(r, dir, defPath);
 
     r.log += r.ok ? "\r\nALL PASS\r\n" : "\r\nSOME FAILED\r\n";
     const std::string& s = r.log;

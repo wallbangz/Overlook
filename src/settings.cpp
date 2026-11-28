@@ -356,67 +356,167 @@ static COLORREF ReadColor(const Src& ini, const wchar_t* key, COLORREF def) {
 
 static double Clamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+// ---------------------------------------------------------------- the key table
+
+namespace {
+constexpr bool kApp = true, kMon = false;   // app-wide, or can be set per monitor
+constexpr bool kListed = true, kUnlisted = false;   // in the default ini or not
+KeyDef B(const wchar_t* k, bool Settings::*m, bool app = kMon, bool listed = kListed) {
+    KeyDef d{ k, KeyType::Bool, app, listed }; d.b = m; return d;
+}
+KeyDef N(const wchar_t* k, double Settings::*m, double lo, double hi, bool app = kMon, bool listed = kListed) {
+    KeyDef d{ k, KeyType::Num, app, listed }; d.n = m; d.lo = lo; d.hi = hi; return d;
+}
+KeyDef S(const wchar_t* k, std::wstring Settings::*m, bool app = kMon) {
+    KeyDef d{ k, KeyType::Str, app, kListed }; d.s = m; return d;
+}
+KeyDef C(const wchar_t* k, COLORREF Settings::*m) {
+    KeyDef d{ k, KeyType::Color, kMon, kListed }; d.c = m; return d;
+}
+// Special keys: their reading is written out in ReadClockKeys / LoadSettingsFrom.
+KeyDef X(const wchar_t* k, bool Settings::*m, const wchar_t* def, bool app) {
+    KeyDef d{ k, KeyType::Special, app, kListed }; d.b = m; d.specialDef = def; return d;
+}
+
+using St = Settings;
+const KeyDef kKeys[] = {
+    // Per monitor (ReadClockKeys)
+    N(L"VerticalPosition", &St::verticalPos, 0, 100),
+    N(L"HorizontalOffset", &St::horizontalOffset, -10000, 10000),
+    N(L"TimeSize", &St::timeSize, 4, 1000),
+    N(L"DateSize", &St::dateSize, 4, 400),
+    N(L"Gap", &St::gap, -500, 1000),
+    N(L"TimeLetterSpacing", &St::timeTracking, -50, 100),
+    N(L"DateLetterSpacing", &St::dateTracking, -50, 100),
+    C(L"Color", &St::color),
+    C(L"DarkColor", &St::darkColor),
+    N(L"Opacity", &St::opacity, 0, 100),
+    B(L"AutoContrast", &St::autoContrast),
+    N(L"BrightThreshold", &St::brightThreshold, 0, 100),
+    N(L"Tint", &St::tint, 0, 100),
+    B(L"Shadow", &St::shadow),
+    N(L"ShadowOpacity", &St::shadowOpacity, 0, 100),
+    N(L"ShadowBlur", &St::shadowBlur, 0, 100),
+    N(L"ShadowOffsetY", &St::shadowOffsetY, -100, 100),
+    B(L"AdaptiveLegibility", &St::adaptiveLegibility),
+    B(L"ShowWeather", &St::showWeather),
+    B(L"FeelsLike", &St::feelsLike),
+    N(L"FeelsLikeDiff", &St::feelsLikeDiff, 0, 50),
+    B(L"Wind", &St::wind),
+    N(L"WindThreshold", &St::windThreshold, 0, 500),
+    B(L"SunTimes", &St::sunTimes),
+    N(L"SunHours", &St::sunHours, 0, 24),
+    [] { KeyDef d{ L"WeatherMaxWidth", KeyType::Special, kMon, kListed };   // "1.8" = 180 %, then clamped
+         d.n = &St::weatherMaxWidth; d.lo = 50; d.hi = 1000; return d; }(),
+    B(L"PixelShift", &St::pixelShift),
+    N(L"PixelShiftRange", &St::pixelShiftRange, 1, 20),
+    B(L"NightDim", &St::nightDim),
+    N(L"NightOpacity", &St::nightOpacity, 0, 100),
+    S(L"NightStart", &St::nightStart),
+    S(L"NightEnd", &St::nightEnd),
+    B(L"Show", &St::show, kMon, kUnlisted),   // only mentioned in the default ini's comments
+    B(L"UV", &St::uv),
+    N(L"UVThreshold", &St::uvThreshold, 0, 20),
+    B(L"AirQuality", &St::airQuality),
+    B(L"NowPlaying", &St::nowPlaying),
+    N(L"NowPlayingLinger", &St::nowPlayingLinger, 0, 3600),
+    N(L"NowPlayingPausedOpacity", &St::nowPlayingPausedOpacity, 0, 100),
+    N(L"SecondaryOpacity", &St::secondaryOpacity, 0, 100),
+    N(L"WeatherSize", &St::weatherSize, 4, 400),
+    N(L"WeatherGap", &St::weatherGap, -500, 1000),
+    N(L"RainThreshold", &St::rainThreshold, 0, 100),
+    B(L"WeatherEffects", &St::weatherEffects),
+    N(L"WeatherEffectsOpacity", &St::weatherEffectsOpacity, 0, 100),
+    B(L"WeatherEffectsLightning", &St::weatherEffectsLightning),
+    S(L"WeatherEffectsForce", &St::weatherEffectsForce),
+    N(L"TransitionMs", &St::transitionMs, 0, 5000),
+    B(L"Hour24", &St::hour24),
+    B(L"LeadingZero", &St::leadingZero),
+    B(L"ShowAmPm", &St::showAmPm),
+    S(L"DateFormat", &St::dateFormat),
+    S(L"DateLocale", &St::dateLocale),
+    S(L"TimeFeatures", &St::timeFeatures),
+    N(L"OpticalCentring", &St::opticalCentring, 0, 100),
+    X(L"CentreOn", &St::centreOnColon, L"ink", kMon),   // ink | colon
+    S(L"DateFeatures", &St::dateFeatures),
+
+    // App-wide: [Clock] only (LoadSettingsFrom)
+    S(L"Monitor", &St::monitor, kApp),
+    S(L"WeatherCity", &St::weatherCity, kApp),   // then one pair of "quotes" is dropped
+    X(L"WeatherUnits", &St::weatherFahrenheit, L"C", kApp),   // C | F
+    N(L"RainHours", &St::rainHours, 1, 48, kApp),
+    B(L"StartWithWindows", &St::startWithWindows, kApp),
+    B(L"TrayIcon", &St::trayIcon, kApp),
+    B(L"CheckForUpdates", &St::checkForUpdates, kApp),
+    X(L"UpdateChannel", &St::updateBeta, L"stable", kApp),   // stable | beta
+    B(L"HideClocks", &St::hideClocks, kApp),
+    S(L"HiddenMonitors", &St::hiddenMonitors, kApp),
+    S(L"NowPlayingApps", &St::nowPlayingApps, kApp),
+    B(L"Log", &St::log, kApp),
+    B(L"LogPrivate", &St::logPrivate, kApp),
+    B(L"WeatherEffectsOnBattery", &St::weatherEffectsOnBattery, kApp),
+    B(L"WeatherEffectsOverRemote", &St::weatherEffectsOverRemote, kApp),
+
+    // The debug menu (app-wide, not in the default file: it is hidden). Only used while DebugMode=1.
+    B(L"DebugMode", &St::debugMode, kApp, kUnlisted),
+    B(L"DebugEffectsEverywhere", &St::debugEffectsEverywhere, kApp, kUnlisted),
+    [] { KeyDef d{ L"DebugWeatherCode", KeyType::Special, kApp, kUnlisted };   // 0-99, "" = -1
+         d.i = &St::debugWeatherCode; return d; }(),
+    B(L"DebugWindOn", &St::debugWindOn, kApp, kUnlisted),
+    N(L"DebugWind", &St::debugWind, -60, 60, kApp, kUnlisted),
+    B(L"DebugDensityOn", &St::debugDensityOn, kApp, kUnlisted),
+    N(L"DebugDensity", &St::debugDensity, 25, 200, kApp, kUnlisted),
+    B(L"DebugNight", &St::debugNight, kApp, kUnlisted),
+    B(L"DebugIgnorePauses", &St::debugIgnorePauses, kApp, kUnlisted),
+};
+}   // namespace
+
+const KeyDef* SettingKeys(size_t* count) {
+    *count = ARRAYSIZE(kKeys);
+    return kKeys;
+}
+
+const KeyDef* FindKey(const std::wstring& name) {
+    for (const KeyDef& k : kKeys) if (_wcsicmp(k.name, name.c_str()) == 0) return &k;
+    return nullptr;
+}
+
+std::wstring DefaultText(const KeyDef& k) {
+    static const Settings d;
+    if (k.specialDef) return k.specialDef;
+    if (k.b) return d.*k.b ? L"1" : L"0";
+    if (k.s) return d.*k.s;
+    if (k.i) return d.*k.i < 0 ? std::wstring() : std::to_wstring(d.*k.i);
+    wchar_t buf[64];
+    if (k.c) {
+        swprintf_s(buf, L"#%02X%02X%02X", GetRValue(d.*k.c), GetGValue(d.*k.c), GetBValue(d.*k.c));
+        return buf;
+    }
+    swprintf_s(buf, L"%.6f", d.*k.n);   // 16.5, 145, -2: no trailing zeros
+    std::wstring t = buf;
+    while (t.back() == L'0') t.pop_back();
+    if (t.back() == L'.') t.pop_back();
+    return t == L"-0" ? L"0" : t;
+}
+
+// One plain row; Special rows are read by their own code.
+static void ReadRow(const Src& ini, const KeyDef& k, const Settings& d, Settings& s) {
+    switch (k.type) {
+    case KeyType::Bool:  s.*k.b = ReadBool(ini, k.name, d.*k.b); break;
+    case KeyType::Num:   s.*k.n = Clamp(ReadNum(ini, k.name, d.*k.n), k.lo, k.hi); break;
+    case KeyType::Str:   s.*k.s = ReadStr(ini, k.name, d.*k.s); break;
+    case KeyType::Color: s.*k.c = ReadColor(ini, k.name, d.*k.c); break;
+    case KeyType::Special: break;
+    }
+}
+
 // Keys that can also be set per monitor; defaults (and missing keys) come from `d`.
 static void ReadClockKeys(const Src& ini, const Settings& d, Settings& s) {
-    s.verticalPos      = Clamp(ReadNum(ini, L"VerticalPosition", d.verticalPos), 0, 100);
-    s.horizontalOffset = Clamp(ReadNum(ini, L"HorizontalOffset", d.horizontalOffset), -10000, 10000);
-    s.timeSize         = Clamp(ReadNum(ini, L"TimeSize", d.timeSize), 4, 1000);
-    s.dateSize         = Clamp(ReadNum(ini, L"DateSize", d.dateSize), 4, 400);
-    s.gap              = Clamp(ReadNum(ini, L"Gap", d.gap), -500, 1000);
-    s.timeTracking     = Clamp(ReadNum(ini, L"TimeLetterSpacing", d.timeTracking), -50, 100);
-    s.dateTracking     = Clamp(ReadNum(ini, L"DateLetterSpacing", d.dateTracking), -50, 100);
-    s.color            = ReadColor(ini, L"Color", d.color);
-    s.darkColor        = ReadColor(ini, L"DarkColor", d.darkColor);
-    s.opacity          = Clamp(ReadNum(ini, L"Opacity", d.opacity), 0, 100);
-    s.autoContrast     = ReadBool(ini, L"AutoContrast", d.autoContrast);
-    s.brightThreshold  = Clamp(ReadNum(ini, L"BrightThreshold", d.brightThreshold), 0, 100);
-    s.tint             = Clamp(ReadNum(ini, L"Tint", d.tint), 0, 100);
-    s.shadow           = ReadBool(ini, L"Shadow", d.shadow);
-    s.shadowOpacity    = Clamp(ReadNum(ini, L"ShadowOpacity", d.shadowOpacity), 0, 100);
-    s.shadowBlur       = Clamp(ReadNum(ini, L"ShadowBlur", d.shadowBlur), 0, 100);
-    s.shadowOffsetY    = Clamp(ReadNum(ini, L"ShadowOffsetY", d.shadowOffsetY), -100, 100);
-    s.adaptiveLegibility = ReadBool(ini, L"AdaptiveLegibility", d.adaptiveLegibility);
-    s.showWeather      = ReadBool(ini, L"ShowWeather", d.showWeather);
-    s.feelsLike        = ReadBool(ini, L"FeelsLike", d.feelsLike);
-    s.feelsLikeDiff    = Clamp(ReadNum(ini, L"FeelsLikeDiff", d.feelsLikeDiff), 0, 50);
-    s.wind             = ReadBool(ini, L"Wind", d.wind);
-    s.windThreshold    = Clamp(ReadNum(ini, L"WindThreshold", d.windThreshold), 0, 500);
-    s.sunTimes         = ReadBool(ini, L"SunTimes", d.sunTimes);
-    s.sunHours         = Clamp(ReadNum(ini, L"SunHours", d.sunHours), 0, 24);
+    for (const KeyDef& k : kKeys) if (!k.appWide) ReadRow(ini, k, d, s);
     s.weatherMaxWidth  = ReadNum(ini, L"WeatherMaxWidth", d.weatherMaxWidth);
     if (s.weatherMaxWidth > 0 && s.weatherMaxWidth <= 5) s.weatherMaxWidth *= 100;   // "1.8" = 1.8x the time = 180%
     s.weatherMaxWidth  = Clamp(s.weatherMaxWidth, 50, 1000);
-    s.pixelShift       = ReadBool(ini, L"PixelShift", d.pixelShift);
-    s.pixelShiftRange  = Clamp(ReadNum(ini, L"PixelShiftRange", d.pixelShiftRange), 1, 20);
-    s.nightDim         = ReadBool(ini, L"NightDim", d.nightDim);
-    s.nightOpacity     = Clamp(ReadNum(ini, L"NightOpacity", d.nightOpacity), 0, 100);
-    s.nightStart       = ReadStr(ini, L"NightStart", d.nightStart);
-    s.nightEnd         = ReadStr(ini, L"NightEnd", d.nightEnd);
-    s.show             = ReadBool(ini, L"Show", d.show);
-    s.uv               = ReadBool(ini, L"UV", d.uv);
-    s.uvThreshold      = Clamp(ReadNum(ini, L"UVThreshold", d.uvThreshold), 0, 20);
-    s.airQuality       = ReadBool(ini, L"AirQuality", d.airQuality);
-    s.nowPlaying       = ReadBool(ini, L"NowPlaying", d.nowPlaying);
-    s.nowPlayingLinger = Clamp(ReadNum(ini, L"NowPlayingLinger", d.nowPlayingLinger), 0, 3600);
-    s.nowPlayingPausedOpacity = Clamp(ReadNum(ini, L"NowPlayingPausedOpacity", d.nowPlayingPausedOpacity), 0, 100);
-    s.secondaryOpacity = Clamp(ReadNum(ini, L"SecondaryOpacity", d.secondaryOpacity), 0, 100);
-    s.weatherSize      = Clamp(ReadNum(ini, L"WeatherSize", d.weatherSize), 4, 400);
-    s.weatherGap       = Clamp(ReadNum(ini, L"WeatherGap", d.weatherGap), -500, 1000);
-    s.rainThreshold    = Clamp(ReadNum(ini, L"RainThreshold", d.rainThreshold), 0, 100);
-    s.weatherEffects   = ReadBool(ini, L"WeatherEffects", d.weatherEffects);
-    s.weatherEffectsOpacity = Clamp(ReadNum(ini, L"WeatherEffectsOpacity", d.weatherEffectsOpacity), 0, 100);
-    s.weatherEffectsLightning = ReadBool(ini, L"WeatherEffectsLightning", d.weatherEffectsLightning);
-    s.weatherEffectsForce = ReadStr(ini, L"WeatherEffectsForce", d.weatherEffectsForce);
-    s.transitionMs     = Clamp(ReadNum(ini, L"TransitionMs", d.transitionMs), 0, 5000);
-    s.hour24           = ReadBool(ini, L"Hour24", d.hour24);
-    s.leadingZero      = ReadBool(ini, L"LeadingZero", d.leadingZero);
-    s.showAmPm         = ReadBool(ini, L"ShowAmPm", d.showAmPm);
-    s.dateFormat       = ReadStr(ini, L"DateFormat", d.dateFormat);
-    s.dateLocale       = ReadStr(ini, L"DateLocale", d.dateLocale);
-    s.timeFeatures     = ReadStr(ini, L"TimeFeatures", d.timeFeatures);
-    s.opticalCentring  = Clamp(ReadNum(ini, L"OpticalCentring", d.opticalCentring), 0, 100);
     s.centreOnColon    = _wcsicmp(ReadStr(ini, L"CentreOn", d.centreOnColon ? L"colon" : L"ink").c_str(), L"colon") == 0;
-    s.dateFeatures     = ReadStr(ini, L"DateFeatures", d.dateFeatures);
 }
 
 // Takes over what the app left under its old name (DesktopClock) in its own folder: the settings
@@ -462,41 +562,20 @@ Settings LoadSettingsFrom(const std::wstring& path) {
     Settings d, s;
     ReadClockKeys(ini, d, s);
     // App-wide keys: [Clock] only.
-    s.monitor          = ReadStr(ini, L"Monitor", d.monitor);
-    s.weatherCity      = ReadStr(ini, L"WeatherCity", d.weatherCity);
+    for (const KeyDef& k : kKeys) if (k.appWide) ReadRow(ini, k, d, s);
     if (s.weatherCity.size() >= 2 && s.weatherCity.front() == L'"' && s.weatherCity.back() == L'"')
         s.weatherCity = s.weatherCity.substr(1, s.weatherCity.size() - 2);
     {
         std::wstring u = ReadStr(ini, L"WeatherUnits", L"C");
         s.weatherFahrenheit = !u.empty() && towupper(u[0]) == L'F';
     }
-    s.rainHours        = Clamp(ReadNum(ini, L"RainHours", d.rainHours), 1, 48);
-    s.startWithWindows = ReadBool(ini, L"StartWithWindows", d.startWithWindows);
-    s.trayIcon         = ReadBool(ini, L"TrayIcon", d.trayIcon);
-    s.checkForUpdates  = ReadBool(ini, L"CheckForUpdates", d.checkForUpdates);
     s.updateBeta       = _wcsicmp(ReadStr(ini, L"UpdateChannel", L"stable").c_str(), L"beta") == 0;
-    s.hideClocks       = ReadBool(ini, L"HideClocks", d.hideClocks);
-    s.hiddenMonitors   = ReadStr(ini, L"HiddenMonitors", d.hiddenMonitors);
-    s.nowPlayingApps   = ReadStr(ini, L"NowPlayingApps", d.nowPlayingApps);
-    s.log              = ReadBool(ini, L"Log", d.log);
-    s.logPrivate       = ReadBool(ini, L"LogPrivate", d.logPrivate);
-    s.weatherEffectsOnBattery = ReadBool(ini, L"WeatherEffectsOnBattery", d.weatherEffectsOnBattery);
-    s.weatherEffectsOverRemote = ReadBool(ini, L"WeatherEffectsOverRemote", d.weatherEffectsOverRemote);
-    // The debug menu (not in the default file: it is hidden). Read as written; only used while DebugMode=1.
-    s.debugMode        = ReadBool(ini, L"DebugMode", d.debugMode);
-    s.debugEffectsEverywhere = ReadBool(ini, L"DebugEffectsEverywhere", d.debugEffectsEverywhere);
     {
         const std::wstring code = ReadStr(ini, L"DebugWeatherCode", L"");
         wchar_t* end = nullptr;
         const long v = code.empty() ? -1 : wcstol(code.c_str(), &end, 10);
         s.debugWeatherCode = !code.empty() && end != code.c_str() && v >= 0 && v <= 99 ? (int)v : d.debugWeatherCode;
     }
-    s.debugWindOn      = ReadBool(ini, L"DebugWindOn", d.debugWindOn);
-    s.debugWind        = Clamp(ReadNum(ini, L"DebugWind", d.debugWind), -60, 60);
-    s.debugDensityOn   = ReadBool(ini, L"DebugDensityOn", d.debugDensityOn);
-    s.debugDensity     = Clamp(ReadNum(ini, L"DebugDensity", d.debugDensity), 25, 200);
-    s.debugNight       = ReadBool(ini, L"DebugNight", d.debugNight);
-    s.debugIgnorePauses = ReadBool(ini, L"DebugIgnorePauses", d.debugIgnorePauses);
     if (s.debugMode && s.debugEffectsEverywhere) s.weatherEffects = true;   // so the pause watch follows too
     return s;
 }
@@ -512,9 +591,13 @@ std::vector<std::wstring> MonitorSections() {
 }
 
 Settings MonitorSettings(const Settings& base, const std::wstring& spec) {
+    return MonitorSettingsFrom(IniPath(), base, spec);
+}
+
+Settings MonitorSettingsFrom(const std::wstring& path, const Settings& base, const std::wstring& spec) {
     Settings s = base;
     IniDoc doc;
-    doc.Load(IniPath());
+    doc.Load(path);
     ReadClockKeys(Src{ doc, kMonitorPrefix + spec }, base, s);
     if (s.debugMode && s.debugEffectsEverywhere) s.weatherEffects = true;   // also over WeatherEffects=0 here
     return s;
