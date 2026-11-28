@@ -49,7 +49,8 @@ struct Ctl {
     bool appWide = false;         // read from [Clock] only
     std::wstring dependsOn;       // greyed while this toggle is off ("!Key": while on)
     // Slider
-    double lo = 0, hi = 100, step = 1, big = 10;
+    double lo = 0, hi = 100, step = 1, big = 10;   // the track; the file may hold a value outside it
+    double clampLo = -1e300, clampHi = 1e300;      // what the clock clamps the key to (key table)
     int decimals = 0;
     std::wstring unit, zeroText;  // " %", " ms"...; text shown for 0 (e.g. "Off")
     // Combo, EditCombo
@@ -119,7 +120,9 @@ public:
     std::wstring ValueText(int i) const;               // what the control shows ("80 %", "On", "Celsius")
     std::wstring UiaName(int i) const;
     std::wstring ShownDesc(int i) const;               // the line under the label, as shown
-    double SliderValue(int i) const;
+    double SliderValue(int i) const;                   // the value the clock uses, even outside the track
+    double SliderMin(int i) const;                     // the track's ends, widened to include that value
+    double SliderMax(int i) const;
     bool ToggleOn(int i) const;
     int CurrentPage() const { return page_; }
     void UiaFocus(int i);

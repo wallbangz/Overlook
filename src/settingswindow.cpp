@@ -158,7 +158,11 @@ void Window::BuildControls() {
         Ctl c;
         c.id = (int)ctls.size() + 1;
         c.kind = k; c.page = page; c.key = key; c.label = label; c.desc = desc; c.defValue = def;
-        if (const KeyDef* kd = *key ? FindKey(key) : nullptr) { c.defValue = DefaultText(*kd); c.appWide = kd->appWide; }
+        if (const KeyDef* kd = *key ? FindKey(key) : nullptr) {
+            c.defValue = DefaultText(*kd);
+            c.appWide = kd->appWide;
+            if (kd->n) { c.clampLo = kd->lo; c.clampHi = kd->hi; }
+        }
         ctls.push_back(c);
         return (int)ctls.size() - 1;
     };
@@ -775,8 +779,8 @@ void Window::SetScope(int s) {
 std::wstring Window::Display(const Ctl& c, const std::wstring& v) const {
     switch (c.kind) {
     case Kind::Toggle: return ParseBool(v, ParseBool(c.defValue, false)) ? L"On" : L"Off";
-    case Kind::Slider: {
-        const double x = std::clamp(ParseNum(v, ParseNum(c.defValue, c.lo)), c.lo, c.hi);
+    case Kind::Slider: {   // as the clock reads it: a value past the track's end is shown as it is
+        const double x = std::clamp(ParseNum(v, ParseNum(c.defValue, c.lo)), c.clampLo, c.clampHi);
         return x == 0 && !c.zeroText.empty() ? c.zeroText : Fmt(x, c.decimals) + c.unit;
     }
     case Kind::Combo:
@@ -834,8 +838,11 @@ bool Window::ToggleOn(int i) const {
 
 double Window::SliderValue(int i) const {
     const Ctl& c = ctls[i];
-    return std::clamp(ParseNum(c.value, ParseNum(c.defValue, c.lo)), c.lo, c.hi);
+    return std::clamp(ParseNum(c.value, ParseNum(c.defValue, c.lo)), c.clampLo, c.clampHi);
 }
+
+double Window::SliderMin(int i) const { return std::min(ctls[i].lo, SliderValue(i)); }
+double Window::SliderMax(int i) const { return std::max(ctls[i].hi, SliderValue(i)); }
 
 std::wstring Window::ValueText(int i) const {
     const Ctl& c = ctls[i];
@@ -1408,7 +1415,7 @@ void Window::DrawCtl(int i, bool inContent) {
         break;
     }
     case Kind::Slider: {
-        const double v = SliderValue(i);
+        const double v = std::clamp(SliderValue(i), c.lo, c.hi);   // past an end: the thumb waits there
         const float f = (float)((v - c.lo) / (c.hi - c.lo));
         const float x = r.left + 10 + f * (r.right - r.left - 20);
         DrawText(ValueText(i), bodyRight_.Get(), { r.left - 90, r.top - 6, r.left - 10, r.bottom + 6 }, tc, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -1669,11 +1676,13 @@ void Window::CopyReport(int i) {
     UiaRaiseName(*this, i, was);
 }
 
+// A value from the file past the track's end can be stepped back from, but never pushed further out.
 void Window::SetSlider(int i, double v, bool commitNow) {
     Ctl& c = ctls[i];
-    v = std::clamp(v, c.lo, c.hi);
+    const double lo = SliderMin(i), hi = SliderMax(i);
+    v = std::clamp(v, lo, hi);
     v = c.lo + std::round((v - c.lo) / c.step) * c.step;
-    v = std::clamp(v, c.lo, c.hi);
+    v = std::clamp(v, lo, hi);
     const std::wstring s = Fmt(v, c.decimals);
     if (sliderPending_ && sliderCtl_ != i) CommitSlider();
     if (s != c.value) {
@@ -1933,8 +1942,8 @@ void Window::OnKey(UINT vk) {
         else if (vk == VK_RIGHT || vk == VK_UP) StepSlider(f, 1, false);
         else if (vk == VK_PRIOR) StepSlider(f, 1, true);
         else if (vk == VK_NEXT) StepSlider(f, -1, true);
-        else if (vk == VK_HOME) SetSlider(f, c.lo, false);
-        else if (vk == VK_END) SetSlider(f, c.hi, false);
+        else if (vk == VK_HOME) SetSlider(f, SliderMin(f), false);
+        else if (vk == VK_END) SetSlider(f, SliderMax(f), false);
         break;
     case Kind::Combo:
         if ((alt && vk == VK_DOWN) || vk == VK_F4 || vk == VK_RETURN || vk == VK_SPACE) OpenPopup(f);

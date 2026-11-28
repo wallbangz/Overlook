@@ -144,7 +144,7 @@ public:
         if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE;
         const Ctl& c = link_->w->ctls[i];
         if (!c.enabled) return UIA_E_ELEMENTNOTENABLED;
-        if (v < c.lo || v > c.hi) return E_INVALIDARG;
+        if (v < link_->w->SliderMin(i) || v > link_->w->SliderMax(i)) return E_INVALIDARG;
         link_->w->UiaSetRange(i, v);
         return S_OK;
     }
@@ -160,8 +160,8 @@ public:
         *r = !link_->w->ctls[i].enabled || link_->w->ctls[i].kind == Kind::Combo;
         return S_OK;
     }
-    IFACEMETHODIMP get_Maximum(double* r) override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; *r = link_->w->ctls[i].hi; return S_OK; }
-    IFACEMETHODIMP get_Minimum(double* r) override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; *r = link_->w->ctls[i].lo; return S_OK; }
+    IFACEMETHODIMP get_Maximum(double* r) override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; *r = link_->w->SliderMax(i); return S_OK; }
+    IFACEMETHODIMP get_Minimum(double* r) override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; *r = link_->w->SliderMin(i); return S_OK; }
     IFACEMETHODIMP get_LargeChange(double* r) override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; *r = link_->w->ctls[i].big; return S_OK; }
     IFACEMETHODIMP get_SmallChange(double* r) override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; *r = link_->w->ctls[i].step; return S_OK; }
 

@@ -10,6 +10,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - An `Overlook.ini` saved as UTF-8 is now read correctly: accented values such as `WeatherCity=São Paulo` no longer come out garbled, and with a UTF-8 BOM the settings in the first section (normally `[Clock]`) are no longer ignored. The settings window already read these files; the clock now reads them the same way.
 - The tray menu's **Hide clocks**, per-monitor checkboxes and **Start with Windows** now save into `Overlook.ini` the way the settings window does: in a UTF-8 file they no longer add a second `[Clock]` section (with a BOM) or write a monitor name in another encoding.
 - A new `Overlook.ini` now also lists `WeatherEffectsOnBattery`, `WeatherEffectsOverRemote` and `LogPrivate` with their comments, and names them among the keys a `[Monitor ...]` section can't override. Existing files are not changed.
+- Settings window: a slider now shows the value the clock uses when `Overlook.ini` holds one past the slider's end (for example `TimeSize=500`, beyond the slider's 400), instead of the slider's end. The thumb waits at the end, and the arrow keys step from the real value, so one key press no longer jumps it to the slider's end.
 
 ## [0.4.0-beta.3] - 2026-11-28
 
