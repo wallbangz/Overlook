@@ -128,6 +128,7 @@ std::vector<std::wstring> MonitorSections();
 Settings MonitorSettings(const Settings& base, const std::wstring& spec);
 void SaveBool(const wchar_t* key, bool v);
 void SaveString(const wchar_t* key, const std::wstring& v);   // into [Clock]
+bool SaveStringTo(const std::wstring& path, const wchar_t* key, const std::wstring& v);   // the same into any file, keeping its encoding
 
 // HKCU Run key
 bool IsAutostartEnabled();

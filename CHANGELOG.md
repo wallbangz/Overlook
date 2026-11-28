@@ -8,6 +8,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - A media app that stops responding can no longer freeze the desktop when now playing is turned off or Overlook exits, or stop the now-playing line from updating: Overlook waits at most 2 s for a media app's answer and 1 s for its now-playing thread to stop.
 - Windows before 24H2: the once-a-minute desktop check no longer asks Explorer to split off the wallpaper layer every time, which could hold the desktop up for a few seconds each minute while Explorer was busy. It asks only when that layer is missing.
 - An `Overlook.ini` saved as UTF-8 is now read correctly: accented values such as `WeatherCity=São Paulo` no longer come out garbled, and with a UTF-8 BOM the settings in the first section (normally `[Clock]`) are no longer ignored. The settings window already read these files; the clock now reads them the same way.
+- The tray menu's **Hide clocks**, per-monitor checkboxes and **Start with Windows** now save into `Overlook.ini` the way the settings window does: in a UTF-8 file they no longer add a second `[Clock]` section (with a BOM) or write a monitor name in another encoding.
 
 ## [0.4.0-beta.3] - 2026-11-28
 

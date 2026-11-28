@@ -547,6 +547,17 @@ int RunIniTest(const std::wstring& dir) {
                 const Settings s = LoadSettingsFrom(path);   // evaluated before the message (argument order is unspecified)
                 r.Check(s.weatherCity == city, name + ": clock reads WeatherCity (got \"" + Narrow(s.weatherCity) + "\")");
                 r.Check(s.log, name + ": clock reads Log=1 in the same section");
+
+                // The tray menu's write (SaveString): a non-ASCII monitor name into the same section.
+                const std::wstring mon = std::wstring(L"Monitor ") + city;
+                std::vector<char> after;
+                const bool saved = SaveStringTo(path, L"HiddenMonitors", mon) && ReadFileBytes(path, after);
+                const Settings s2 = LoadSettingsFrom(path);
+                IniDoc d2; d2.LoadBytes(after);
+                const std::vector<std::wstring> secs = d2.Sections();
+                r.Check(saved && s2.hiddenMonitors == mon && s2.weatherCity == city && s2.log && secs.size() == 1,
+                        name + ": tray write keeps one [Clock], the city, and reads back");
+                r.Check(after.size() > b.size() && std::equal(b.begin(), b.end(), after.begin()), name + ": tray write only appends the new line (encoding kept)");
             }
         }
     }

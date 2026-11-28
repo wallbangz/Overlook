@@ -515,13 +515,18 @@ Settings MonitorSettings(const Settings& base, const std::wstring& spec) {
     return s;
 }
 
-void SaveBool(const wchar_t* key, bool v) {
-    WritePrivateProfileStringW(kSection, key, v ? L"1" : L"0", IniPath().c_str());
+// Through IniDoc like the settings window, not WritePrivateProfileString: that one writes ANSI into a
+// UTF-8 file and, with a UTF-8 BOM, adds a second [Clock] that the reader (first section) ignores.
+bool SaveStringTo(const std::wstring& path, const wchar_t* key, const std::wstring& v) {
+    IniDoc doc;
+    doc.Load(path);   // missing: a new UTF-16LE file, as WriteDefaultIni makes
+    doc.Set(kSection, key, v);
+    return doc.Save(path);
 }
 
-void SaveString(const wchar_t* key, const std::wstring& v) {
-    WritePrivateProfileStringW(kSection, key, v.c_str(), IniPath().c_str());
-}
+void SaveBool(const wchar_t* key, bool v) { SaveStringTo(IniPath(), key, v ? L"1" : L"0"); }
+
+void SaveString(const wchar_t* key, const std::wstring& v) { SaveStringTo(IniPath(), key, v); }
 
 static std::wstring RunCommand() { return L"\"" + ExePath() + L"\""; }
 
