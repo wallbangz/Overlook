@@ -27,6 +27,7 @@ HANDLE g_stopEvt = nullptr;
 HANDLE g_refreshEvt = nullptr; // set by WinRT event handlers; the worker does the actual work
 std::thread g_thread;
 bool g_started = false;
+std::atomic<bool> g_workerAlive{ false };   // false once Worker returns, even if it was detached
 
 // Worker-thread-only state.
 wmc::GlobalSystemMediaTransportControlsSessionManager g_mgr{ nullptr };
@@ -81,6 +82,9 @@ void WatchSessions() {
     }
 }
 
+// Waits up to ms for the stop event; true = stop asked for.
+bool StopRequested(DWORD ms) { return WaitForSingleObject(g_stopEvt, ms) == WAIT_OBJECT_0; }
+
 void Refresh() {
     NowPlaying n;
     try {
@@ -103,7 +107,19 @@ void Refresh() {
         if (best) {
             n.app = best.SourceAppUserModelId().c_str();
             n.playing = bestPlaying;
-            auto props = best.TryGetMediaPropertiesAsync().get(); // worker thread (MTA): safe
+            // The app itself answers this, and .get() would wait for ever on one that hangs: the
+            // watcher would freeze, and MediaWatchStop with it. Wait up to 2 s instead, and leave
+            // the line as it was if the app doesn't answer; its next event asks again.
+            auto op = best.TryGetMediaPropertiesAsync();
+            const ULONGLONG deadline = GetTickCount64() + 2000;
+            while (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started && GetTickCount64() < deadline)
+                if (StopRequested(50)) { op.Cancel(); return; }
+            if (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
+                op.Cancel();
+                Log(L"media: %s did not answer in 2 s", Private(n.app).c_str());
+                return;
+            }
+            auto props = op.GetResults();   // throws if the request failed: handled below
             if (props) {
                 n.title = props.Title().c_str();
                 n.artist = props.Artist().c_str();
@@ -117,6 +133,7 @@ void Refresh() {
     } catch (...) {
         n = NowPlaying{};
     }
+    if (StopRequested(0)) return;   // stopped meanwhile (perhaps abandoned): publish nothing
 
     bool changed = false;
     {
@@ -142,9 +159,6 @@ void Refresh() {
         if (g_notify) PostMessageW(g_notify, g_msg, 0, 0);
     }
 }
-
-// Waits up to ms for the stop event; true = stop asked for.
-bool StopRequested(DWORD ms) { return WaitForSingleObject(g_stopEvt, ms) == WAIT_OBJECT_0; }
 
 // Gets the session manager. Right after logon the media service can take a while to answer, so
 // a slow or failed request is retried (2 s, 5 s, 15 s, then every minute, ten tries in all);
@@ -201,12 +215,16 @@ void Worker() {
     g_mgr = nullptr;
     g_resubscribe = true;
     try { winrt::uninit_apartment(); } catch (...) {}
+    g_workerAlive = false;
 }
 
 } // namespace
 
 bool MediaWatchStart(HWND notify, UINT msg) {
     if (g_started) return true;
+    // A worker that MediaWatchStop gave up on is still stuck in a call: a second one would share
+    // its state. Not now; the next settings reload or display change tries again.
+    if (g_workerAlive) { Log(L"media: the previous watcher is still stuck"); return false; }
     // The events live as long as the process: a WinRT callback still in flight on another thread
     // can then never signal a closed (or reused) handle.
     if (!g_stopEvt) g_stopEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -216,9 +234,11 @@ bool MediaWatchStart(HWND notify, UINT msg) {
     ResetEvent(g_refreshEvt);
     g_notify = notify;
     g_msg = msg;
+    g_workerAlive = true;
     try {
         g_thread = std::thread(Worker);   // connects in the background: never blocks the caller
     } catch (...) {
+        g_workerAlive = false;
         return false;
     }
     g_started = true;
@@ -229,7 +249,18 @@ void MediaWatchStop() {
     if (!g_started) return;
     g_started = false;
     SetEvent(g_stopEvt);
-    if (g_thread.joinable()) g_thread.join();
+    // This runs on the UI thread, which shares input with Explorer (the clocks are children of
+    // its desktop window): a join that never returns would freeze the desktop. The worker sees
+    // the stop within 50 ms unless a call into the media service hangs; then it is left to
+    // finish on its own. The events are never closed, so it can still wait on them safely.
+    if (g_thread.joinable()) {
+        if (WaitForSingleObject(g_thread.native_handle(), 1000) == WAIT_OBJECT_0) {
+            g_thread.join();
+        } else {
+            Log(L"media: the watcher did not stop in 1 s; leaving it");
+            g_thread.detach();
+        }
+    }
     g_notify = nullptr;
     std::lock_guard<std::mutex> lk(g_mu);
     g_snap = NowPlaying{};

@@ -4,6 +4,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Fixed
+- A media app that stops responding can no longer freeze the desktop when now playing is turned off or Overlook exits, or stop the now-playing line from updating: Overlook waits at most 2 s for a media app's answer and 1 s for its now-playing thread to stop.
+
 ## [0.4.0-beta.3] - 2026-11-28
 
 A beta with Remote Desktop support and security and robustness fixes; settings and the ini work as in beta.2.
