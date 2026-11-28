@@ -1,5 +1,6 @@
 #include "inifile.h"
 #include "settings.h"
+#include "settingswindow.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <algorithm>
@@ -653,6 +654,22 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         }
         r.Check(bad.empty(), "table: " + std::to_string(ARRAYSIZE(kClampsBefore)) + " number ranges as before, clamped at both ends" +
                 (bad.empty() ? "" : ":" + bad));
+    }
+
+    // The settings window binds only known keys, with the table's default and app-wide flag, and its
+    // sliders stay within the clamps (they may be narrower).
+    {
+        const std::vector<SettingsBinding> ui = SettingsWindowBindings();
+        std::string bad;
+        for (const SettingsBinding& b : ui) {
+            const KeyDef* k = FindKey(b.key);
+            if (!k) { bad += " " + Narrow(b.key) + "(unknown)"; continue; }
+            if (b.defValue != DefaultText(*k)) bad += " " + Narrow(b.key) + "(default " + Narrow(b.defValue) + ")";
+            if (b.appWide != k->appWide) bad += " " + Narrow(b.key) + "(app-wide)";
+            if (b.slider && (!k->n || b.lo < k->lo || b.hi > k->hi)) bad += " " + Narrow(b.key) + "(range)";
+        }
+        r.Check(!ui.empty() && bad.empty(), "settings window: " + std::to_string(ui.size()) +
+                " controls bound to known keys, with the table's defaults, app-wide flags and ranges" + (bad.empty() ? "" : ":" + bad));
     }
 
     // Colour: the clock's reader also takes what wcstoul takes in six characters (0x0FFF, +FFFFF);

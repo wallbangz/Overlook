@@ -129,8 +129,6 @@ std::wstring LocaleName(const std::wstring& locale) {
     return buf;
 }
 
-const wchar_t kDefaultApps[] = L"Spotify, Apple Music, iTunes, TIDAL, Deezer, Amazon Music, Qobuz, YouTube Music, "
-                               L"Pandora, foobar2000, MusicBee, AIMP, Winamp, Plexamp, Cider";
 
 bool AppsLight() {
     DWORD v = 1, cb = sizeof(v);
@@ -153,17 +151,20 @@ Window::~Window() {
 void Window::BuildControls() {
     ctls.clear();
     pages_.clear();
+    // A control bound to an ini key takes its default and app-wide flag from the key table
+    // (settings.h); def is only for controls without a key.
     auto add = [&](Kind k, int page, const wchar_t* key, const wchar_t* label, const wchar_t* desc,
-                   const wchar_t* def) -> int {
+                   const wchar_t* def = L"") -> int {
         Ctl c;
         c.id = (int)ctls.size() + 1;
         c.kind = k; c.page = page; c.key = key; c.label = label; c.desc = desc; c.defValue = def;
+        if (const KeyDef* kd = *key ? FindKey(key) : nullptr) { c.defValue = DefaultText(*kd); c.appWide = kd->appWide; }
         ctls.push_back(c);
         return (int)ctls.size() - 1;
     };
-    auto slider = [&](int page, const wchar_t* key, const wchar_t* label, const wchar_t* desc, const wchar_t* def,
+    auto slider = [&](int page, const wchar_t* key, const wchar_t* label, const wchar_t* desc,
                       double lo, double hi, double step, double big, const wchar_t* unit, int decimals = 0) {
-        const int i = add(Kind::Slider, page, key, label, desc, def);
+        const int i = add(Kind::Slider, page, key, label, desc);
         Ctl& c = ctls[i];
         c.lo = lo; c.hi = hi; c.step = step; c.big = big; c.unit = unit; c.decimals = decimals;
         return i;
@@ -212,22 +213,22 @@ void Window::BuildControls() {
 
     // Clock: what it says, then startup
     header(0, L"Time");
-    row({ add(Kind::Toggle, 0, L"Hour24", L"24-hour clock", L"", L"1") });
+    row({ add(Kind::Toggle, 0, L"Hour24", L"24-hour clock", L"") });
     {
-        const int i = add(Kind::Toggle, 0, L"ShowAmPm", L"Show AM/PM", L"In 12-hour mode", L"0");
+        const int i = add(Kind::Toggle, 0, L"ShowAmPm", L"Show AM/PM", L"In 12-hour mode");
         ctls[i].dependsOn = L"!Hour24";
         row({ i });
     }
-    row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05", L"1") });
+    row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") });
     header(0, L"Date");
     {
-        const int i = add(Kind::EditCombo, 0, L"DateFormat", L"Date format", L"", L"dddd, MMMM d");
+        const int i = add(Kind::EditCombo, 0, L"DateFormat", L"Date format", L"");
         for (const wchar_t* f : { L"dddd, MMMM d", L"dddd, d MMMM", L"dddd d MMMM", L"ddd, MMM d", L"ddd d MMM",
                                   L"dddd, MMMM d, yyyy", L"dddd, d MMMM yyyy", L"d MMMM yyyy", L"yyyy-MM-dd" })
             ctls[i].options.push_back({ f, L"" });   // labels: samples, filled in by LoadValues
         ctls[i].boxWidth = 260;
         row({ i });
-        const int l = add(Kind::EditCombo, 0, L"DateLocale", L"Date language", L"", L"en-US");
+        const int l = add(Kind::EditCombo, 0, L"DateLocale", L"Date language", L"");
         for (const wchar_t* loc : { L"en-US", L"en-GB", L"pt-PT", L"pt-BR", L"es-ES", L"fr-FR", L"de-DE", L"it-IT",
                                     L"nl-NL", L"sv-SE", L"pl-PL", L"ja-JP" })
             ctls[l].options.push_back({ loc, LocaleName(loc) });
@@ -236,54 +237,51 @@ void Window::BuildControls() {
     }
     header(0, L"Startup");
     {
-        const int s = add(Kind::Toggle, 0, L"StartWithWindows", L"Start with Windows", L"", L"0");
-        ctls[s].appWide = true;
+        const int s = add(Kind::Toggle, 0, L"StartWithWindows", L"Start with Windows", L"");
         row({ s });
     }
 
     // Look: where and how big, colour, opacity, motion
     header(1, L"Position and size");
     row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height, from the top",
-                 L"16.5", 0, 100, 0.1, 1, L" %", 1) });
-    row({ slider(1, L"TimeSize", L"Time size", L"", L"145", 40, 400, 1, 10, L"") });
-    row({ slider(1, L"DateSize", L"Date size", L"", L"32", 8, 120, 1, 4, L"") });
+                 0, 100, 0.1, 1, L" %", 1) });
+    row({ slider(1, L"TimeSize", L"Time size", L"", 40, 400, 1, 10, L"") });
+    row({ slider(1, L"DateSize", L"Date size", L"", 8, 120, 1, 4, L"") });
     header(1, L"Colour");
     {
-        const int sw = add(Kind::Color, 1, L"Color", L"Text colour", L"Used on dark wallpapers", L"#FFFFFF");
-        const int hex = add(Kind::Edit, 1, L"Color", L"Text colour, hex", L"", L"#FFFFFF");
+        const int sw = add(Kind::Color, 1, L"Color", L"Text colour", L"Used on dark wallpapers");
+        const int hex = add(Kind::Edit, 1, L"Color", L"Text colour, hex", L"");
         ctls[hex].boxWidth = 104;
         row({ sw, hex });
     }
-    row({ add(Kind::Toggle, 1, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers", L"1") });
-    row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", L"35", 0, 100, 1, 10, L" %") });
+    row({ add(Kind::Toggle, 1, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers") });
+    row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") });
     header(1, L"Opacity and shadow");
-    row({ slider(1, L"Opacity", L"Opacity", L"", L"80", 0, 100, 1, 10, L" %") });
+    row({ slider(1, L"Opacity", L"Opacity", L"", 0, 100, 1, 10, L" %") });
     row({ slider(1, L"SecondaryOpacity", L"Weather and now-playing opacity", L"% of the clock's opacity, so the time stands out",
-                 L"70", 0, 100, 1, 10, L" %") });
-    row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility", L"1") });
+                 0, 100, 1, 10, L" %") });
+    row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") });
     row({ add(Kind::Toggle, 1, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
-              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy", L"1") });
+              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") });
     header(1, L"Motion");
     {
         const int i = slider(1, L"TransitionMs", L"Minute transition", L"Unchanged digits slide, changed ones crossfade",
-                             L"500", 0, 2000, 50, 250, L" ms");
+                             0, 2000, 50, 250, L" ms");
         ctls[i].zeroText = L"Off";
         row({ i });
     }
 
     // Weather: the on/off switch first, then where, then what it shows
     note(2, L"", kCityEmpty);
-    row({ add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line", L"", L"1") });
+    row({ add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line", L"") });
     {
         const int c = add(Kind::Edit, 2, L"WeatherCity", L"City",
                           L"A city, \"Porto, PT\" or a postcode; empty turns the weather off. Only the city (once) and its "
-                          L"coordinates are sent to open-meteo.com.", L"");
-        ctls[c].appWide = true;
+                          L"coordinates are sent to open-meteo.com.");
         ctls[c].boxWidth = 260;
         ctls[c].dependsOn = L"ShowWeather";
         row({ c });
-        const int u = add(Kind::Combo, 2, L"WeatherUnits", L"Units", L"", L"C");
-        ctls[u].appWide = true;
+        const int u = add(Kind::Combo, 2, L"WeatherUnits", L"Units", L"");
         ctls[u].options = { { L"C", L"Celsius, km/h" }, { L"F", L"Fahrenheit, mph" } };
         ctls[u].dependsOn = L"ShowWeather";
         row({ u });
@@ -291,7 +289,7 @@ void Window::BuildControls() {
     header(2, L"Extras, each shown only when it matters");
     {
         const int r = slider(2, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
-                             L"30", 0, 100, 5, 10, L" %");
+                             0, 100, 5, 10, L" %");
         ctls[r].dependsOn = L"ShowWeather";
         row({ r });
         const struct { const wchar_t *key, *label, *desc; } kExtras[] = {
@@ -302,7 +300,7 @@ void Window::BuildControls() {
             { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away" },
         };
         for (auto& e : kExtras) {
-            const int i = add(Kind::Toggle, 2, e.key, e.label, e.desc, L"1");
+            const int i = add(Kind::Toggle, 2, e.key, e.label, e.desc);
             ctls[i].dependsOn = L"ShowWeather";
             row({ i });
         }
@@ -310,9 +308,9 @@ void Window::BuildControls() {
     header(2, L"Weather effects");
     note(2, L"", kEffectsCity);
     row({ add(Kind::Toggle, 2, L"WeatherEffects", L"Weather effects",
-              L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons", L"0") });
+              L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") });
     {
-        const int f = add(Kind::Combo, 2, L"WeatherEffectsForce", L"Show", L"Preview an effect instead of the real weather", L"");
+        const int f = add(Kind::Combo, 2, L"WeatherEffectsForce", L"Show", L"Preview an effect instead of the real weather");
         ctls[f].options = { { L"", L"The real weather" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
                             { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
                             { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
@@ -320,30 +318,27 @@ void Window::BuildControls() {
                             { L"snow-heavy", L"Heavy snow" } };
         ctls[f].dependsOn = L"WeatherEffects";
         row({ f });
-        const int o = slider(2, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the shapes are", L"40", 0, 100, 1, 10, L" %");
+        const int o = slider(2, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the shapes are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
         row({ o });
         const int l = add(Kind::Toggle, 2, L"WeatherEffectsLightning", L"Lightning",
-                          L"Soft glows in the sky during thunderstorms", L"1");
+                          L"Soft glows in the sky during thunderstorms");
         ctls[l].dependsOn = L"WeatherEffects";
         row({ l });
         const int b = add(Kind::Toggle, 2, L"WeatherEffectsOnBattery", L"Run on battery",
-                          L"Effects pause on battery unless this is on", L"0");
-        ctls[b].appWide = true;
+                          L"Effects pause on battery unless this is on");
         row({ b });
         const int r = add(Kind::Toggle, 2, L"WeatherEffectsOverRemote", L"Run over Remote Desktop",
-                          L"Effects pause in a remote session unless this is on; every frame crosses the network", L"0");
-        ctls[r].appWide = true;
+                          L"Effects pause in a remote session unless this is on; every frame crosses the network");
         row({ r });
     }
 
     // Now playing
-    row({ add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls", L"1") });
+    row({ add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls") });
     {
         const int a = add(Kind::Edit, 3, L"NowPlayingApps", L"Apps",
                           L"Part of each app's name, comma separated. Add chrome, msedge or firefox for browsers, or "
-                          L"\u201Call\u201D for every app.", kDefaultApps);
-        ctls[a].appWide = true;
+                          L"\u201Call\u201D for every app.");
         ctls[a].boxWidth = 300;
         ctls[a].dependsOn = L"NowPlaying";
         const int d = add(Kind::Button, 3, L"", L"Default", L"The usual music apps", L"");
@@ -352,7 +347,7 @@ void Window::BuildControls() {
         ctls[d].dependsOn = L"NowPlaying";
         row({ a, d });
         const int l = slider(3, L"NowPlayingLinger", L"Stays after pausing", L"Dimmed while paused, then it fades out",
-                             L"60", 0, 600, 5, 60, L" s");
+                             0, 600, 5, 60, L" s");
         ctls[l].dependsOn = L"NowPlaying";
         row({ l });
     }
@@ -361,10 +356,10 @@ void Window::BuildControls() {
     header(4, L"Clocks");
     note(4, L"", kMonitorSpec);
     header(4, L"OLED care");
-    row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels", L"0") });
-    row({ add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise", L"0") });
+    row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") });
+    row({ add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise") });
     {
-        const int n = slider(4, L"NightOpacity", L"Night opacity", L"", L"45", 0, 100, 1, 10, L" %");
+        const int n = slider(4, L"NightOpacity", L"Night opacity", L"", 0, 100, 1, 10, L" %");
         ctls[n].dependsOn = L"NightDim";
         row({ n });
     }
@@ -390,8 +385,7 @@ void Window::BuildControls() {
     {
         const int a = add(Kind::Toggle, 5, L"CheckForUpdates", L"Check for updates automatically",
                           L"Once a day, asks GitHub (api.github.com) for the latest release. Nothing about you or this PC "
-                          L"is sent, and nothing is installed.", L"1");
-        ctls[a].appWide = true;
+                          L"is sent, and nothing is installed.");
         row({ a });
         Item it;
         const int s = add(Kind::Link, -3, L"", L"Updates", L"", L"");   // the row's label; its line is the status
@@ -427,12 +421,10 @@ void Window::BuildControls() {
     link(5, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
     header(5, L"Troubleshooting");
     {
-        const int l = add(Kind::Toggle, 5, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports", L"0");
-        ctls[l].appWide = true;
+        const int l = add(Kind::Toggle, 5, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
         row({ l });
         const int p = add(Kind::Toggle, 5, L"LogPrivate", L"Include private details",
-                          L"Wallpaper names, track titles and the weather place; off: masked in the log", L"0");
-        ctls[p].appWide = true;
+                          L"Wallpaper names, track titles and the weather place; off: masked in the log");
         ctls[p].dependsOn = L"Log";
         row({ p });
     }
@@ -444,8 +436,7 @@ void Window::BuildControls() {
         note(d, L"Test settings for the weather effects, on every monitor whose weather effects are on. They stay in "
                 L"Overlook.ini but do nothing once debug mode is off.", kStatic);
         auto toggle = [&](const wchar_t* key, const wchar_t* label, const wchar_t* desc) {
-            const int i = add(Kind::Toggle, d, key, label, desc, L"0");
-            ctls[i].appWide = true;
+            const int i = add(Kind::Toggle, d, key, label, desc);
             row({ i });
             return i;
         };
@@ -453,8 +444,7 @@ void Window::BuildControls() {
         header(d, L"Effects");
         toggle(L"DebugEffectsEverywhere", L"Effects on every monitor", L"Treats Weather effects as on for every clock");
         const int w = add(Kind::Combo, d, L"DebugWeatherCode", L"Simulate weather",
-                          L"Goes through the same mapping as the real weather; Show on the Weather page still wins", L"");
-        ctls[w].appWide = true;
+                          L"Goes through the same mapping as the real weather; Show on the Weather page still wins");
         ctls[w].boxWidth = 260;
         ctls[w].options.push_back({ L"", L"Real weather" });
         static const struct { const wchar_t *code, *name; } kCodes[] = {
@@ -471,17 +461,15 @@ void Window::BuildControls() {
         row({ w });
         toggle(L"DebugWindOn", L"Override wind", L"Uses the wind below instead of the real one");
         {
-            const int s = slider(d, L"DebugWind", L"Wind", L"Positive blows toward the right of the screen", L"0",
+            const int s = slider(d, L"DebugWind", L"Wind", L"Positive blows toward the right of the screen",
                                  -60, 60, 5, 20, L" km/h");
-            ctls[s].appWide = true;
             ctls[s].dependsOn = L"DebugWindOn";
             row({ s });
         }
         toggle(L"DebugDensityOn", L"Override amount", L"Scales how much of the effect there is");
         {
-            const int s = slider(d, L"DebugDensity", L"Amount", L"% of the usual amount for the weather", L"100",
+            const int s = slider(d, L"DebugDensity", L"Amount", L"% of the usual amount for the weather",
                                  25, 200, 5, 25, L" %");
-            ctls[s].appWide = true;
             ctls[s].dependsOn = L"DebugDensityOn";
             row({ s });
         }
@@ -494,6 +482,14 @@ void Window::BuildControls() {
         link(d, L"Log file", L"Turn on Diagnostic log on the About page, then attach Overlook.log", L"Open log folder",
              kOpenLog, L"");
     }
+}
+
+std::vector<SettingsBinding> Window::Bindings() {
+    BuildControls();
+    std::vector<SettingsBinding> out;
+    for (const Ctl& c : ctls)
+        if (!c.key.empty()) out.push_back({ c.key, c.defValue, c.appWide, c.kind == Kind::Slider, c.lo, c.hi });
+    return out;
 }
 
 // One on/off row per monitor of the Monitor= set, after the "Clocks" header and its note. Rows
@@ -1620,7 +1616,7 @@ void Window::Activate(int i) {
         else if (c.action == kWhatsNew)
             ShellExecuteW(hwnd, L"open", UpdatePageUrl(UpdateCurrent()).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         else if (c.action == kAppsDefault)
-            for (size_t j = 0; j < ctls.size(); ++j) if (ctls[j].key == L"NowPlayingApps") Write((int)j, kDefaultApps);
+            for (size_t j = 0; j < ctls.size(); ++j) if (ctls[j].key == L"NowPlayingApps") Write((int)j, ctls[j].defValue);
         break;
     case Kind::Slider: case Kind::Static: break;
     }
@@ -2348,4 +2344,9 @@ void SettingsWindowReloaded() {
 
 void CloseSettingsWindow() {
     if (sw::g_win && sw::g_win->hwnd) DestroyWindow(sw::g_win->hwnd);
+}
+
+std::vector<SettingsBinding> SettingsWindowBindings() {
+    sw::Window w(nullptr, SettingsHost{});
+    return w.Bindings();
 }

@@ -136,6 +136,7 @@ public:
     ~Window();
     bool Create();
     void Reloaded();
+    std::vector<SettingsBinding> Bindings();           // --ini-test: builds the controls, no window
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK EditProc(HWND, UINT, WPARAM, LPARAM);
 

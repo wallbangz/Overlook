@@ -25,3 +25,11 @@ struct SettingsHost {
 void OpenSettingsWindow(HINSTANCE inst, const SettingsHost& host);   // or brings the open one forward
 void SettingsWindowReloaded();   // the clock (re)loaded the ini: refresh the shown values
 void CloseSettingsWindow();
+
+// For --ini-test: every control bound to an ini key, as BuildControls makes it (no window is opened).
+struct SettingsBinding {
+    std::wstring key, defValue;
+    bool appWide = false, slider = false;
+    double lo = 0, hi = 0;   // a slider's range
+};
+std::vector<SettingsBinding> SettingsWindowBindings();
