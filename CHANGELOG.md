@@ -9,6 +9,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - Windows before 24H2: the once-a-minute desktop check no longer asks Explorer to split off the wallpaper layer every time, which could hold the desktop up for a few seconds each minute while Explorer was busy. It asks only when that layer is missing.
 - An `Overlook.ini` saved as UTF-8 is now read correctly: accented values such as `WeatherCity=São Paulo` no longer come out garbled, and with a UTF-8 BOM the settings in the first section (normally `[Clock]`) are no longer ignored. The settings window already read these files; the clock now reads them the same way.
 - The tray menu's **Hide clocks**, per-monitor checkboxes and **Start with Windows** now save into `Overlook.ini` the way the settings window does: in a UTF-8 file they no longer add a second `[Clock]` section (with a BOM) or write a monitor name in another encoding.
+- A new `Overlook.ini` now also lists `WeatherEffectsOnBattery`, `WeatherEffectsOverRemote` and `LogPrivate` with their comments, and names them among the keys a `[Monitor ...]` section can't override. Existing files are not changed.
 
 ## [0.4.0-beta.3] - 2026-11-28
 
