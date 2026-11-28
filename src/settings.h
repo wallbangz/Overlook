@@ -121,6 +121,7 @@ std::wstring ExeDir();
 std::wstring ExePath();
 void WriteDefaultIni(const std::wstring& path);
 Settings LoadSettings();   // [Clock]
+Settings LoadSettingsFrom(const std::wstring& path);   // the same from any file (LoadSettings minus migration and the default file)
 // Spec part of each [Monitor <spec>] section, in file order.
 std::vector<std::wstring> MonitorSections();
 // base with the keys of [Monitor <spec>] applied (app-wide keys stay as in base).

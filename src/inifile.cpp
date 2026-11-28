@@ -314,7 +314,8 @@ std::string Narrow(const std::wstring& w) {
     return std::string(b.begin(), b.end());
 }
 
-// What the app reads: GetPrivateProfileStringW plus ReadStr's inline-comment strip and trim.
+// What Windows reads: GetPrivateProfileStringW plus ReadStr's inline-comment strip and trim. The app
+// read this way before it read through IniDoc, so Get agreeing with it keeps those files read as before.
 bool AppRead(const std::wstring& path, const std::wstring& sec, const std::wstring& key, std::wstring& out) {
     wchar_t buf[512];
     GetPrivateProfileStringW(sec.c_str(), key.c_str(), L"\x01", buf, ARRAYSIZE(buf), path.c_str());
@@ -510,6 +511,44 @@ int RunIniTest(const std::wstring& dir) {
         e.Set(L"Clock", L"A", L"1");
         const std::vector<char> eb = e.Bytes();
         r.Check(eb.size() > 2 && (unsigned char)eb[0] == 0xFF && (unsigned char)eb[1] == 0xFE, "missing file: new doc is UTF-16LE with BOM");
+    }
+
+    // (e) a non-ASCII value in each encoding Notepad saves: the clock (LoadSettingsFrom) and the
+    // settings window (IniDoc) must both read it, and so must an ASCII key in the same section
+    // (a UTF-8 BOM used to hide the whole first section from GetPrivateProfileString).
+    {
+        static const wchar_t* kCities[] = { L"São Paulo", L"Zürich", L"Kraków" };
+        static const char* kEnc[] = { "utf8", "utf8-bom", "utf16le", "ansi" };
+        for (int e = 0; e < 4; ++e) {
+            for (const wchar_t* city : kCities) {
+                const std::string name = std::string(kEnc[e]) + " " + Narrow(city);
+                if (e == 3) {   // only where this machine's ANSI code page has the letters
+                    BOOL lost = FALSE;
+                    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, city, -1, nullptr, 0, nullptr, &lost);
+                    if (lost) { r.Note(name + ": SKIP (not in the ANSI code page)"); continue; }
+                }
+                const std::wstring text = std::wstring(L"[Clock]\r\nWeatherCity=") + city + L"\r\nLog=1\r\n";
+                std::vector<char> b;
+                if (e == 2) {
+                    b = { '\xFF', '\xFE' };
+                    const char* p = reinterpret_cast<const char*>(text.data());
+                    b.insert(b.end(), p, p + text.size() * sizeof(wchar_t));
+                } else {
+                    if (e == 1) b = { '\xEF', '\xBB', '\xBF' };
+                    const std::vector<char> body = ToBytes(text, e == 3 ? CP_ACP : CP_UTF8);
+                    b.insert(b.end(), body.begin(), body.end());
+                }
+                const std::wstring path = dir + L"\\e-" + std::wstring(kEnc[e], kEnc[e] + strlen(kEnc[e])) + L".ini";
+                WriteFileReplace(path, b);
+                IniDoc d; d.Load(path);
+                std::wstring g;
+                const bool got = d.Get(L"Clock", L"WeatherCity", g);
+                r.Check(got && g == city, name + ": settings window reads WeatherCity");
+                const Settings s = LoadSettingsFrom(path);   // evaluated before the message (argument order is unspecified)
+                r.Check(s.weatherCity == city, name + ": clock reads WeatherCity (got \"" + Narrow(s.weatherCity) + "\")");
+                r.Check(s.log, name + ": clock reads Log=1 in the same section");
+            }
+        }
     }
 
     r.log += r.ok ? "\r\nALL PASS\r\n" : "\r\nSOME FAILED\r\n";

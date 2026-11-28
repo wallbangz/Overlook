@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "inifile.h"
 #include <cmath>
 #include <shlobj.h>
 #include <cstdio>
@@ -14,7 +15,7 @@ static const wchar_t* kSection = L"Clock";
 static const wchar_t kMonitorPrefix[] = L"Monitor ";   // [Monitor <spec>] override sections
 
 namespace {
-struct Src { std::wstring path; std::wstring section; };   // where a key is read from
+struct Src { const IniDoc& doc; std::wstring section; };   // where a key is read from
 }
 static const wchar_t* kRunKey  = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static const wchar_t* kRunName = L"Overlook";
@@ -302,10 +303,12 @@ void WriteDefaultIni(const std::wstring& path) {
     CloseHandle(h);
 }
 
+// Read through IniDoc, not GetPrivateProfileString: that one takes a file without a UTF-16 BOM as
+// ANSI, so UTF-8 values come out garbled and a UTF-8 BOM hides the first section. IniDoc reads
+// UTF-16LE, UTF-8 (with or without BOM) and ANSI, and finds keys the same way.
 static std::wstring ReadStr(const Src& ini, const wchar_t* key, const std::wstring& def) {
-    wchar_t buf[512];
-    GetPrivateProfileStringW(ini.section.c_str(), key, def.c_str(), buf, ARRAYSIZE(buf), ini.path.c_str());
-    std::wstring s = buf;
+    std::wstring s;
+    if (!ini.doc.Get(ini.section, key, s)) s = def;
     // strip inline comments and whitespace
     size_t sc = s.find(L" ;");
     if (sc != std::wstring::npos) s.resize(sc);
@@ -441,8 +444,15 @@ static void MigrateOldName() {
 
 Settings LoadSettings() {
     MigrateOldName();
-    const Src ini{ IniPath(), kSection };
-    if (GetFileAttributesW(ini.path.c_str()) == INVALID_FILE_ATTRIBUTES) WriteDefaultIni(ini.path);
+    const std::wstring path = IniPath();
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) WriteDefaultIni(path);
+    return LoadSettingsFrom(path);
+}
+
+Settings LoadSettingsFrom(const std::wstring& path) {
+    IniDoc doc;
+    doc.Load(path);   // a missing or unreadable file reads as empty: every key at its default
+    const Src ini{ doc, kSection };
 
     Settings d, s;
     ReadClockKeys(ini, d, s);
@@ -488,17 +498,19 @@ Settings LoadSettings() {
 
 std::vector<std::wstring> MonitorSections() {
     std::vector<std::wstring> out;
-    std::vector<wchar_t> buf(8192);
-    const DWORD n = GetPrivateProfileSectionNamesW(buf.data(), (DWORD)buf.size(), IniPath().c_str());
+    IniDoc doc;
+    doc.Load(IniPath());
     const size_t prefix = wcslen(kMonitorPrefix);
-    for (const wchar_t* p = buf.data(); p < buf.data() + n && *p; p += wcslen(p) + 1)
-        if (wcslen(p) > prefix && _wcsnicmp(p, kMonitorPrefix, prefix) == 0) out.push_back(p + prefix);
+    for (const std::wstring& p : doc.Sections())
+        if (p.size() > prefix && _wcsnicmp(p.c_str(), kMonitorPrefix, prefix) == 0) out.push_back(p.substr(prefix));
     return out;
 }
 
 Settings MonitorSettings(const Settings& base, const std::wstring& spec) {
     Settings s = base;
-    ReadClockKeys(Src{ IniPath(), kMonitorPrefix + spec }, base, s);
+    IniDoc doc;
+    doc.Load(IniPath());
+    ReadClockKeys(Src{ doc, kMonitorPrefix + spec }, base, s);
     if (s.debugMode && s.debugEffectsEverywhere) s.weatherEffects = true;   // also over WeatherEffects=0 here
     return s;
 }
