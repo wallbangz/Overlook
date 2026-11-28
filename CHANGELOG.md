@@ -6,6 +6,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Fixed
 - A media app that stops responding can no longer freeze the desktop when now playing is turned off or Overlook exits, or stop the now-playing line from updating: Overlook waits at most 2 s for a media app's answer and 1 s for its now-playing thread to stop.
+- Windows before 24H2: the once-a-minute desktop check no longer asks Explorer to split off the wallpaper layer every time, which could hold the desktop up for a few seconds each minute while Explorer was busy. It asks only when that layer is missing.
 
 ## [0.4.0-beta.3] - 2026-11-28
 

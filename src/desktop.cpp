@@ -152,18 +152,27 @@ bool FindDesktopHost(DesktopHost& out) {
 
     // Older layout: ask Progman to split off a WorkerW behind the icons (the trick wallpaper
     // engines use), then become a child of the WorkerW that follows the one holding DefView.
-    DWORD_PTR res = 0;
-    SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &res);
-    SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 1000, &res);
-    HWND iconHost = nullptr;
-    EnumWindows(FindDefViewHost, reinterpret_cast<LPARAM>(&iconHost));
-    if (iconHost && iconHost != progman) {
-        HWND worker = FindWindowExW(nullptr, iconHost, L"WorkerW", nullptr);
-        if (worker) {
-            out.parent = worker;
-            out.insertAfter = HWND_TOP;
-            return true;
-        }
+    // This runs every minute, on the UI thread, which shares input with Explorer: so look first,
+    // and ask only when there is no split yet (or Explorer has rebuilt the desktop), rather than
+    // waiting up to 2 s on every call when Explorer is busy.
+    auto splitWorker = [progman]() -> HWND {
+        HWND iconHost = nullptr;
+        EnumWindows(FindDefViewHost, reinterpret_cast<LPARAM>(&iconHost));
+        if (!iconHost || iconHost == progman) return nullptr;
+        return FindWindowExW(nullptr, iconHost, L"WorkerW", nullptr);
+    };
+    HWND worker = splitWorker();
+    if (!worker) {
+        DWORD_PTR res = 0;
+        SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &res);
+        SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 1000, &res);
+        worker = splitWorker();
+        Log(L"sent 0x052C; WorkerW now %p", worker);
+    }
+    if (worker) {
+        out.parent = worker;
+        out.insertAfter = HWND_TOP;
+        return true;
     }
     // Last resort: inside Progman, below DefView.
     defview = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
