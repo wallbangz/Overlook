@@ -16,6 +16,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **Now playing**: the artist and track from Spotify and other music apps, dimmed while paused.
 - **Several monitors**: a clock on each, with its own settings, sharp at any display scaling.
 - **OLED care**: an optional slow pixel shift and night dimming.
+- **Screensaver**: the same clock on a black screen, drifting slowly. Windows can lock the PC when it ends.
 - **Update notices**: once a day it asks GitHub whether a newer release is out, and offers it in the tray menu and on the About page. It never downloads or installs anything by itself.
 - **Light**: one small exe with no installer. Over an hour it averages about 0.2 s of CPU per minute (under 0.4% of one core) and sleeps in between. It hands its memory back after each minute change, so Task Manager usually shows under 2 MB. The animation runs in Windows' compositor, and the clock pauses while the screen is off or locked.
 
@@ -32,6 +33,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 1. Download `Overlook.zip` from [Releases](../../releases) and unzip it to a folder you'll keep, e.g. `%LOCALAPPDATA%\Overlook`. What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 2. Run `Overlook.exe`. It isn't code-signed yet, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
 3. To start it with Windows, tick **Start with Windows** in its tray menu.
+4. Optional, the screensaver: copy `Overlook.exe` to `Overlook.scr` in the same folder, right-click `Overlook.scr` and choose **Install**. It uses the clock's settings. To have Windows lock the PC when the screensaver ends, tick **On resume, display logon screen** in Screen Saver Settings.
 
 Needs Windows 11 (x64). To remove it, choose **Exit** in the tray menu and delete the folder.
 

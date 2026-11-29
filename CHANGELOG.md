@@ -4,6 +4,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Added
+- **Screensaver** (first version): a copy of `Overlook.exe` named `Overlook.scr`, in the same folder, is a Windows screensaver. Right-click it and choose **Install**. It shows the clock on a black screen with your settings, centred and drifting slowly to spare OLED screens, with the weather line and now playing. Any key, click or mouse move ends it. Tick **On resume, display logon screen** in Screen Saver Settings to have Windows lock the PC when it ends. While it runs, the desktop clock's weather effects pause.
+
 ### Fixed
 - A media app that stops responding can no longer freeze the desktop when now playing is turned off or Overlook exits, or stop the now-playing line from updating: Overlook waits at most 2 s for a media app's answer and 1 s for its now-playing thread to stop.
 - Windows before 24H2: the once-a-minute desktop check no longer asks Explorer to split off the wallpaper layer every time, which could hold the desktop up for a few seconds each minute while Explorer was busy. It asks only when that layer is missing.

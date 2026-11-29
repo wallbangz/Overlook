@@ -28,6 +28,7 @@ namespace {
 
 const wchar_t kCtlClass[]   = L"OverlookController";
 const wchar_t kClockClass[] = L"OverlookClock";
+const wchar_t kSaverClass[] = L"OverlookSaver";   // the screensaver's windows (Overlook.scr)
 const wchar_t kMutexName[]  = L"Local\\Overlook-7f3c2a1e";
 
 enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,
@@ -971,10 +972,12 @@ bool CoversMonitor(HWND w, std::wstring& device) {
     DWORD pid = 0;
     GetWindowThreadProcessId(w, &pid);
     if (pid == GetCurrentProcessId()) return false;
-    // Click-through overlays (game bars, GPU overlays) and tool windows don't hide anything.
-    if (GetWindowLongPtrW(w, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)) return false;
     wchar_t cls[64] = L"";
     GetClassNameW(w, cls, 64);
+    // Click-through overlays (game bars, GPU overlays) and tool windows don't hide anything, except
+    // Overlook's own screensaver (a tool window, so it stays off the taskbar).
+    if (wcscmp(cls, kSaverClass) != 0 && (GetWindowLongPtrW(w, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)))
+        return false;
     if (wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) return false;
     DWORD cloaked = 0;   // UWP frames of suspended apps, windows on other virtual desktops
     if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
@@ -1880,10 +1883,268 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
     return rc;
 }
 
+// ------------------------------------------------------------------ screensaver
+// Overlook.exe copied to Overlook.scr is a screensaver. Windows starts it with /s to run, /p <hwnd>
+// to draw into the small preview in Screen Saver Settings, and /c (or nothing) to configure. It is
+// a process of its own next to a running clock: no single-instance mutex, no tray, no desktop host.
+// Each monitor gets a black, topmost window; the monitors in the Monitor= set show the clock in
+// their own settings, centred and drifting slowly (burn-in care for screens left on for hours).
+// Any key, click or real mouse move ends it. "On resume, display logon screen" is Windows' own.
+namespace {
+
+const UINT_PTR kSaverMinuteTimer = 2;   // on the first window (kAnimTimer is 1, on each)
+const int kSaverMouseSlack = 10;        // px the pointer may wander (jitter) before it counts
+
+struct SaverState {
+    bool preview = false;
+    POINT mouse{};                                  // pointer position at start (/s)
+    ULONGLONG startedAt = 0;                        // GetTickCount64() at start
+    std::vector<HWND> windows;                      // one per monitor (/s), or the preview's
+    std::vector<std::unique_ptr<Clock>> clocks;     // the windows that show a clock
+};
+SaverState g_saver;
+
+// The drift: a slow loop over +-6% of the screen, one step a minute (the minute's own transition
+// glides the text there), with periods of 47 and 37 minutes.
+POINT SaverDrift(const RECT& mon) {
+    FILETIME ft; GetSystemTimeAsFileTime(&ft);
+    const double m = double(((ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / (60ULL * 10000000));
+    const double tau = 6.283185307179586;
+    const int w = mon.right - mon.left, h = mon.bottom - mon.top;
+    return { (LONG)lround(0.06 * w * std::sin(tau * m / 47)), (LONG)lround(0.06 * h * std::sin(tau * m / 37 + 1.0)) };
+}
+
+void SaverRender(Clock& c, bool animate) {
+    Settings s = c.s;
+    SYSTEMTIME t; GetLocalTime(&t);
+    if (s.nightDim && IsNight(t, s)) s.opacity = s.nightOpacity;
+    const std::wstring date = FormatDate(t, s), time = FormatTime(t, s);
+    WeatherReading wr;
+    const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
+    std::wstring weather;
+    bool mediaPaused = false;
+    const std::wstring media = g_saver.preview ? std::wstring() : MediaText(s, &mediaPaused);
+    Shown f;
+    if (!PrepareFitted(g_r, s, c.mon.dpi, date, time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
+                       f.lay, &weather, nullptr, media))
+        return;
+    if (mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
+    const ClockGeometry& g = f.lay.g;
+    // The whole block (date to the last line) centred on the screen, plus the drift.
+    const int monW = c.mon.rc.right - c.mon.rc.left, monH = c.mon.rc.bottom - c.mon.rc.top;
+    const POINT d = g_saver.preview ? POINT{ 0, 0 } : SaverDrift(c.mon.rc);
+    const POINT pos{ c.mon.rc.left + monW / 2 - g.anchorX + d.x,
+                     c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
+    f.color = s.color;   // light text on black
+    f.dark = false;
+    f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
+    f.win = c.mon.rc;
+    f.hwnd = c.hwnd;
+    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f", (unsigned)f.color, s.opacity);
+    f.dateKey = date + col;
+    f.weatherKey = weather + col;
+    f.mediaKey = media + col + (mediaPaused ? L"|paused" : L"");
+    f.key = f.dateKey + L"|" + time + L"|" + weather + L"|" + f.mediaKey;
+    if (c.cur.bmp && c.cur.key == f.key && EqualRect(&c.cur.rc, &f.rc)) return;
+    f.bmp = g_r.RenderFrame(f.lay, f.color, f.dark);
+    if (!f.bmp) return;
+    const bool wantAnim = animate && s.transitionMs > 0 && c.cur.bmp && c.cur.lay.dpi == f.lay.dpi;
+    StopAnimation(c);
+    Shown from = std::move(c.cur);
+    c.cur = std::move(f);
+    if (wantAnim && StartTransition(c, from)) {
+        c.animating = true;
+        SetTimer(c.hwnd, kAnimTimer, (UINT)FadeMs(c.s) + 60, nullptr);
+    } else {
+        ShowSingle(c);
+    }
+}
+
+void SaverRenderAll(bool animate) { for (auto& c : g_saver.clocks) SaverRender(*c, animate); }
+
+void SaverScheduleMinute() {
+    if (g_saver.windows.empty()) return;
+    SYSTEMTIME t; GetLocalTime(&t);
+    SetCoalescableTimer(g_saver.windows.front(), kSaverMinuteTimer, (59 - t.wSecond) * 1000 + (1000 - t.wMilliseconds) + 40,
+                        nullptr, TIMERV_NO_COALESCING);
+}
+
+void SaverQuit(const wchar_t* why) {
+    if (g_saver.preview) return;
+    Log(L"screensaver: ended by %s", why);
+    PostQuitMessage(0);
+}
+
+LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_TIMER:
+        if (wp == kAnimTimer) {
+            KillTimer(hwnd, kAnimTimer);
+            for (auto& c : g_saver.clocks)
+                if (c->hwnd == hwnd) { c->animating = false; ShowSingle(*c); }
+        } else if (wp == kSaverMinuteTimer) {
+            SaverRenderAll(true);
+            SaverScheduleMinute();
+        }
+        return 0;
+    case WM_APP_MEDIA:
+        SaverRenderAll(true);
+        return 0;
+    case WM_SETCURSOR:
+        if (!g_saver.preview) { SetCursor(nullptr); return TRUE; }
+        break;
+    case WM_MOUSEMOVE:
+        if (!g_saver.preview) {
+            POINT p; GetCursorPos(&p);
+            if (std::abs(p.x - g_saver.mouse.x) > kSaverMouseSlack || std::abs(p.y - g_saver.mouse.y) > kSaverMouseSlack) { Log(L"screensaver: pointer %d,%d -> %d,%d", g_saver.mouse.x, g_saver.mouse.y, p.x, p.y); SaverQuit(L"mouse move"); }
+        }
+        return 0;
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_XBUTTONDOWN:
+    case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: case WM_KEYDOWN: case WM_SYSKEYDOWN:
+        SaverQuit(L"input");
+        return 0;
+    case WM_ACTIVATEAPP:
+        // (not in the first second: a start without the foreground, e.g. from a script, loses it at once)
+        if (!wp && GetTickCount64() - g_saver.startedAt > 1000) SaverQuit(L"deactivation");
+        break;
+    case WM_SYSCOMMAND:
+        if ((wp & 0xFFF0) == SC_SCREENSAVE || (wp & 0xFFF0) == SC_MONITORPOWER) return 0;   // already the saver
+        break;
+    case WM_CLOSE:
+        SaverQuit(L"WM_CLOSE");
+        return 0;
+    case WM_DESTROY:
+        if (g_saver.preview) PostQuitMessage(0);   // the preview goes when Screen Saver Settings closes it
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// /c: the screensaver uses the clock's own settings, so open its settings window.
+int SaverConfigure() {
+    if (HWND other = FindWindowW(kCtlClass, nullptr)) {
+        AllowSetForegroundWindow(ASFW_ANY);
+        PostMessageW(other, WM_APP_SETTINGS, 0, 0);
+        return 0;
+    }
+    MessageBoxW(nullptr, L"The screensaver shows the clock with Overlook's own settings.\n\n"
+                         L"Start Overlook and open Settings from its tray icon to change them.",
+                L"Overlook screensaver", MB_ICONINFORMATION);
+    return 0;
+}
+
+}  // namespace
+
+// mode: 's' (run) or 'p' (preview inside `parent`).
+int RunScreensaver(wchar_t mode, HWND parent) {
+    if (mode == 'p' && !IsWindow(parent)) return 1;
+    g_saver.preview = mode == 'p';
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    g_s = LoadSettings();
+    g_logEnabled = g_s.log;
+    g_logPrivate = g_s.logPrivate;
+    Log(L"screensaver: %s", g_saver.preview ? L"preview" : L"start");
+    if (!g_r.Init()) return 1;
+
+    WNDCLASSEXW wc{ sizeof(wc) };
+    wc.hInstance = g_inst;
+    wc.lpfnWndProc = SaverProc;
+    wc.lpszClassName = kSaverClass;
+    wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    wc.hCursor = g_saver.preview ? LoadCursorW(nullptr, IDC_ARROW) : nullptr;
+    RegisterClassExW(&wc);
+
+    auto addClock = [](HWND hwnd, const MonitorInfo& mon, const Settings& s) {
+        auto c = std::make_unique<Clock>();
+        c->mon = mon;
+        c->s = s;
+        c->hwnd = hwnd;
+        c->winRc = mon.rc;
+        g_saver.clocks.push_back(std::move(c));
+    };
+    if (g_saver.preview) {
+        // The little monitor in Screen Saver Settings: the primary monitor's clock, scaled to its width.
+        RECT rc; GetClientRect(parent, &rc);
+        HWND hwnd = CreateWindowExW(0, kSaverClass, L"Overlook", WS_CHILD | WS_VISIBLE, 0, 0, rc.right, rc.bottom,
+                                    parent, nullptr, g_inst, nullptr);
+        if (!hwnd) return 1;
+        g_saver.windows.push_back(hwnd);
+        const auto wanted = WantedClocks(true);
+        MonitorInfo mon;
+        Settings s = g_s;
+        for (const Wanted& w : wanted) if (w.mon.primary) { mon = w.mon; s = w.s; }
+        if (!mon.handle && !wanted.empty()) { mon = wanted.front().mon; s = wanted.front().s; }
+        const int monW = std::max(1L, mon.rc.right - mon.rc.left);
+        mon.dpi = (UINT)std::max(4L, lround((mon.handle ? mon.dpi : 96) * double(rc.right) / monW));
+        mon.rc = rc;
+        s.transitionMs = 0;
+        addClock(hwnd, mon, s);
+    } else {
+        GetCursorPos(&g_saver.mouse);
+        g_saver.startedAt = GetTickCount64();
+        const auto wanted = WantedClocks(true);
+        for (const MonitorInfo& m : EnumMonitors()) {
+            HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook", WS_POPUP | WS_VISIBLE,
+                                        m.rc.left, m.rc.top, m.rc.right - m.rc.left, m.rc.bottom - m.rc.top,
+                                        nullptr, nullptr, g_inst, nullptr);
+            if (!hwnd) continue;
+            g_saver.windows.push_back(hwnd);
+            for (const Wanted& w : wanted)
+                if (w.mon.handle == m.handle) { addClock(hwnd, m, w.s); break; }
+        }
+        if (g_saver.windows.empty()) return 1;
+        SetForegroundWindow(g_saver.windows.front());
+        bool media = false;
+        for (auto& c : g_saver.clocks) media |= c->s.nowPlaying;
+        if (media) g_mediaOn = MediaWatchStart(g_saver.windows.front(), WM_APP_MEDIA);
+    }
+    SaverRenderAll(false);
+    SaverScheduleMinute();
+
+    MSG m;
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+    if (g_mediaOn) MediaWatchStop();
+    for (auto& c : g_saver.clocks) g_r.ReleaseTarget(c->hwnd);
+    for (HWND h : g_saver.windows) if (IsWindow(h)) DestroyWindow(h);
+    g_saver.clocks.clear();
+    return 0;   // (COM stays up: g_r is released at exit, as with --demo)
+}
+
+// The screensaver arguments: /s, /p <hwnd>, /c[:<hwnd>] (any case, '-' for '/', ':' or a space
+// before the number). Started as a .scr with none of them = configure. Returns 0 if not one.
+wchar_t SaverMode(HWND& parent) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    wchar_t mode = 0;
+    if (argv && argc >= 2 && (argv[1][0] == L'/' || argv[1][0] == L'-')) {
+        const wchar_t k = towlower(argv[1][1]);
+        if ((k == L's' || k == L'p' || k == L'c') && (argv[1][2] == 0 || argv[1][2] == L':')) {
+            mode = k;
+            const wchar_t* num = argv[1][2] == L':' ? argv[1] + 3 : argc >= 3 ? argv[2] : L"";
+            parent = (HWND)(ULONG_PTR)_wcstoui64(num, nullptr, 10);
+        }
+    }
+    if (!mode && argc <= 1) {   // a bare .scr launch (double-click, or "Settings" in older dialogs)
+        wchar_t path[MAX_PATH] = L"";
+        GetModuleFileNameW(nullptr, path, MAX_PATH);
+        const size_t n = wcslen(path);
+        if (n > 4 && _wcsicmp(path + n - 4, L".scr") == 0) mode = L'c';
+    }
+    if (argv) LocalFree(argv);
+    return mode;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_inst = inst;
     const bool exitCmd = wcsstr(cmdLine, L"--exit") != nullptr;
     const bool settingsCmd = wcsstr(cmdLine, L"--settings") != nullptr;
+    HWND saverParent = nullptr;
+    if (const wchar_t mode = SaverMode(saverParent)) {   // a screensaver run: its own process, no mutex
+        return mode == L'c' ? SaverConfigure() : RunScreensaver(mode, saverParent);
+    }
     if (const wchar_t* t = wcsstr(cmdLine, L"--ini-test")) {   // --ini-test <folder>: Overlook.ini round trips
         std::wstring dir = t + wcslen(L"--ini-test");
         while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
