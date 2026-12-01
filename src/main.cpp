@@ -2321,7 +2321,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         // reloads its settings.
         if (HWND other = FindWindowW(kCtlClass, nullptr)) {
             if (settingsCmd) AllowSetForegroundWindow(ASFW_ANY);
+            // --exit waits (up to 5 s) until the clock has gone, so a launch straight after it
+            // (--exit, then --settings) starts a new clock instead of talking to the one closing.
+            DWORD pid = 0;
+            GetWindowThreadProcessId(other, &pid);
+            HANDLE proc = exitCmd && pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
             PostMessageW(other, exitCmd ? WM_CLOSE : settingsCmd ? WM_APP_SETTINGS : WM_APP_RELOAD, 0, 0);
+            if (proc) { WaitForSingleObject(proc, 5000); CloseHandle(proc); }
         }
         return 0;
     }

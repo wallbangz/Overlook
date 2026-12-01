@@ -251,8 +251,8 @@ void Window::BuildControls() {
     header(1, L"Position and size");
     row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height, from the top",
                  0, 100, 0.1, 1, L" %", 1) });
-    row({ slider(1, L"TimeSize", L"Time size", L"", 40, 400, 1, 10, L"") });
-    row({ slider(1, L"DateSize", L"Date size", L"", 8, 120, 1, 4, L"") });
+    row({ slider(1, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") });
+    row({ slider(1, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") });
     header(1, L"Colour");
     {
         const int sw = add(Kind::Color, 1, L"Color", L"Text colour", L"Used on dark wallpapers");
@@ -263,7 +263,7 @@ void Window::BuildControls() {
     row({ add(Kind::Toggle, 1, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers") });
     row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") });
     header(1, L"Opacity and shadow");
-    row({ slider(1, L"Opacity", L"Opacity", L"", 0, 100, 1, 10, L" %") });
+    row({ slider(1, L"Opacity", L"Opacity", L"How solid the clock is", 0, 100, 1, 10, L" %") });
     row({ slider(1, L"SecondaryOpacity", L"Weather and now-playing opacity", L"% of the clock's opacity, so the time stands out",
                  0, 100, 1, 10, L" %") });
     row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") });
@@ -316,7 +316,7 @@ void Window::BuildControls() {
     row({ add(Kind::Toggle, 2, L"WeatherEffects", L"Weather effects",
               L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") });
     {
-        const int f = add(Kind::Combo, 2, L"WeatherEffectsForce", L"Show", L"Preview an effect instead of the real weather");
+        const int f = add(Kind::Combo, 2, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
         ctls[f].options = { { L"", L"The real weather" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
                             { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
                             { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
@@ -324,7 +324,7 @@ void Window::BuildControls() {
                             { L"snow-heavy", L"Heavy snow" } };
         ctls[f].dependsOn = L"WeatherEffects";
         row({ f });
-        const int o = slider(2, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the shapes are", 0, 100, 1, 10, L" %");
+        const int o = slider(2, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the clouds, rain, snow and fog are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
         row({ o });
         const int l = add(Kind::Toggle, 2, L"WeatherEffectsLightning", L"Lightning",
@@ -365,7 +365,7 @@ void Window::BuildControls() {
     row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") });
     row({ add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise") });
     {
-        const int n = slider(4, L"NightOpacity", L"Night opacity", L"", 0, 100, 1, 10, L" %");
+        const int n = slider(4, L"NightOpacity", L"Night opacity", L"Used instead of Opacity at night", 0, 100, 1, 10, L" %");
         ctls[n].dependsOn = L"NightDim";
         row({ n });
     }
@@ -488,9 +488,9 @@ void Window::BuildControls() {
         header(d, L"Effects");
         toggle(L"DebugEffectsEverywhere", L"Effects on every monitor", L"Treats Weather effects as on for every clock");
         const int w = add(Kind::Combo, d, L"DebugWeatherCode", L"Simulate weather",
-                          L"Goes through the same mapping as the real weather; Show on the Weather page still wins");
+                          L"Goes through the same mapping as the real weather; Effect on the Weather page still wins");
         ctls[w].boxWidth = 260;
-        ctls[w].options.push_back({ L"", L"Real weather" });
+        ctls[w].options.push_back({ L"", L"The real weather" });
         static const struct { const wchar_t *code, *name; } kCodes[] = {
             { L"0", L"Clear sky" }, { L"1", L"Mainly clear" }, { L"2", L"Partly cloudy" }, { L"3", L"Overcast" },
             { L"45", L"Fog" }, { L"48", L"Rime fog" }, { L"51", L"Light drizzle" }, { L"53", L"Drizzle" },
@@ -640,7 +640,8 @@ std::wstring Window::Effective(const Ctl& c, bool* overridden) const {
             match = f >= 0 && allMons_[f].handle == monitors_[s.mon].mon.handle;
         }
         std::wstring x;
-        if (match && doc_.Get(sec, c.key, x)) v = x;
+        // An empty number or switch in a monitor's section is skipped, as the clock skips it.
+        if (match && doc_.Get(sec, c.key, x) && !(Trim(x).empty() && (c.kind == Kind::Toggle || c.kind == Kind::Slider))) v = x;
     }
     if (overridden) *overridden = doc_.Has(s.section, c.key);
     return v;
@@ -734,7 +735,12 @@ void Window::LoadValues() {
             c.desc = u.latest.zipSha256;
         }
     }
-    if (focus_ >= 0 && !ctls[focus_].visible) focus_ = checkBtn;
+    if (focus_ >= 0 && !ctls[focus_].visible) {   // its row went away (a monitor unplugged...): the page's nav item
+        focus_ = -1;
+        for (size_t i = 0; i < ctls.size(); ++i)
+            if (ctls[i].kind == Kind::NavItem && ctls[i].owner == page_) focus_ = (int)i;
+        NotifyFocus();
+    }
     const bool announce = !g_updateText.empty() && g_updateText != status;
     g_updateText = status;
     UpdateEnabled();
@@ -744,6 +750,25 @@ void Window::LoadValues() {
 }
 
 void Window::UpdateEnabled() {
+    // All monitors: does any shown monitor turn this toggle on (or off, for "!Key") in its own
+    // [Monitor ...] section? Then the rows that depend on it still matter: that monitor inherits them.
+    auto anyMonitor = [&](const Ctl& t, bool want) {
+        std::wstring base;
+        if (!doc_.Get(L"Clock", t.key, base) || Trim(base).empty()) base = t.defValue;
+        for (auto& m : monitors_) {
+            std::wstring v = base;
+            for (auto& sec : doc_.Sections()) {
+                if (sec.size() <= 8 || _wcsnicmp(sec.c_str(), L"Monitor ", 8) != 0) continue;
+                const int f = FindMonitor(allMons_, sec.substr(8));
+                std::wstring x;
+                if (f >= 0 && allMons_[f].handle == m.mon.handle && doc_.Get(sec, t.key, x) && !Trim(x).empty()) v = x;
+            }
+            if (ParseBool(Trim(v), ParseBool(t.defValue, false)) == want) return true;
+        }
+        return false;
+    };
+    std::wstring everywhere;   // Debug: Effects on every monitor turns Weather effects on for every clock
+    const bool fxEverywhere = debug_ && doc_.Get(L"Clock", L"DebugEffectsEverywhere", everywhere) && ParseBool(Trim(everywhere), false);
     for (auto& c : ctls) {
         if (c.page == -2) continue;
         c.enabled = true;
@@ -769,7 +794,10 @@ void Window::UpdateEnabled() {
                 if (eq != std::wstring::npos) { if (ctls[j].kind == Kind::Combo && _wcsicmp(ctls[j].value.c_str(), want.c_str()) != 0) c.enabled = false; break; }
                 if (ctls[j].kind == Kind::Toggle) {
                     if (c.appWide && !ctls[j].appWide) break;
-                    if (ToggleOn((int)j) == invert) c.enabled = false;
+                    bool on = ToggleOn((int)j) != invert;
+                    if (!on && scope_ == 0 && !ctls[j].appWide) on = anyMonitor(ctls[j], !invert);
+                    if (!on && key == L"WeatherEffects" && fxEverywhere) on = true;
+                    if (!on) c.enabled = false;
                     break;
                 }
             }
@@ -838,6 +866,7 @@ void Window::WriteShowMonitor(int i, bool on) {
 void Window::Undo() {
     if (!changed_) return;
     EndEdit(false);
+    if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }   // not written back afterwards
     if (original_.empty() || !WriteFileReplace(iniPath_, original_)) { MessageBeep(MB_ICONWARNING); return; }
     changed_ = false;
     if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
@@ -849,6 +878,7 @@ void Window::Undo() {
 void Window::SetScope(int s) {
     if (s < 0 || s >= (int)scopes_.size() || s == scope_) return;
     EndEdit(true);
+    if (sliderPending_) CommitSlider();   // into the scope it was made in
     scope_ = s;
     ctls[0].value = std::to_wstring(s);
     LoadValues();
@@ -889,7 +919,7 @@ void Window::FindOverrides(Ctl& c) const {
             const int f = FindMonitor(allMons_, sec.substr(8));
             if (f < 0 || allMons_[f].handle != m.mon.handle) continue;
             std::wstring x;
-            if (doc_.Get(sec, c.key, x)) {
+            if (doc_.Get(sec, c.key, x) && !(Trim(x).empty() && (c.kind == Kind::Toggle || c.kind == Kind::Slider))) {
                 v = x;
                 has = true;
                 if (std::find(c.elsewhereSections.begin(), c.elsewhereSections.end(), sec) == c.elsewhereSections.end())
@@ -1885,7 +1915,9 @@ void Window::ClosePopup(bool accept) {
     const int i = popup_.ctl, opt = popup_.hot;
     popup_.ctl = -1;
     Invalidate();
-    if (accept) SelectOption(i, opt);
+    // Closing on the item already chosen changes nothing: for a monitor it would otherwise
+    // pin [Clock]'s value in its section, and later [Clock] changes would stop reaching it.
+    if (accept && opt != popup_.sel) SelectOption(i, opt);
     NotifyValue(i);
 }
 
@@ -1995,7 +2027,7 @@ void Window::PickColor(int i) {
     if (!ChooseColorW(&cc)) return;
     wchar_t hex[8];
     swprintf_s(hex, L"#%02X%02X%02X", GetRValue(cc.rgbResult), GetGValue(cc.rgbResult), GetBValue(cc.rgbResult));
-    Write(i, hex);
+    if (_wcsicmp(hex, NormalColor(ctls[i].value).c_str()) != 0) Write(i, hex);   // the same colour: no override
 }
 
 void Window::OnKey(UINT vk) {
@@ -2402,9 +2434,27 @@ bool Window::Create() {
         wc.lpszClassName = kClass;
         RegisterClassExW(&wc);
     }
-    // On the monitor with the mouse (the tray icon's), below where the clock sits.
-    POINT pt; GetCursorPos(&pt);
-    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+    const RECT pos = Placement();
+    hwnd = CreateWindowExW(0, kClass, L"Overlook settings", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, pos.left, pos.top,
+                           pos.right - pos.left, pos.bottom - pos.top, nullptr, nullptr, inst_, this);
+    if (!hwnd) return false;
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+    SetForegroundWindow(hwnd);
+    return true;
+}
+
+// Where the window opens: on the monitor with the mouse (the tray icon's), below where the clock
+// sits. GetCursorPos fails while another desktop has the input (the lock screen, a UAC prompt):
+// then the monitor of the window in front, else the primary one.
+HMONITOR Window::TargetMonitor() {
+    POINT pt;
+    if (GetCursorPos(&pt)) return MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+    if (HWND fg = GetForegroundWindow()) return MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
+    return MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+}
+
+RECT Window::Placement() {
+    HMONITOR mon = TargetMonitor();
     MONITORINFO mi{ sizeof(mi) };
     GetMonitorInfoW(mon, &mi);
     UINT dx = 96, dy = 96;
@@ -2422,12 +2472,7 @@ bool Window::Create() {
     }
     w = std::min(w, (int)(wa.right - wa.left - 16));
     const int x = wa.left + ((wa.right - wa.left) - w) / 2;
-    hwnd = CreateWindowExW(0, kClass, L"Overlook settings", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, w, h,
-                           nullptr, nullptr, inst_, this);
-    if (!hwnd) return false;
-    ShowWindow(hwnd, SW_SHOWNORMAL);
-    SetForegroundWindow(hwnd);
-    return true;
+    return RECT{ x, y, x + w, y + h };
 }
 
 void Window::Reloaded() {
@@ -2442,6 +2487,11 @@ void OpenSettingsWindow(HINSTANCE inst, const SettingsHost& host) {
     if (g_win && g_win->hwnd) {
         HWND h = g_win->hwnd;
         if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+        // Already open on another monitor: brought to the one with the mouse, as a new window would be.
+        if (MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != sw::Window::TargetMonitor() && !IsZoomed(h)) {
+            const RECT r = sw::Window::Placement();
+            SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         SetForegroundWindow(h);
         return;
     }
