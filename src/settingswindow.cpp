@@ -17,6 +17,7 @@
 #include <shellscalingapi.h>
 #include <initguid.h>   // CLSID_AccPropServices and the PROPID_ACC_ GUIDs, defined here
 #include <oleacc.h>
+#include <wincodec.h>
 #include <cmath>
 #include <cwchar>
 #include <cwctype>
@@ -33,6 +34,7 @@ enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42 };   //
 // Left pane and content geometry, DIPs.
 const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, kCardGap = 4, kPad = 16;
 const float kMaxCardW = 1000, kCtlH = 32;
+const float kIconCol = 52;      // a card's text column when it has an icon: 16 inset + 20 glyph + 16 gap
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
 const int kSaverPage = 5, kAboutPage = 6;
 const int kDebugPage = 7;       // the last page, listed only in debug mode
@@ -183,26 +185,50 @@ void Window::BuildControls() {
     auto note = [&](int page, const wchar_t* text, Note kind) {
         Item it; it.note = text; it.noteKind = kind; pages_[page].items.push_back(it);
     };
-    // A row: its controls, plus a Reset link in front of per-monitor settings.
-    auto row = [&](std::initializer_list<int> ids) {
+    // A row: its controls, then (for per-monitor settings) its Reset, which is drawn in the card's
+    // bottom strip: after the setting in the focus order. `icon` is the glyph in the card's left column.
+    auto row = [&](std::initializer_list<int> ids, wchar_t icon = 0) {
         Item it;
         const Ctl first = ctls[*ids.begin()];   // (a copy: reset() grows ctls)
-        if (!first.appWide && !first.key.empty() && first.monitorId.empty()) it.ctls.push_back(reset(*ids.begin()));
         for (int i : ids) it.ctls.push_back(i);
+        if (!first.appWide && !first.key.empty() && first.monitorId.empty()) it.ctls.push_back(reset(*ids.begin()));
+        it.icon = icon;
         pages_[first.page].items.push_back(it);
+    };
+    // A card that opens something outside the window (a Windows settings page, a web page).
+    auto linkCard = [&](int page, const wchar_t* title, const wchar_t* desc, wchar_t icon, const std::wstring& url,
+                        const wchar_t* args = L"") {
+        const int i = add(Kind::Link, page, L"", title, desc, L"");
+        Ctl& c = ctls[i];
+        c.action = kUrl; c.url = url; c.args = args; c.look = LinkLook::Card; c.icon = icon;
+        Item it; it.ctls = { i };
+        pages_[page].items.push_back(it);
+        return i;
+    };
+    // "Related settings": Windows' own pages for what an Overlook setting depends on.
+    auto related = [&](int page) { header(page, L"Related settings"); };
+    // The page footer: the reference for every setting.
+    const std::wstring repo = L"https://github.com/wallbangz/Overlook";
+    auto footer = [&](int page) {
+        const int i = add(Kind::Link, page, L"", L"Every setting explained", L"Opens docs/DETAILS.md on GitHub", L"");
+        Ctl& c = ctls[i];
+        c.action = kUrl; c.url = repo + L"/blob/main/docs/DETAILS.md"; c.look = LinkLook::Footer; c.icon = 0xE897;
+        Item it; it.ctls = { i };
+        pages_[page].items.push_back(it);
     };
 
     // Left pane
     {
         const int s = add(Kind::Combo, -1, L"", L"Settings for", L"", L"0");
         ctls[s].action = kScope;
-        static const struct { const wchar_t* name; wchar_t icon; } kPages[] = {
-            { L"Clock", 0xE121 }, { L"Look", 0xE790 }, { L"Weather", 0xE753 }, { L"Now playing", 0xEC4F }, { L"Monitors", 0xE7F4 }, { L"Screensaver", 0xE786 },
-            { L"About", 0xE946 },
-            { L"Debug", 0xEBE8 },   // kDebugPage (Bug); hidden unless DebugMode=1
+        static const struct { const wchar_t* name; wchar_t icon; unsigned tint; } kPages[] = {
+            { L"Clock", 0xE121, 0x64B5FF }, { L"Look", 0xE790, 0xFF9F0A }, { L"Weather", 0xE753, 0x5AC8FA },
+            { L"Now playing", 0xEC4F, 0xFF375F }, { L"Monitors", 0xE7F4, 0x30D158 }, { L"Screensaver", 0xE786, 0xBF5AF2 },
+            { L"About", 0xE946, 0xA1A1A6 },
+            { L"Debug", 0xEBE8, 0 },   // kDebugPage (Bug), in the caution colour; hidden unless DebugMode=1
         };
         for (int p = 0; p < (int)ARRAYSIZE(kPages); ++p) {
-            Page pg; pg.name = kPages[p].name; pg.icon = kPages[p].icon;
+            Page pg; pg.name = kPages[p].name; pg.icon = kPages[p].icon; pg.tint = kPages[p].tint;
             pages_.push_back(pg);
             const int n = add(Kind::NavItem, -1, L"", kPages[p].name, L"", L"");
             ctls[n].owner = p;
@@ -219,13 +245,13 @@ void Window::BuildControls() {
 
     // Clock: what it says, then startup
     header(0, L"Time");
-    row({ add(Kind::Toggle, 0, L"Hour24", L"24-hour clock", L"") });
+    row({ add(Kind::Toggle, 0, L"Hour24", L"24-hour clock", L"") }, 0xE823);
     {
         const int i = add(Kind::Toggle, 0, L"ShowAmPm", L"Show AM/PM", L"In 12-hour mode");
         ctls[i].dependsOn = L"!Hour24";
-        row({ i });
+        row({ i }, 0xE706);
     }
-    row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") });
+    row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") }, 0xE8EF);
     header(0, L"Date");
     {
         const int i = add(Kind::EditCombo, 0, L"DateFormat", L"Date format", L"");
@@ -233,88 +259,93 @@ void Window::BuildControls() {
                                   L"dddd, MMMM d, yyyy", L"dddd, d MMMM yyyy", L"d MMMM yyyy", L"yyyy-MM-dd" })
             ctls[i].options.push_back({ f, L"" });   // labels: samples, filled in by LoadValues
         ctls[i].boxWidth = 260;
-        row({ i });
+        row({ i }, 0xE787);
         const int l = add(Kind::EditCombo, 0, L"DateLocale", L"Date language", L"");
         for (const wchar_t* loc : { L"en-US", L"en-GB", L"pt-PT", L"pt-BR", L"es-ES", L"fr-FR", L"de-DE", L"it-IT",
                                     L"nl-NL", L"sv-SE", L"pl-PL", L"ja-JP" })
             ctls[l].options.push_back({ loc, LocaleName(loc) });
         ctls[l].boxWidth = 260;
-        row({ l });
+        row({ l }, 0xE775);
     }
     header(0, L"Startup");
     {
         const int s = add(Kind::Toggle, 0, L"StartWithWindows", L"Start with Windows", L"");
-        row({ s });
+        row({ s }, 0xE7E8);
     }
+    footer(0);
 
     // Look: where and how big, colour, opacity, motion
     header(1, L"Position and size");
     row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height, from the top",
-                 0, 100, 0.1, 1, L" %", 1) });
-    row({ slider(1, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") });
-    row({ slider(1, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") });
+                 0, 100, 0.1, 1, L" %", 1) }, 0xE8CB);
+    row({ slider(1, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") }, 0xE8E9);
+    row({ slider(1, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") }, 0xE8D2);
     header(1, L"Colour");
     {
         const int sw = add(Kind::Color, 1, L"Color", L"Text colour", L"Used on dark wallpapers");
         const int hex = add(Kind::Edit, 1, L"Color", L"Text colour, hex", L"");
         ctls[hex].boxWidth = 104;
-        row({ sw, hex });
+        row({ sw, hex }, 0xE790);
     }
-    row({ add(Kind::Toggle, 1, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers") });
-    row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") });
+    row({ add(Kind::Toggle, 1, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers") }, 0xE7A1);
+    row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") }, 0xE8B9);
     header(1, L"Opacity and shadow");
-    row({ slider(1, L"Opacity", L"Opacity", L"How solid the clock is", 0, 100, 1, 10, L" %") });
+    row({ slider(1, L"Opacity", L"Opacity", L"How solid the clock is", 0, 100, 1, 10, L" %") }, 0xE793);
     row({ slider(1, L"SecondaryOpacity", L"Weather and now-playing opacity", L"% of the clock's opacity, so the time stands out",
-                 0, 100, 1, 10, L" %") });
-    row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") });
+                 0, 100, 1, 10, L" %") }, 0xE7B3);
+    row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") }, 0xE81E);
     row({ add(Kind::Toggle, 1, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
-              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") });
+              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") }, 0xE8BA);
     header(1, L"Motion");
     {
         const int i = slider(1, L"TransitionMs", L"Minute transition", L"Unchanged digits slide, changed ones crossfade",
                              0, 2000, 50, 250, L" ms");
         ctls[i].zeroText = L"Off";
-        row({ i });
+        row({ i }, 0xE916);
     }
+    related(1);
+    linkCard(1, L"Background", L"Windows wallpaper: picture, slideshow or colour", 0xE8B9, L"ms-settings:personalization-background");
+    linkCard(1, L"Colours", L"Light or dark mode for Windows and apps", 0xE790, L"ms-settings:colors");
+    footer(1);
 
     // Weather: the on/off switch first, then where, then what it shows
     note(2, L"", kCityEmpty);
-    row({ add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line", L"") });
+    row({ add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line", L"") }, 0xE753);
     {
         const int c = add(Kind::Edit, 2, L"WeatherCity", L"City",
                           L"A city, \"Porto, PT\" or a postcode; empty turns the weather off. Only the city (once) and its "
                           L"coordinates are sent to open-meteo.com.");
         ctls[c].boxWidth = 260;
         ctls[c].dependsOn = L"ShowWeather";
-        row({ c });
+        row({ c }, 0xE707);
         const int u = add(Kind::Combo, 2, L"WeatherUnits", L"Units", L"");
         ctls[u].options = { { L"C", L"Celsius, km/h" }, { L"F", L"Fahrenheit, mph" } };
         ctls[u].dependsOn = L"ShowWeather";
-        row({ u });
+        row({ u }, 0xE9E9);
     }
     header(2, L"Extras, each shown only when it matters");
     {
         const int r = slider(2, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
                              0, 100, 5, 10, L" %");
         ctls[r].dependsOn = L"ShowWeather";
-        row({ r });
-        const struct { const wchar_t *key, *label, *desc; } kExtras[] = {
-            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off" },
-            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from" },
-            { L"UV", L"UV index", L"When it is high" },
-            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D" },
-            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away" },
+        row({ r }, 0xEB42);
+        const struct { const wchar_t *key, *label, *desc; wchar_t icon; } kExtras[] = {
+            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off", 0xE9CA },
+            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from", 0xE8AB },
+            { L"UV", L"UV index", L"When it is high", 0xE706 },
+            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D", 0xE8BE },
+            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away", 0xE793 },
         };
         for (auto& e : kExtras) {
             const int i = add(Kind::Toggle, 2, e.key, e.label, e.desc);
             ctls[i].dependsOn = L"ShowWeather";
-            row({ i });
+            row({ i }, e.icon);
         }
     }
     header(2, L"Weather effects");
     note(2, L"", kEffectsCity);
     row({ add(Kind::Toggle, 2, L"WeatherEffects", L"Weather effects",
-              L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") });
+              L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, 0xE9A9);
     {
         const int f = add(Kind::Combo, 2, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
         ctls[f].options = { { L"", L"The real weather" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
@@ -323,24 +354,27 @@ void Window::BuildControls() {
                             { L"thunder", L"Thunderstorm" }, { L"snow-light", L"Light snow" }, { L"snow", L"Snow" },
                             { L"snow-heavy", L"Heavy snow" } };
         ctls[f].dependsOn = L"WeatherEffects";
-        row({ f });
+        row({ f }, 0xE794);
         const int o = slider(2, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the clouds, rain, snow and fog are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
-        row({ o });
+        row({ o }, 0xE793);
         const int l = add(Kind::Toggle, 2, L"WeatherEffectsLightning", L"Lightning",
                           L"Soft glows in the sky during thunderstorms");
         ctls[l].dependsOn = L"WeatherEffects";
-        row({ l });
+        row({ l }, 0xE945);
         const int b = add(Kind::Toggle, 2, L"WeatherEffectsOnBattery", L"Run on battery",
                           L"Effects pause on battery unless this is on");
-        row({ b });
+        row({ b }, 0xEBA7);
         const int r = add(Kind::Toggle, 2, L"WeatherEffectsOverRemote", L"Run over Remote Desktop",
                           L"Effects pause in a remote session unless this is on; every frame crosses the network");
-        row({ r });
+        row({ r }, 0xE975);
     }
+    related(2);
+    linkCard(2, L"Time and language", L"Region format, for the default date and units", 0xE775, L"ms-settings:regionformatting");
+    footer(2);
 
     // Now playing
-    row({ add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls") });
+    row({ add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls") }, 0xE8D6);
     {
         const int a = add(Kind::Edit, 3, L"NowPlayingApps", L"Apps",
                           L"Part of each app's name, comma separated. Add chrome, msedge or firefox for browsers, or "
@@ -351,42 +385,46 @@ void Window::BuildControls() {
         ctls[d].action = kAppsDefault;
         ctls[d].appWide = true;
         ctls[d].dependsOn = L"NowPlaying";
-        row({ a, d });
+        row({ a, d }, 0xE71D);
         const int l = slider(3, L"NowPlayingLinger", L"Stays after pausing", L"Dimmed while paused, then it fades out",
                              0, 600, 5, 60, L" s");
         ctls[l].dependsOn = L"NowPlaying";
-        row({ l });
+        row({ l }, 0xE769);
     }
+    footer(3);
 
     // Monitors: the clock rows come from BuildMonitorRows
     header(4, L"Clocks");
     note(4, L"", kMonitorSpec);
     header(4, L"OLED care");
-    row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") });
-    row({ add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise") });
+    row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") }, 0xE7C2);
+    row({ add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise") }, 0xE708);
     {
         const int n = slider(4, L"NightOpacity", L"Night opacity", L"Used instead of Opacity at night", 0, 100, 1, 10, L" %");
         ctls[n].dependsOn = L"NightDim";
-        row({ n });
+        row({ n }, 0xE793);
     }
+    related(4);
+    linkCard(4, L"Display", L"Resolution, scale and arrangement", 0xE7F4, L"ms-settings:display");
+    footer(4);
     // Screensaver: Overlook.scr shows the clock like the desktop one, per monitor
     {
         const int b = add(Kind::Combo, kSaverPage, L"ScreensaverBackground", L"Background", L"What the screensaver shows behind the clock");
         ctls[b].options = { { L"black", L"Black" }, { L"wallpaper", L"Wallpaper" } };
-        row({ b });
+        row({ b }, 0xE8B9);
         const int d = slider(kSaverPage, L"ScreensaverWallpaperDim", L"Wallpaper dimming", L"How much the wallpaper is darkened", 0, 90, 1, 10, L" %");
         ctls[d].dependsOn = L"ScreensaverBackground=wallpaper";
-        row({ d });
+        row({ d }, 0xE793);
         const int p = add(Kind::Combo, kSaverPage, L"ScreensaverPosition", L"Position",
                           L"Where the clock sits on the screensaver");
         ctls[p].options = { { L"centre", L"Centred" }, { L"desktop", L"As on the desktop" } };
-        row({ p });
+        row({ p }, 0xE81D);
         const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
                           L"A slow drift spares OLED screens");
         ctls[m].options = { { L"vertical", L"Up and down" }, { L"both", L"Up, down and sideways" }, { L"off", L"Still" } };
-        row({ m });
+        row({ m }, 0xE7C2);
         row({ slider(kSaverPage, L"ScreensaverDriftMinutes", L"Move every", L"Each move is at most about 1% of the screen",
-                     1, 60, 1, 5, L" min") });
+                     1, 60, 1, 5, L" min") }, 0xE916);
         // The row's label is its note (never shown on its own); an error from the copy replaces the note.
         Item it;
         const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");
@@ -395,13 +433,19 @@ void Window::BuildControls() {
         const int u = add(Kind::Button, kSaverPage, L"", L"Use as screensaver…", L"", L"");
         ctls[u].action = kUseSaver;
         it.ctls = { t, u };
+        it.icon = 0xE786;
         pages_[kSaverPage].items.push_back(it);
     }
+    related(kSaverPage);
+    linkCard(kSaverPage, L"Screen saver settings", L"Wait time, and showing the sign-in screen on resume", 0xE786, L"control.exe", L"desk.cpl,,@screensaver");
+    linkCard(kSaverPage, L"Lock screen", L"Windows' own lock-screen picture", 0xE72E, L"ms-settings:lockscreen");
+    linkCard(kSaverPage, L"Power", L"When the screen turns off and the PC sleeps", 0xE7E8, L"ms-settings:powersleep");
+    footer(kSaverPage);
 
     // About
     note(kAboutPage, L"", kAbout);
     auto link = [&](int page, const wchar_t* label, const wchar_t* desc, const wchar_t* text, Action a,
-                    const std::wstring& url) {
+                    const std::wstring& url, wchar_t icon = 0) {
         const int i = add(Kind::Link, page, L"", text, L"", L"");
         ctls[i].action = a;
         ctls[i].url = url;
@@ -409,18 +453,18 @@ void Window::BuildControls() {
         const int t = add(Kind::Link, -3, L"", label, desc, L"");   // the row's label (never shown on its own)
         ctls[t].visible = false;
         it.ctls = { t, i };
+        it.icon = icon;
         pages_[page].items.push_back(it);
         return i;
     };
-    const std::wstring repo = L"https://github.com/wallbangz/Overlook";
-    link(kAboutPage, L"Source code", L"Free and open source, MIT licence", L"GitHub", kUrl, repo);
-    link(kAboutPage, L"Report a problem", L"Or suggest an idea", L"Open an issue", kUrl, repo + L"/issues/new/choose");
+    linkCard(kAboutPage, L"Source code", L"Free and open source, MIT licence", 0xE943, repo);
+    linkCard(kAboutPage, L"Report a problem", L"Or suggest an idea", 0xE90A, repo + L"/issues/new/choose");
     header(kAboutPage, L"Updates");
     {
         const int a = add(Kind::Toggle, kAboutPage, L"CheckForUpdates", L"Check for updates automatically",
                           L"Once a day, asks GitHub (api.github.com) for the latest release. Nothing about you or this PC "
                           L"is sent, and nothing is installed.");
-        row({ a });
+        row({ a }, 0xE895);
         Item it;
         const int s = add(Kind::Link, -3, L"", L"Updates", L"", L"");   // the row's label; its line is the status
         ctls[s].visible = false;
@@ -432,6 +476,7 @@ void Window::BuildControls() {
         const int c = add(Kind::Button, kAboutPage, L"", L"Check for updates", L"", L"");
         ctls[c].action = kCheckUpdates;
         it.ctls = { s, n, g, c };
+        it.icon = 0xE72C;
         pages_[kAboutPage].items.push_back(it);
     }
     {
@@ -445,17 +490,19 @@ void Window::BuildControls() {
         ctls[k].action = kCopyDigest;
         ctls[k].visible = false;
         it.ctls = { d, k };
+        it.icon = 0xE8D7;
         pages_[kAboutPage].items.push_back(it);
     }
     g_updateText.clear();
     header(kAboutPage, L"Credits");
-    link(kAboutPage, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", L"open-meteo.com", kUrl, L"https://open-meteo.com");
-    link(kAboutPage, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", L"rsms.me/inter", kUrl, L"https://rsms.me/inter/");
+    linkCard(kAboutPage, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", 0xE753, L"https://open-meteo.com");
+    linkCard(kAboutPage, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", 0xE8D2, L"https://rsms.me/inter/");
     header(kAboutPage, L"Files");
     {
-        const int f = link(kAboutPage, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
-        ctls[f].desc = DataDir();   // the row's path, for UI Automation (the label above it isn't in the tree)
-        if (SettingsMovedToAppData()) {
+        const std::wstring dataDir = shot_ ? L"C:\\Tools\\Overlook" : DataDir();   // (--settings-shot shows a made-up path)
+        const int f = link(kAboutPage, L"Settings and logs", dataDir.c_str(), L"Open folder", kOpenFolder, L"", 0xE8B7);
+        ctls[f].desc = dataDir;   // the row's path, for UI Automation (the label above it isn't in the tree)
+        if (!shot_ && SettingsMovedToAppData()) {
             static const wchar_t kMoved[] =
                 L"Overlook\u2019s own folder can\u2019t be written, so its settings and log are here. Change them in this "
                 L"window or in this folder\u2019s Overlook.ini; one beside Overlook.exe is only copied here the first time.";
@@ -466,11 +513,11 @@ void Window::BuildControls() {
     header(kAboutPage, L"Troubleshooting");
     {
         const int l = add(Kind::Toggle, kAboutPage, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
-        row({ l });
+        row({ l }, 0xE9F9);
         const int p = add(Kind::Toggle, kAboutPage, L"LogPrivate", L"Include private details",
                           L"Wallpaper names, track titles and the weather place; off: masked in the log");
         ctls[p].dependsOn = L"Log";
-        row({ p });
+        row({ p }, 0xE72E);
     }
 
     // Debug (kDebugPage): hidden test settings for the weather effects. Every key is app-wide and
@@ -479,14 +526,14 @@ void Window::BuildControls() {
         const int d = kDebugPage;
         note(d, L"Test settings for the weather effects, on every monitor whose weather effects are on. They stay in "
                 L"Overlook.ini but do nothing once debug mode is off.", kStatic);
-        auto toggle = [&](const wchar_t* key, const wchar_t* label, const wchar_t* desc) {
+        auto toggle = [&](const wchar_t* key, const wchar_t* label, const wchar_t* desc, wchar_t icon) {
             const int i = add(Kind::Toggle, d, key, label, desc);
-            row({ i });
+            row({ i }, icon);
             return i;
         };
-        toggle(L"DebugMode", L"Debug mode", L"Ctrl+Shift+D anywhere in this window turns it on or off");
+        toggle(L"DebugMode", L"Debug mode", L"Ctrl+Shift+D anywhere in this window turns it on or off", 0xEBE8);
         header(d, L"Effects");
-        toggle(L"DebugEffectsEverywhere", L"Effects on every monitor", L"Treats Weather effects as on for every clock");
+        toggle(L"DebugEffectsEverywhere", L"Effects on every monitor", L"Treats Weather effects as on for every clock", 0xE7F4);
         const int w = add(Kind::Combo, d, L"DebugWeatherCode", L"Simulate weather",
                           L"Goes through the same mapping as the real weather; Effect on the Weather page still wins");
         ctls[w].boxWidth = 260;
@@ -502,29 +549,29 @@ void Window::BuildControls() {
             { L"96", L"Thunderstorm, hail" }, { L"99", L"Thunderstorm, heavy hail" },
         };
         for (auto& k : kCodes) ctls[w].options.push_back({ k.code, std::wstring(k.code) + L" " + k.name });
-        row({ w });
-        toggle(L"DebugWindOn", L"Override wind", L"Uses the wind below instead of the real one");
+        row({ w }, 0xE753);
+        toggle(L"DebugWindOn", L"Override wind", L"Uses the wind below instead of the real one", 0xE8AB);
         {
             const int s = slider(d, L"DebugWind", L"Wind", L"Positive blows toward the right of the screen",
                                  -60, 60, 5, 20, L" km/h");
             ctls[s].dependsOn = L"DebugWindOn";
-            row({ s });
+            row({ s }, 0xE8AB);
         }
-        toggle(L"DebugDensityOn", L"Override amount", L"Scales how much of the effect there is");
+        toggle(L"DebugDensityOn", L"Override amount", L"Scales how much of the effect there is", 0xE9E9);
         {
             const int s = slider(d, L"DebugDensity", L"Amount", L"% of the usual amount for the weather",
                                  25, 200, 5, 25, L" %");
             ctls[s].dependsOn = L"DebugDensityOn";
-            row({ s });
+            row({ s }, 0xE9E9);
         }
-        toggle(L"DebugNight", L"Pretend it's night", L"Draws the effects as they look at night");
+        toggle(L"DebugNight", L"Pretend it's night", L"Draws the effects as they look at night", 0xE708);
         toggle(L"DebugIgnorePauses", L"Ignore pauses",
-               L"Keep running when covered, on battery or with animations off");
+               L"Keep running when covered, on battery or with animations off", 0xE7BA);
         header(d, L"Feedback");
         copyLink_ = link(d, L"Copy report", L"Copies what the effects are doing, for a GitHub issue", kCopyText,
-                         kCopyReport, L"");
+                         kCopyReport, L"", 0xE8C8);
         link(d, L"Log file", L"Turn on Diagnostic log on the About page, then attach Overlook.log", L"Open log folder",
-             kOpenLog, L"");
+             kOpenLog, L"", 0xE8A5);
     }
 }
 
@@ -586,6 +633,7 @@ void Window::BuildMonitorRows() {
         ctls.push_back(c);
         Item it;
         it.ctls.push_back((int)ctls.size() - 1);
+        it.icon = 0xE7F4;
         p.items.insert(p.items.begin() + (ptrdiff_t)at++, it);
     }
 }
@@ -648,8 +696,10 @@ std::wstring Window::Effective(const Ctl& c, bool* overridden) const {
 }
 
 void Window::LoadValues() {
-    doc_.Load(iniPath_);
-    allMons_ = EnumMonitors();
+    if (!shot_) {   // (--settings-shot sets doc_ and allMons_ itself: made-up content)
+        doc_.Load(iniPath_);
+        allMons_ = EnumMonitors();
+    }
     auto mons = host_.monitors ? host_.monitors() : std::vector<SettingsMonitor>();
     bool same = mons.size() == monitors_.size();
     for (size_t k = 0; same && k < mons.size(); ++k)
@@ -657,6 +707,8 @@ void Window::LoadValues() {
     monitors_ = std::move(mons);
     if (!same) BuildMonitorRows();
     BuildScopes();
+    scopeName_ = scope_ > 0 ? scopes_[scope_].label : L"";
+    if (scopeName_.size() > 10 && scopeName_.compare(scopeName_.size() - 10, 10, L" (primary)") == 0) scopeName_.resize(scopeName_.size() - 10);
 
     // Debug mode (DebugMode=1, also from an editor or Undo): the Debug page and the footer.
     std::wstring dm;
@@ -700,6 +752,13 @@ void Window::LoadValues() {
         if (c.key.empty()) continue;
         c.value = Effective(c, &c.overridden);
         FindOverrides(c);
+        c.allText.clear();
+        if (scope_ > 0 && !c.appWide) {   // for the strip under an overridden setting: what All monitors has
+            std::wstring base;
+            if (!doc_.Get(L"Clock", c.key, base)) base = c.defValue;
+            c.allText = Display(c, Trim(base));
+            if (c.key == L"WeatherUnits") c.allText = Display(c, !base.empty() && towupper(base[0]) == L'F' ? L"F" : L"C");
+        }
         if (c.key == L"WeatherUnits") c.value = !c.value.empty() && towupper(c.value[0]) == L'F' ? L"F" : L"C";
         if (c.key == L"Color") c.value = NormalColor(c.value).empty() ? c.defValue : NormalColor(c.value);
         if (c.key == L"DateLocale") locale = c.value;
@@ -942,6 +1001,19 @@ std::wstring Window::ShownDesc(int i) const {
     return c.desc;
 }
 
+// The line in a card's bottom strip, beside its Reset / "Use for all" button; "" when there is no button.
+std::wstring Window::StripText(const Item& it) const {
+    int setting = -1, reset = -1;
+    for (int i : it.ctls) {
+        if (ctls[i].kind == Kind::Reset) reset = i;
+        else if (setting < 0) setting = i;
+    }
+    if (reset < 0 || setting < 0 || !ctls[reset].visible) return L"";
+    const Ctl& c = ctls[setting];
+    if (scope_ > 0) return L"Only on " + scopeName_ + L". All monitors: " + (c.allText.empty() ? L"empty" : c.allText);
+    return c.elsewhere;
+}
+
 bool Window::ToggleOn(int i) const {
     const Ctl& c = ctls[i];
     return ParseBool(c.value, ParseBool(c.defValue, false));
@@ -1073,47 +1145,104 @@ bool Window::UiaSetValue(int i, const std::wstring& v) {
 
 // ================================================================== theme, fonts, target
 
+// DWMWA_SYSTEMBACKDROP_TYPE (38): 2 = Mica (DWMSBT_MAINWINDOW), 1 = none. Windows 11 22621 and later
+// take it; before that the call fails and the window stays opaque. The frame is extended over the whole
+// client only while the backdrop shows: its transparent pixels would be black without one.
+static bool SetBackdrop(HWND hwnd, bool on) {
+    int type = on ? 2 : 1;
+    const bool ok = SUCCEEDED(DwmSetWindowAttribute(hwnd, 38, &type, sizeof(type)));
+    MARGINS m = ok && on ? MARGINS{ -1, -1, -1, -1 } : MARGINS{};
+    DwmExtendFrameIntoClientArea(hwnd, &m);
+    return ok && on;
+}
+
+static void ApplyTitleBar(HWND hwnd, const Theme& t) {
+    const BOOL dark = t.dark;
+    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
+    // With Mica (and in high contrast) the system draws the caption; otherwise it takes the page colour.
+    const COLORREF cap = t.contrast || t.mica ? 0xFFFFFFFF /*DWMWA_COLOR_DEFAULT*/ : ToRef(t.bg);
+    DwmSetWindowAttribute(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
+}
+
+// The palette, and whether the window shows Mica. Re-run on every theme change (WM_SETTINGCHANGE,
+// WM_SYSCOLORCHANGE, WM_THEMECHANGED). With Mica the page and nav are transparent and cards, controls
+// and dividers are the translucent Windows 11 layers; without it (Windows 10 / early 11, high contrast,
+// transparency off is handled by DWM itself) the same layers flattened over #202020 / #F3F3F3.
 void Window::LoadTheme() {
     HIGHCONTRASTW hc{ sizeof(hc) };
     SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0);
+    const bool highContrast = forceTheme_ < 0 && (hc.dwFlags & HCF_HIGHCONTRASTON);
     Theme& t = t_;
-    if (hc.dwFlags & HCF_HIGHCONTRASTON) {
+    const bool micaWas = mica_;
+    if (hwnd) mica_ = SetBackdrop(hwnd, !highContrast);
+    if (highContrast) {
+        mica_ = false;
         const auto sys = [](int i) { return FromRef(GetSysColor(i)); };
         t.contrast = true;
-        t.bg = t.pane = t.card = t.cardHover = t.ctlFill = t.ctlHover = t.popup = sys(COLOR_WINDOW);
-        t.text = t.text2 = t.cardStroke = t.ctlStroke = t.ctlStrokeBottom = t.toggleOff = t.focus = t.track = sys(COLOR_WINDOWTEXT);
+        t.mica = false;
+        t.bg = t.pane = t.card = t.cardHover = t.cardPress = t.ctlFill = t.ctlHover = t.popup = t.subRow = sys(COLOR_WINDOW);
+        t.text = t.text2 = t.cardStroke = t.divider = t.ctlStroke = t.ctlStrokeBottom = t.toggleOff = t.focus = t.track = sys(COLOR_WINDOWTEXT);
         t.disabled = sys(COLOR_GRAYTEXT);
         t.accent = t.accentHover = t.selFill = sys(COLOR_HIGHLIGHT);
         t.onAccent = sys(COLOR_HIGHLIGHTTEXT);
         t.link = sys(COLOR_HOTLIGHT);
         t.dark = GetRValue(GetSysColor(COLOR_WINDOW)) < 128;
-        return;
-    }
-    t.contrast = false;
-    t.dark = !AppsLight();
-    if (t.dark) {
-        t.bg = t.pane = Rgb(32, 32, 32);
-        t.card = Rgb(43, 43, 43); t.cardHover = Rgb(50, 50, 50); t.cardStroke = Rgb(28, 28, 28);
-        t.text = Rgb(255, 255, 255); t.text2 = Rgb(200, 200, 200); t.disabled = Rgb(118, 118, 118);
-        t.ctlFill = Rgb(55, 55, 55); t.ctlHover = Rgb(61, 61, 61); t.ctlStroke = Rgb(66, 66, 66);
-        t.ctlStrokeBottom = Rgb(154, 154, 154);
-        t.toggleOff = Rgb(200, 200, 200); t.focus = Rgb(255, 255, 255);
-        t.popup = Rgb(44, 44, 44); t.selFill = Rgb(58, 58, 58); t.track = Rgb(140, 140, 140);
     } else {
-        t.bg = t.pane = Rgb(243, 243, 243);
-        t.card = Rgb(251, 251, 251); t.cardHover = Rgb(246, 246, 246); t.cardStroke = Rgb(229, 229, 229);
-        t.text = Rgb(27, 27, 27); t.text2 = Rgb(96, 96, 96); t.disabled = Rgb(160, 160, 160);
-        t.ctlFill = Rgb(254, 254, 254); t.ctlHover = Rgb(249, 249, 249); t.ctlStroke = Rgb(229, 229, 229);
-        t.ctlStrokeBottom = Rgb(134, 134, 134);
-        t.toggleOff = Rgb(96, 96, 96); t.focus = Rgb(27, 27, 27);
-        t.popup = Rgb(249, 249, 249); t.selFill = Rgb(237, 237, 237); t.track = Rgb(139, 139, 139);
+        t.contrast = false;
+        t.dark = forceTheme_ >= 0 ? forceTheme_ == 0 : !AppsLight();
+        t.mica = mica_;
+        const D2D1_COLOR_F clear = Rgb(0, 0, 0, 0);
+        if (t.dark) {
+            t.text = Rgb(255, 255, 255); t.text2 = Rgb(200, 200, 200); t.disabled = Rgb(118, 118, 118);
+            t.toggleOff = Rgb(200, 200, 200); t.focus = Rgb(255, 255, 255);
+            t.popup = Rgb(44, 44, 44); t.track = Rgb(140, 140, 140);
+            if (mica_) {
+                t.bg = t.pane = clear;
+                t.card = Rgb(255, 255, 255, .05f); t.cardHover = Rgb(255, 255, 255, .08f); t.cardPress = Rgb(255, 255, 255, .035f);
+                t.cardStroke = Rgb(0, 0, 0, .28f); t.divider = Rgb(255, 255, 255, .07f); t.subRow = Rgb(255, 255, 255, .02f);
+                t.ctlFill = Rgb(255, 255, 255, .06f); t.ctlHover = Rgb(255, 255, 255, .09f); t.ctlStroke = Rgb(255, 255, 255, .08f);
+                t.ctlStrokeBottom = Rgb(255, 255, 255, .22f); t.selFill = Rgb(255, 255, 255, .07f);
+            } else {
+                t.bg = t.pane = Rgb(32, 32, 32);
+                t.card = Rgb(43, 43, 43); t.cardHover = Rgb(50, 50, 50); t.cardPress = Rgb(38, 38, 38); t.cardStroke = Rgb(28, 28, 28);
+                t.divider = Rgb(55, 55, 55); t.subRow = Rgb(46, 46, 46);
+                t.ctlFill = Rgb(55, 55, 55); t.ctlHover = Rgb(61, 61, 61); t.ctlStroke = Rgb(66, 66, 66);
+                t.ctlStrokeBottom = Rgb(154, 154, 154); t.selFill = Rgb(58, 58, 58);
+            }
+        } else {
+            t.text = Rgb(27, 27, 27); t.text2 = Rgb(96, 96, 96); t.disabled = Rgb(160, 160, 160);
+            t.toggleOff = Rgb(96, 96, 96); t.focus = Rgb(27, 27, 27);
+            t.popup = Rgb(249, 249, 249); t.track = Rgb(139, 139, 139);
+            if (mica_) {
+                t.bg = t.pane = clear;
+                t.card = Rgb(255, 255, 255, .70f); t.cardHover = Rgb(255, 255, 255, .85f); t.cardPress = Rgb(255, 255, 255, .55f);
+                t.cardStroke = Rgb(0, 0, 0, .06f); t.divider = Rgb(0, 0, 0, .06f); t.subRow = Rgb(255, 255, 255, .35f);
+                t.ctlFill = Rgb(255, 255, 255, .75f); t.ctlHover = Rgb(255, 255, 255, .90f); t.ctlStroke = Rgb(0, 0, 0, .07f);
+                t.ctlStrokeBottom = Rgb(0, 0, 0, .35f); t.selFill = Rgb(0, 0, 0, .05f);
+            } else {
+                t.bg = t.pane = Rgb(243, 243, 243);
+                t.card = Rgb(251, 251, 251); t.cardHover = Rgb(246, 246, 246); t.cardPress = Rgb(247, 247, 247); t.cardStroke = Rgb(229, 229, 229);
+                t.divider = Rgb(236, 236, 236); t.subRow = Rgb(252, 252, 252);
+                t.ctlFill = Rgb(254, 254, 254); t.ctlHover = Rgb(249, 249, 249); t.ctlStroke = Rgb(229, 229, 229);
+                t.ctlStrokeBottom = Rgb(134, 134, 134); t.selFill = Rgb(237, 237, 237);
+            }
+        }
+        // A vivid green, like macOS. Dark: Apple's system green for the accent and for links (7.0:1 on the
+        // card). Light: that green is only 2.2:1 on the (70 % white over Mica #F3F3F3 = #FBFBFB) card, so
+        // there the accent, which is the switch's on fill, the slider and the override dot, is #248A3D
+        // (4.3:1 on the card, 4.0:1 on the page; the 3:1 minimum for graphics), and link text and the
+        // accent-filled button are #1E7B34: 5.2:1 for text on the card, 4.8:1 on the page, and 5.3:1 for
+        // white text on the button. (The opaque fallback's card is #FBFBFB too, the same ratios.)
+        t.accent = t.dark ? Rgb(48, 209, 88) : Rgb(36, 138, 61);
+        t.link = t.dark ? Rgb(48, 209, 88) : Rgb(30, 123, 52);
+        t.onAccent = Rgb(255, 255, 255);
+        t.accentHover = t.accent;
+        t.accentHover.a = 0.9f;
     }
-    // A vivid green accent, like macOS (Apple's system green; a darker one for link text on light cards).
-    t.accent = t.dark ? Rgb(48, 209, 88) : Rgb(52, 199, 89);
-    t.link = t.dark ? Rgb(48, 209, 88) : Rgb(36, 138, 61);
-    t.onAccent = Rgb(255, 255, 255);
-    t.accentHover = t.accent;
-    t.accentHover.a = 0.9f;
+    if (hwnd) {
+        ApplyTitleBar(hwnd, t_);
+        if (mica_ != micaWas) ResetTarget();   // the target's alpha mode follows
+    }
 }
 
 void Window::CreateFonts() {
@@ -1143,6 +1272,8 @@ void Window::CreateFonts() {
     make(display, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, title_);
     make(iconFamily_, 16, DWRITE_FONT_WEIGHT_NORMAL, false, icon_);
     make(iconFamily_, 12, DWRITE_FONT_WEIGHT_NORMAL, false, iconSmall_);
+    make(iconFamily_, 20, DWRITE_FONT_WEIGHT_NORMAL, false, iconRow_);
+    make(display, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, name_);
     make(family_, 11, DWRITE_FONT_WEIGHT_BOLD, false, badge_);
 
     // The EDIT control's font, at the window's DPI.
@@ -1155,11 +1286,15 @@ void Window::CreateFonts() {
 bool Window::CreateTarget() {
     if (rt_) return true;
     RECT rc; GetClientRect(hwnd, &rc);
+    // With Mica: premultiplied alpha (cleared transparent each frame), so the backdrop shows through.
     const D2D1_RENDER_TARGET_PROPERTIES rp = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), dpi_, dpi_);
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, mica_ ? D2D1_ALPHA_MODE_PREMULTIPLIED : D2D1_ALPHA_MODE_IGNORE), dpi_, dpi_);
     const D2D1_HWND_RENDER_TARGET_PROPERTIES hp = D2D1::HwndRenderTargetProperties(hwnd,
         D2D1::SizeU((UINT32)std::max<LONG>(1, rc.right), (UINT32)std::max<LONG>(1, rc.bottom)));
-    if (FAILED(d2d_->CreateHwndRenderTarget(rp, hp, &rt_))) return false;
+    ComPtr<ID2D1HwndRenderTarget> h;
+    if (FAILED(d2d_->CreateHwndRenderTarget(rp, hp, &h))) return false;
+    hwndRt_ = h;
+    rt_ = h;
     rt_->CreateSolidColorBrush(t_.text, &brush_);
     return true;
 }
@@ -1227,6 +1362,7 @@ void Window::LayoutPage(Page& p) {
     bool first = true;
     for (auto& it : p.items) {
         it.rc = {};
+        it.extraH = 0;
         if (!it.header.empty()) {
             y += first ? 0 : 22;
             it.rc = { x0 + 2, y, x1, y + 24 };
@@ -1256,9 +1392,9 @@ void Window::LayoutPage(Page& p) {
                 if (!spec.empty() && _wcsicmp(spec.c_str(), L"all") != 0)
                     text += L" Monitor=" + spec + L" in Overlook.ini picks which monitors are listed.";
             }
-            if (it.noteKind == kAbout) {   // name, version and what it is
-                it.rc = { x0 + 2, y, x1, y + 92 };
-                y += 92 + 8;
+            if (it.noteKind == kAbout) {   // app tile, name, version and what it is
+                it.rc = { x0 + 2, y, x1, y + 64 };
+                y += 64 + 22;
                 first = false;
                 continue;
             }
@@ -1275,14 +1411,41 @@ void Window::LayoutPage(Page& p) {
             it.rc = {};
             continue;
         }
-        // A row: controls right-aligned, label and description on the left.
+        const LinkLook look = ctls[it.ctls[0]].kind == Kind::Link ? ctls[it.ctls[0]].look : LinkLook::Inline;
+        if (look == LinkLook::Footer) {   // "Every setting explained": a glyph and a link, under the cards
+            Ctl& c = ctls[it.ctls[0]];
+            y += 22 - kCardGap;
+            c.box = { x0 + 2, y, x0 + 2 + 28 + TextWidth(c.label, body_.Get()) + 8, y + kCtlH };
+            c.card = c.box;
+            it.rc = c.box;
+            y += kCtlH;
+            first = false;
+            continue;
+        }
+        if (look == LinkLook::Card) {   // a whole card that opens something: icon, title, line under it, glyph at the end
+            Ctl& c = ctls[it.ctls[0]];
+            const float textW = (x1 - x0) - kIconCol - kPad - 16 - 16;
+            const float descH = TextHeight(dw_.Get(), c.desc, caption_.Get(), textW);
+            const float h = std::max(c.desc.empty() ? 48.f : 62.f, 22 + 20 + descH);
+            c.box = c.card = it.rc = { x0, y, x1, y + h };
+            y += h + kCardGap;
+            first = false;
+            continue;
+        }
+        // A row: controls right-aligned, label and description on the left, a Reset in a strip below.
+        int labelOwner = -1, mainCtl = -1, resetCtl = -1;
+        for (int i : it.ctls) {
+            if (ctls[i].kind == Kind::Reset) { resetCtl = i; continue; }
+            if (labelOwner < 0) labelOwner = i;
+            mainCtl = i;
+        }
         float xr = x1 - kPad;
         float ctlsW = 0;
         std::vector<float> widths(it.ctls.size(), 0);
         for (size_t k = 0; k < it.ctls.size(); ++k) {
             Ctl& c = ctls[it.ctls[k]];
             float w = 0;
-            if (c.visible) {
+            if (c.visible && c.kind != Kind::Reset) {
                 switch (c.kind) {
                 case Kind::Toggle: w = 40; break;
                 case Kind::Slider: w = 200; break;
@@ -1290,7 +1453,6 @@ void Window::LayoutPage(Page& p) {
                 case Kind::Combo: w = c.boxWidth > 0 ? (float)c.boxWidth : 200; break;
                 case Kind::Color: w = kCtlH; break;
                 case Kind::Button: w = TextWidth(c.label, body_.Get()) + 24; break;
-                case Kind::Reset: w = TextWidth(c.label, body_.Get()) + 16; break;
                 case Kind::Link: w = TextWidth(c.label, body_.Get()) + 30; break;
                 default: break;
                 }
@@ -1299,35 +1461,46 @@ void Window::LayoutPage(Page& p) {
             if (w > 0) ctlsW += w + 8;
         }
         // On/Off and slider value text sit to the left of their control.
-        const Ctl& main = ctls[it.ctls.back()];
+        const Ctl& main = ctls[mainCtl];
         if (main.kind == Kind::Toggle) ctlsW += 40;
         if (main.kind == Kind::Slider) ctlsW += 80;
-        int labelOwner = it.ctls[0];
-        for (int i : it.ctls) if (ctls[i].kind != Kind::Reset) { labelOwner = i; break; }
-        const float textW = (x1 - x0) - 2 * kPad - ctlsW - 16;
+        const float textL = x0 + (it.icon ? kIconCol : kPad);
+        const float textW = x1 - textL - kPad - ctlsW - 16;
         const std::wstring shown = ShownDesc(labelOwner);
         const float descH = TextHeight(dw_.Get(), shown, caption_.Get(), textW);
-        const std::wstring& ew = ctls[labelOwner].elsewhere;
-        it.extraH = ew.empty() ? 0 : TextHeight(dw_.Get(), ew, caption_.Get(), x1 - x0 - 2 * kPad) + 14;
         const float topH = std::max(shown.empty() ? 48.f : 62.f, 22 + 20 + descH);
-        const float cardH = topH + it.extraH;
-        const D2D1_RECT_F card{ x0, y, x1, y + cardH };
+        // The bottom strip (an override's "Only on ..." / "... keeps its own") and its button.
+        const std::wstring strip = StripText(it);
+        float stripH = 0, resetW = 0;
+        if (!strip.empty()) {
+            resetW = TextWidth(ctls[resetCtl].label, body_.Get()) + 24;
+            stripH = std::max(44.f, TextHeight(dw_.Get(), strip, caption_.Get(), x1 - textL - kPad - resetW - 12) + 16);
+        }
+        it.extraH = stripH;
+        const D2D1_RECT_F card{ x0, y, x1, y + topH + stripH };
+        const D2D1_RECT_F top{ x0, y, x1, y + topH };
         const float cy = y + topH / 2;
         for (size_t k = it.ctls.size(); k-- > 0;) {
             Ctl& c = ctls[it.ctls[k]];
-            c.card = card;
+            if (c.kind == Kind::Reset) {
+                c.card = card;
+                if (strip.empty()) { c.box = {}; continue; }
+                const float sy = y + topH + stripH / 2;
+                c.box = { x1 - kPad - resetW, sy - 14, x1 - kPad, sy + 14 };
+                continue;
+            }
+            c.card = top;   // (the click-anywhere area of a toggle's card: not the strip)
             if (widths[k] <= 0) { c.box = {}; continue; }
             float hh = kCtlH / 2;
             if (c.kind == Kind::Toggle) hh = 10;
             if (c.kind == Kind::Slider) hh = 10;
-            if (c.kind == Kind::Reset) hh = 14;
             c.box = { xr - widths[k], cy - hh, xr, cy + hh };
             xr -= widths[k] + 8;
-            if (k + 1 == it.ctls.size() && c.kind == Kind::Toggle) xr -= 40;
-            if (k + 1 == it.ctls.size() && c.kind == Kind::Slider) xr -= 80;
+            if (it.ctls[k] == mainCtl && c.kind == Kind::Toggle) xr -= 40;
+            if (it.ctls[k] == mainCtl && c.kind == Kind::Slider) xr -= 80;
         }
         it.rc = card;
-        y += cardH + kCardGap;
+        y += topH + stripH + kCardGap;
         first = false;
     }
     p.height = y + 24;
@@ -1364,16 +1537,22 @@ void Window::FocusRing(const D2D1_RECT_F& r, float radius) {
     StrokeRound(Inflate(r, 3, 3), radius + 3, t_.focus, std::max(2.f, std::round(2 * scale_)));
 }
 
-void Window::Paint() {
-    if (!CreateTarget()) return;
-    rt_->BeginDraw();
+// One frame into rt_ (between BeginDraw and EndDraw). With Mica the target is premultiplied and starts
+// transparent, and text is grayscale (ClearType needs an opaque background); otherwise it is opaque.
+void Window::DrawFrame() {
     rt_->SetDpi(dpi_, dpi_);
-    rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
-    rt_->Clear(t_.bg);
+    rt_->SetTextAntialiasMode(mica_ || shot_ ? D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE : D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+    rt_->Clear(mica_ ? D2D1::ColorF(0, 0, 0, 0) : t_.bg);
     DrawContent();
     DrawPane();
     DrawPopup();
-    if (rt_->EndDraw() == D2DERR_RECREATE_TARGET) { rt_.Reset(); brush_.Reset(); Invalidate(); }
+}
+
+void Window::Paint() {
+    if (!CreateTarget()) return;
+    rt_->BeginDraw();
+    DrawFrame();
+    if (rt_->EndDraw() == D2DERR_RECREATE_TARGET) { ResetTarget(); Invalidate(); }
     if (edit_ && editing_ >= 0) RedrawWindow(edit_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 }
 
@@ -1394,47 +1573,67 @@ void Window::DrawContent() {
         if (r.bottom < cr.top || r.top > cr.bottom) continue;
         if (!it.header.empty()) { DrawText(it.header, strong_.Get(), r, t_.text); continue; }
         if (it.noteKind == kAbout) {
-            DrawText(L"Overlook", title_.Get(), { r.left, r.top, r.right, r.top + 40 }, t_.text);
-            DrawText(L"Version " OVERLOOK_VERSION_W L"  ·  Made by wallbangz", body_.Get(), { r.left, r.top + 42, r.right, r.top + 62 }, t_.text2);
+            const D2D1_RECT_F tile{ r.left, r.top + 8, r.left + 48, r.top + 56 };
+            FillRound(tile, 10, t_.card);
+            StrokeRound(tile, 10, t_.cardStroke);
+            const wchar_t clock[2] = { 0xE121, 0 };
+            DrawText(clock, iconRow_.Get(), tile, t_.accent, DWRITE_TEXT_ALIGNMENT_CENTER);
+            const float tx = r.left + 64;
+            DrawText(L"Overlook", name_.Get(), { tx, r.top, r.right, r.top + 26 }, t_.text);
+            DrawText(L"Version " OVERLOOK_VERSION_W L"  ·  Made by wallbangz", caption_.Get(), { tx, r.top + 26, r.right, r.top + 42 }, t_.text2,
+                     DWRITE_TEXT_ALIGNMENT_LEADING, false);
             DrawText(L"A macOS lock-screen style clock that lives on the Windows desktop.", body_.Get(),
-                     { r.left, r.top + 66, r.right, r.top + 86 }, t_.text);
+                     { tx, r.top + 44, r.right, r.top + 64 }, t_.text);
             continue;
         }
         if (it.ctls.empty()) { DrawText(it.note, caption_.Get(), r, t_.text2, DWRITE_TEXT_ALIGNMENT_LEADING, false); continue; }
+        if (ctls[it.ctls[0]].kind == Kind::Link && ctls[it.ctls[0]].look != LinkLook::Inline) {   // link card, footer link
+            DrawCtl(it.ctls[0], true);
+            continue;
+        }
         int lc = it.ctls[0];
         for (int i : it.ctls) if (ctls[i].kind != Kind::Reset) { lc = i; break; }
         const Ctl& c = ctls[lc];
         const bool rowHot = c.kind == Kind::Toggle && hot_ == lc && c.enabled;
-        FillRound(r, 4, rowHot ? t_.cardHover : t_.card);
-        StrokeRound(r, 4, t_.cardStroke);
+        FillRound(r, 6, rowHot ? t_.cardHover : t_.card);
+        StrokeRound(r, 6, t_.cardStroke);
+        // The card above its strip.
+        const D2D1_RECT_F top{ r.left, r.top, r.right, r.bottom - it.extraH };
         float boxL = r.right - kPad;   // the leftmost control in the row
-        for (int i : it.ctls) if (ctls[i].visible && !Empty(ctls[i].box)) boxL = std::min(boxL, ctls[i].box.left);
-        const Kind mk = ctls[it.ctls.back()].kind;
-        const float textR = boxL - (mk == Kind::Toggle ? 48 : mk == Kind::Slider ? 88 : 16);
+        for (int i : it.ctls)
+            if (ctls[i].visible && ctls[i].kind != Kind::Reset && !Empty(ctls[i].box)) boxL = std::min(boxL, ctls[i].box.left);
+        Kind mainKind = c.kind;   // the last control that isn't the Reset: what sits at the right
+        int resetCtl = -1;
+        for (int i : it.ctls) { if (ctls[i].kind != Kind::Reset) mainKind = ctls[i].kind; else resetCtl = i; }
+        const float textR = boxL - (mainKind == Kind::Toggle ? 48 : mainKind == Kind::Slider ? 88 : 16);
         const D2D1_COLOR_F tc = c.enabled ? t_.text : t_.disabled, dc = c.enabled ? t_.text2 : t_.disabled;
         const std::wstring desc = ShownDesc(lc);
-        if (it.extraH > 0) {   // monitors that keep their own value, on a line under the row
-            const float ly = Snap(r.bottom - it.extraH);
-            brush_->SetColor(t_.cardStroke);
-            rt_->DrawLine({ r.left + kPad, ly + 0.5f / scale_ }, { r.right - kPad, ly + 0.5f / scale_ }, brush_.Get(), 1 / scale_);
-            DrawText(c.elsewhere, caption_.Get(), { r.left + kPad, ly + 2, r.right - kPad, r.bottom - 2 }, dc,
+        const float textL = r.left + (it.icon ? kIconCol : kPad);
+        if (it.icon) {
+            const wchar_t g[2] = { it.icon, 0 };
+            DrawText(g, iconRow_.Get(), { r.left + kPad, top.top, r.left + kPad + 20, top.bottom }, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+        if (it.extraH > 0) {   // a divider, then "Only on <monitor>. All monitors: <value>" and the Reset button
+            const float ly = Snap(top.bottom);
+            brush_->SetColor(t_.divider);
+            rt_->DrawLine({ r.left + 1, ly + 0.5f / scale_ }, { r.right - 1, ly + 0.5f / scale_ }, brush_.Get(), 1 / scale_);
+            DrawText(StripText(it), caption_.Get(), { textL, ly + 4, resetCtl >= 0 ? ViewRect(resetCtl).left - 12 : r.right - kPad, r.bottom - 4 }, dc,
                      DWRITE_TEXT_ALIGNMENT_LEADING, true);
-            r.bottom -= it.extraH;
         }
         // Overridden in this monitor's section: an accent dot before the title.
-        float tx = r.left + kPad;
+        float tx = textL;
+        const float titleTop = desc.empty() ? top.top : top.top + ((top.bottom - top.top) - (20 + TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL))) / 2;
         if (c.overridden && scope_ > 0 && !c.appWide) {
             brush_->SetColor(t_.accent);
-            rt_->FillEllipse(D2D1::Ellipse({ tx + 3, r.top + (desc.empty() ? (r.bottom - r.top) / 2 : 21.f) }, 3, 3), brush_.Get());
-            tx += 12;
+            rt_->FillEllipse(D2D1::Ellipse({ tx + 3, desc.empty() ? (top.top + top.bottom) / 2 : titleTop + 10 }, 3, 3), brush_.Get());
+            tx += 14;
         }
         if (desc.empty()) {
-            DrawText(c.label, body_.Get(), { tx, r.top, textR, r.bottom }, tc);
+            DrawText(c.label, body_.Get(), { tx, top.top, textR, top.bottom }, tc);
         } else {
-            const float descH = TextHeight(dw_.Get(), desc, caption_.Get(), textR - r.left - kPad);
-            const float top = r.top + ((r.bottom - r.top) - (20 + descH)) / 2;
-            DrawText(c.label, body_.Get(), { tx, top, textR, top + 20 }, tc);
-            DrawText(desc, caption_.Get(), { r.left + kPad, top + 20, textR, top + 20 + descH + 2 }, dc,
+            const float descH = TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL);
+            DrawText(c.label, body_.Get(), { tx, titleTop, textR, titleTop + 20 }, tc);
+            DrawText(desc, caption_.Get(), { textL, titleTop + 20, textR, titleTop + 20 + descH + 2 }, dc,
                      DWRITE_TEXT_ALIGNMENT_LEADING, false);
         }
         for (int i : it.ctls) if (ctls[i].visible && !Empty(ctls[i].box)) DrawCtl(i, true);
@@ -1451,11 +1650,38 @@ void Window::DrawContent() {
     }
 }
 
+// A link that is a whole card: hover and press fill, the icon, title and line under it, and a glyph at the end
+// (open in new window for anything outside the window), with the focus ring around the card.
+void Window::DrawLinkCard(int i) {
+    const Ctl& c = ctls[i];
+    const D2D1_RECT_F r = ViewRect(i);
+    const bool hot = hot_ == i, pressed = pressed_ == i && hot, focused = focus_ == i && kbdCues_ && HasFocus();
+    FillRound(r, 6, pressed ? t_.cardPress : hot ? t_.cardHover : t_.card);
+    StrokeRound(r, 6, t_.cardStroke);
+    if (t_.contrast && hot) StrokeRound(r, 6, t_.text);
+    const float textL = r.left + kIconCol, textR = r.right - kPad - 16 - 16;
+    if (c.icon) {
+        const wchar_t g[2] = { c.icon, 0 };
+        DrawText(g, iconRow_.Get(), { r.left + kPad, r.top, r.left + kPad + 20, r.bottom }, t_.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    if (c.desc.empty()) {
+        DrawText(c.label, body_.Get(), { textL, r.top, textR, r.bottom }, t_.text);
+    } else {
+        const float descH = TextHeight(dw_.Get(), c.desc, caption_.Get(), textR - textL);
+        const float top = r.top + ((r.bottom - r.top) - (20 + descH)) / 2;
+        DrawText(c.label, body_.Get(), { textL, top, textR, top + 20 }, t_.text);
+        DrawText(c.desc, caption_.Get(), { textL, top + 20, textR, top + 20 + descH + 2 }, t_.text2, DWRITE_TEXT_ALIGNMENT_LEADING, false);
+    }
+    const wchar_t end[2] = { 0xE8A7, 0 };   // open in new window (a chevron, E76C, for a page inside the window)
+    DrawText(end, icon_.Get(), { r.right - kPad - 16, r.top, r.right - kPad, r.bottom }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (focused) FocusRing(r, 6);
+}
+
 void Window::DrawCtl(int i, bool inContent) {
     const Ctl& c = ctls[i];
     if (!c.visible) return;
     const D2D1_RECT_F r = ViewRect(i);
-    const bool hot = hot_ == i && c.enabled, focused = focus_ == i && kbdCues_ && GetFocus() == hwnd;
+    const bool hot = hot_ == i && c.enabled, focused = focus_ == i && kbdCues_ && HasFocus();
     const D2D1_COLOR_F tc = c.enabled ? t_.text : t_.disabled;
     const float cy = (r.top + r.bottom) / 2;
     (void)inContent;
@@ -1463,12 +1689,17 @@ void Window::DrawCtl(int i, bool inContent) {
     case Kind::NavItem: {
         const bool sel = c.owner == page_;
         // High contrast: the selected page in the highlight colours, a plain outline on hover.
-        if (sel || hot) FillRound(r, 4, sel ? t_.selFill : t_.ctlHover);
+        if (sel || hot) FillRound(r, 4, t_.selFill);
         if (sel) FillRound({ r.left, cy - 8, r.left + 3, cy + 8 }, 1.5f, t_.contrast ? t_.onAccent : t_.accent);
         if (t_.contrast && hot && !sel) StrokeRound(r, 4, t_.text);
         const D2D1_COLOR_F nc = t_.contrast && sel ? t_.onAccent : t_.text;
         wchar_t ic[2] = { pages_[c.owner].icon, 0 };
-        DrawText(ic, icon_.Get(), { r.left + 14, r.top, r.left + 34, r.bottom }, nc);
+        D2D1_COLOR_F gc = nc;   // each page's glyph in its own colour; Debug in the caution colour
+        if (!t_.contrast) {
+            const unsigned tint = pages_[c.owner].tint;
+            gc = tint ? Rgb((tint >> 16) & 255, (tint >> 8) & 255, tint & 255) : t_.dark ? Rgb(252, 225, 0) : Rgb(157, 93, 0);
+        }
+        DrawText(ic, icon_.Get(), { r.left + 14, r.top, r.left + 34, r.bottom }, gc);
         DrawText(c.label, body_.Get(), { r.left + 46, r.top, r.right - 8, r.bottom }, nc);
         if (focused) FocusRing(r, 4);
         break;
@@ -1573,8 +1804,29 @@ void Window::DrawCtl(int i, bool inContent) {
         if (focused) FocusRing(r, 4);
         break;
     }
-    case Kind::Link: case Kind::Reset: {
+    case Kind::Reset: {   // "Reset" / "Use for all": a small button in the card's bottom strip
+        FillRound(r, 4, t_.contrast ? t_.bg : pressed_ == i && hot ? t_.cardPress : hot ? t_.ctlHover : t_.ctlFill);
+        StrokeRound(r, 4, t_.contrast ? tc : t_.ctlStroke);
+        DrawText(c.label, body_.Get(), r, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
+        if (focused) FocusRing(r, 4);
+        break;
+    }
+    case Kind::Link: {
+        if (c.look == LinkLook::Card) { DrawLinkCard(i); break; }
         D2D1_COLOR_F col = c.enabled ? t_.link : t_.disabled;
+        if (c.look == LinkLook::Footer) {   // "Every setting explained": a help glyph and a link
+            if (hot && !t_.contrast) col.a = 0.8f;
+            const wchar_t g[2] = { c.icon, 0 };
+            DrawText(g, icon_.Get(), { r.left, r.top, r.left + 18, r.bottom }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+            DrawText(c.label, body_.Get(), { r.left + 28, r.top, r.right, r.bottom }, col);
+            if (hot) {
+                brush_->SetColor(col);
+                const float uy = Snap(cy + 9) + 0.5f / scale_;
+                rt_->DrawLine({ r.left + 28, uy }, { r.left + 28 + TextWidth(c.label, body_.Get()), uy }, brush_.Get(), 1 / scale_);
+            }
+            if (focused) FocusRing(r, 4);
+            break;
+        }
         if (hot && !t_.contrast) col.a = 0.8f;
         if (c.kind == Kind::Link) {
             const bool copy = c.action == kCopyReport || c.action == kCopyDigest;
@@ -1715,7 +1967,7 @@ void Window::Activate(int i) {
     case Kind::Button: case Kind::Link:
         if (c.action == kUndo) Undo();
         else if (c.action == kOpenIni) ShellExecuteW(hwnd, L"open", iniPath_.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        else if (c.action == kUrl) ShellExecuteW(hwnd, L"open", c.url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        else if (c.action == kUrl) ShellExecuteW(hwnd, L"open", c.url.c_str(), c.args.empty() ? nullptr : c.args.c_str(), nullptr, SW_SHOWNORMAL);
         else if (c.action == kOpenFolder) ShellExecuteW(hwnd, L"open", DataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         else if (c.action == kOpenLog) {   // Explorer with Overlook.log selected, or just the folder
             const std::wstring log = ExeBase() + L".log";
@@ -2190,10 +2442,11 @@ void Window::OnWheel(int delta) {
 }
 
 void Window::NotifyFocus() {
+    if (!hwnd) return;
     if (focus_ >= 0 && editing_ < 0 && GetFocus() == hwnd) UiaRaiseFocus(*this, focus_);
 }
 
-void Window::NotifyValue(int i) { UiaRaiseValue(*this, i); }
+void Window::NotifyValue(int i) { if (hwnd) UiaRaiseValue(*this, i); }
 
 // ================================================================== window
 
@@ -2249,13 +2502,6 @@ LRESULT CALLBACK Window::Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return w->Handle(msg, wp, lp);
 }
 
-static void ApplyTitleBar(HWND hwnd, const Theme& t) {
-    const BOOL dark = t.dark;
-    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
-    const COLORREF cap = t.contrast ? 0xFFFFFFFF /*DWMWA_COLOR_DEFAULT*/ : ToRef(t.bg);
-    DwmSetWindowAttribute(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
-}
-
 LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE: {
@@ -2266,8 +2512,9 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)dw_.GetAddressOf());
         if (!d2d_ || !dw_) return -1;
         LoadTheme();
-        ApplyTitleBar(hwnd, t_);
-        edit_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | ES_LEFT, 0, 0, 10, 10, hwnd, (HMENU)1, inst_, nullptr);
+        // Layered (and fully opaque): a plain child draws with alpha 0 over the extended frame's Mica.
+        edit_ = CreateWindowExW(WS_EX_LAYERED, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | ES_LEFT, 0, 0, 10, 10, hwnd, (HMENU)1, inst_, nullptr);
+        SetLayeredWindowAttributes(edit_, 0, 255, LWA_ALPHA);
         SetPropW(edit_, L"OverlookSettings", (HANDLE)this);
         editBase_ = (WNDPROC)SetWindowLongPtrW(edit_, GWLP_WNDPROC, (LONG_PTR)EditProc);
         SendMessageW(edit_, EM_LIMITTEXT, 500, 0);   // the clock reads values up to 511 characters
@@ -2281,7 +2528,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_SIZE: {
         w_ = LOWORD(lp) / scale_; h_ = HIWORD(lp) / scale_;
-        if (rt_) rt_->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
+        if (hwndRt_) hwndRt_->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
         ClosePopup(false);
         if (editing_ >= 0) EndEdit(true);
         Layout();
@@ -2301,7 +2548,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         scale_ = dpi_ / 96.f;
         EndEdit(true);
         ClosePopup(false);
-        rt_.Reset(); brush_.Reset();
+        ResetTarget();
         CreateFonts();
         const RECT* r = (const RECT*)lp;
         SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2312,14 +2559,12 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE:
         if ((lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0) || wp == SPI_SETHIGHCONTRAST) {
             LoadTheme();
-            ApplyTitleBar(hwnd, t_);
             if (editBrush_) { DeleteObject(editBrush_); editBrush_ = nullptr; }
             Invalidate();
         }
         return 0;
     case WM_SYSCOLORCHANGE: case WM_THEMECHANGED:
         LoadTheme();
-        ApplyTitleBar(hwnd, t_);
         if (editBrush_) { DeleteObject(editBrush_); editBrush_ = nullptr; }
         Invalidate();
         return 0;
@@ -2480,6 +2725,119 @@ void Window::Reloaded() {
     LoadValues();
 }
 
+// ================================================================== --settings-shot
+
+// Every page drawn offscreen (a WIC bitmap target, the opaque palette, 125 % scale, 1000 DIP wide and as tall
+// as the page) into <dir>\settings-<name>.png, for looking at the restyle without a window or a running clock.
+// The content is made up: the ini is built in memory (Oslo as the city, two monitors, Monitor 2 with a few
+// settings of its own) and nothing is read from or written to the user's files. Later stages add their
+// sub-pages and variants to kJobs.
+namespace {
+
+std::vector<MonitorInfo> ShotMons() {
+    MonitorInfo a, b;
+    a.handle = (HMONITOR)1; a.rc = { 0, 0, 2560, 1440 }; a.dpi = 120; a.primary = true; a.device = L"\\\\.\\DISPLAY1"; a.name = L"Monitor 1";
+    b.handle = (HMONITOR)2; b.rc = { 2560, 0, 5120, 1440 }; b.dpi = 120; b.device = L"\\\\.\\DISPLAY2"; b.name = L"Monitor 2";
+    return { a, b };
+}
+
+std::vector<SettingsMonitor> ShotSettingsMonitors() {
+    std::vector<SettingsMonitor> out;
+    for (auto& m : ShotMons()) { SettingsMonitor s; s.mon = m; s.id = m.name; out.push_back(s); }
+    return out;
+}
+
+bool SavePng(IWICImagingFactory* wic, IWICBitmap* bmp, const std::wstring& path) {
+    ComPtr<IWICStream> st;
+    ComPtr<IWICBitmapEncoder> enc;
+    ComPtr<IWICBitmapFrameEncode> fr;
+    ComPtr<IPropertyBag2> pb;
+    if (FAILED(wic->CreateStream(&st)) || FAILED(st->InitializeFromFilename(path.c_str(), GENERIC_WRITE))) return false;
+    if (FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) || FAILED(enc->Initialize(st.Get(), WICBitmapEncoderNoCache))) return false;
+    if (FAILED(enc->CreateNewFrame(&fr, &pb)) || FAILED(fr->Initialize(pb.Get()))) return false;
+    UINT w = 0, h = 0;
+    bmp->GetSize(&w, &h);
+    WICPixelFormatGUID pf = GUID_WICPixelFormat32bppPBGRA;
+    if (FAILED(fr->SetSize(w, h)) || FAILED(fr->SetPixelFormat(&pf)) || FAILED(fr->WriteSource(bmp, nullptr))) return false;
+    return SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+}
+
+}   // namespace
+
+int Window::Shot(const std::wstring& dir, bool light) {
+    shot_ = true;
+    forceTheme_ = light ? 1 : 0;
+    dpi_ = 120; scale_ = 1.25f;
+    D2D1_FACTORY_OPTIONS fo{};
+    D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &fo, (void**)d2d_.GetAddressOf());
+    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)dw_.GetAddressOf());
+    ComPtr<IWICImagingFactory> wic;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+    if (!d2d_ || !dw_ || !wic) return 1;
+    LoadTheme();
+    CreateFonts();
+    w_ = 1000; h_ = 720;
+    BuildControls();
+    allMons_ = ShotMons();
+    static const struct { const wchar_t* name; int page; bool monitor2, debug, hoverCards; } kJobs[] = {
+        { L"clock", 0, false, false, false },       { L"look", 1, false, false, false },
+        { L"weather", 2, false, false, false },     { L"nowplaying", 3, false, false, false },
+        { L"monitors", 4, false, false, false },    { L"screensaver", 5, false, false, false },
+        { L"about", 6, false, false, true },        { L"debug", 7, false, true, false },
+        { L"clock-monitor2", 0, true, false, false }, { L"look-monitor2", 1, true, false, false },
+    };
+    int failed = 0;
+    for (auto& job : kJobs) {
+        IniDoc d;   // made-up content: nothing from the user's Overlook.ini
+        d.Set(L"Clock", L"WeatherCity", L"Oslo");
+        d.Set(L"Clock", L"ShowWeather", L"1");
+        d.Set(L"Clock", L"WeatherEffects", L"1");
+        d.Set(L"Clock", L"NowPlaying", L"1");
+        if (job.debug) d.Set(L"Clock", L"DebugMode", L"1");
+        d.Set(L"Monitor 2", L"Hour24", L"0");
+        d.Set(L"Monitor 2", L"Opacity", L"60");
+        d.Set(L"Monitor 2", L"Tint", L"30");
+        d.Set(L"Monitor 2", L"NightDim", L"1");
+        doc_ = d;
+        scope_ = 0;
+        focus_ = hot_ = -1;
+        kbdCues_ = false;
+        page_ = job.page;
+        scroll_ = 0;
+        LoadValues();
+        if (job.monitor2) { scope_ = 2; LoadValues(); }
+        if (job.hoverCards) {   // a focused card and a hovered one
+            kbdCues_ = true;
+            int n = 0;
+            for (size_t i = 0; i < ctls.size(); ++i)
+                if (ctls[i].page == page_ && ctls[i].kind == Kind::Link && ctls[i].look == LinkLook::Card) {
+                    if (n == 0) focus_ = (int)i;
+                    if (n == 1) hot_ = (int)i;
+                    ++n;
+                }
+        }
+        h_ = 720;
+        Layout();
+        h_ = std::max(720.f, kTitleH + pages_[page_].height + (debug_ ? kFooterH : 0));
+        Layout();
+        const UINT pw = (UINT)std::lround(w_ * scale_), ph = (UINT)std::lround(h_ * scale_);
+        ComPtr<IWICBitmap> bmp;
+        ResetTarget();
+        if (FAILED(wic->CreateBitmap(pw, ph, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand, &bmp))) { ++failed; continue; }
+        ComPtr<ID2D1RenderTarget> rt;
+        if (FAILED(d2d_->CreateWicBitmapRenderTarget(bmp.Get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                       D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), dpi_, dpi_), &rt))) { ++failed; continue; }
+        rt_ = rt;
+        rt_->CreateSolidColorBrush(t_.text, &brush_);
+        rt_->BeginDraw();
+        DrawFrame();
+        if (FAILED(rt_->EndDraw())) { ++failed; continue; }
+        const std::wstring path = dir + L"\\settings-" + job.name + L".png";
+        if (!SavePng(wic.Get(), bmp.Get(), path)) ++failed;
+    }
+    return failed ? 1 : 0;
+}
+
 }   // namespace sw
 
 void OpenSettingsWindow(HINSTANCE inst, const SettingsHost& host) {
@@ -2510,4 +2868,11 @@ void CloseSettingsWindow() {
 std::vector<SettingsBinding> SettingsWindowBindings() {
     sw::Window w(nullptr, SettingsHost{});
     return w.Bindings();
+}
+
+int RunSettingsShot(const std::wstring& dir, bool light) {
+    SettingsHost host;
+    host.monitors = sw::ShotSettingsMonitors;
+    sw::Window w(nullptr, host);
+    return w.Shot(dir, light);
 }

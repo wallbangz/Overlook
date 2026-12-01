@@ -36,3 +36,7 @@ struct SettingsBinding {
     bool sharedDependency = false;     // greyed by an app-wide toggle (LogPrivate by Log)
 };
 std::vector<SettingsBinding> SettingsWindowBindings();
+
+// --settings-shot <folder> [--light]: every page of the window (and its monitor-scope variants) as
+// PNGs at 125 % scale, offscreen, with made-up content; nothing is read from or written to the ini.
+int RunSettingsShot(const std::wstring& dir, bool light);

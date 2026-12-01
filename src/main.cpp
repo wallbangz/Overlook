@@ -2274,7 +2274,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
         while (!dir.empty() && (iswspace(dir.back()) || dir.back() == L'"')) dir.pop_back();
         return RunUpdateTest(dir.empty() ? DataDir() : dir);
-    }    if (const wchar_t* t = wcsstr(cmdLine, L"--weather-test")) {
+    }
+    if (const wchar_t* t = wcsstr(cmdLine, L"--settings-shot")) {   // --settings-shot <folder> [--light]: the settings window's pages as PNGs
+        std::wstring dir = t + wcslen(L"--settings-shot");
+        bool light = false;
+        if (const size_t l = dir.find(L"--light"); l != std::wstring::npos) { light = true; dir.erase(l, wcslen(L"--light")); }
+        while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
+        while (!dir.empty() && (iswspace(dir.back()) || dir.back() == L'"')) dir.pop_back();
+        if (dir.empty()) dir = DataDir();
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const int rc = RunSettingsShot(dir, light);
+        CoUninitialize();
+        return rc;
+    }
+    if (const wchar_t* t = wcsstr(cmdLine, L"--weather-test")) {
         std::wstring dir = t + wcslen(L"--weather-test");
         while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
         while (!dir.empty() && (iswspace(dir.back()) || dir.back() == L'"')) dir.pop_back();

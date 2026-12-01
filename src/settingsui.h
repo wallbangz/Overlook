@@ -40,6 +40,10 @@ enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, k
 
 struct Option { std::wstring value, label; };
 
+// How a Link is drawn: text with a glyph at the end of a row, a whole clickable card (title, line
+// under it, open-in-new or chevron glyph), or the page footer's help link.
+enum class LinkLook { Inline, Card, Footer };
+
 struct Ctl {
     int id = 0;                   // stable while the window is open (UI Automation runtime id)
     Kind kind = Kind::Toggle;
@@ -60,12 +64,16 @@ struct Ctl {
     // Button, Link
     Action action = kNone;
     std::wstring url;             // kUrl: what it opens
+    std::wstring args;            // ... and its parameters (control.exe desk.cpl,,@screensaver)
+    LinkLook look = LinkLook::Inline;
+    wchar_t icon = 0;             // a link card's glyph (Segoe Fluent Icons)
     int owner = -1;               // Reset: index of the setting it resets
     std::wstring monitorId;       // Monitors page: a clock's on/off (HiddenMonitors)
 
     // State
     std::wstring value;           // effective value, as ini text
     bool overridden = false;      // set in the scope's own [Monitor ...] section
+    std::wstring allText;         // in a monitor's scope: the value under All monitors, as shown
     std::wstring elsewhere;       // All monitors: "Monitor 2 keeps its own: 16.2 %" (monitors that override it)
     std::vector<std::wstring> elsewhereSections;   // ... and the sections that do
     bool enabled = true;
@@ -80,14 +88,16 @@ enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity };
 struct Item {
     std::wstring header, note;    // header text, or a note line
     Note noteKind = kStatic;      // notes whose text depends on the current values
-    std::vector<int> ctls;
+    std::vector<int> ctls;        // a row: the setting's controls, then its Reset (shown in the bottom strip)
+    wchar_t icon = 0;             // the glyph in the card's left column (0: none, the text starts at the card's edge)
     D2D1_RECT_F rc{};             // content coordinates; empty = not shown
-    float extraH = 0;             // a row's bottom line ("... keeps its own"), DIPs
+    float extraH = 0;             // a row's bottom strip ("Only on Monitor 2..." / "... keeps its own"), DIPs
 };
 
 struct Page {
     std::wstring name, desc;
     wchar_t icon = 0;
+    unsigned tint = 0;            // the nav glyph's colour, 0xRRGGBB (0: the text colour)
     std::vector<Item> items;
     float height = 0;             // content height, DIPs
 };
@@ -100,9 +110,10 @@ struct Scope {
 };
 
 struct Theme {
-    D2D1_COLOR_F bg, pane, card, cardHover, cardStroke, text, text2, disabled, accent, accentHover, onAccent, link,
-        ctlFill, ctlHover, ctlStroke, ctlStrokeBottom, toggleOff, focus, popup, selFill, track;
+    D2D1_COLOR_F bg, pane, card, cardHover, cardPress, cardStroke, divider, subRow, text, text2, disabled, accent,
+        accentHover, onAccent, link, ctlFill, ctlHover, ctlStroke, ctlStrokeBottom, toggleOff, focus, popup, selFill, track;
     bool dark = false, contrast = false;
+    bool mica = false;            // page and nav transparent over the Mica backdrop, cards translucent
 };
 
 class UiaLink;   // settingsuia.cpp
@@ -143,6 +154,7 @@ public:
     static HMONITOR TargetMonitor();                   // where the window opens
     static RECT Placement();                           // ... and its rectangle there, physical px
     std::vector<SettingsBinding> Bindings();           // --ini-test: builds the controls, no window
+    int Shot(const std::wstring& dir, bool light);     // --settings-shot: every page as a PNG, no window
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK EditProc(HWND, UINT, WPARAM, LPARAM);
 
@@ -166,6 +178,11 @@ private:
     void Layout();
     void LayoutPage(Page& p);
     void Paint();
+    void DrawFrame();                                  // one frame into rt_ (the window's target or a WIC bitmap's)
+    void DrawLinkCard(int i);
+    bool HasFocus() const { return shot_ || GetFocus() == hwnd; }
+    std::wstring StripText(const Item& it) const;      // a row's bottom strip, "" = none
+    void ResetTarget() { rt_.Reset(); hwndRt_.Reset(); brush_.Reset(); }
     void DrawPane();
     void DrawContent();
     void DrawCtl(int i, bool inContent);
@@ -251,11 +268,16 @@ private:
     float dpi_ = 96, scale_ = 1;
     float w_ = 0, h_ = 0;          // client, DIPs
     Theme t_{};
+    bool mica_ = false;            // the Mica backdrop is on: premultiplied target, transparent page, grayscale text
+    bool shot_ = false;            // --settings-shot: drawing offscreen, no window
+    int forceTheme_ = -1;          // --settings-shot: 0 dark, 1 light (-1: as Windows)
+    std::wstring scopeName_;       // the chosen monitor's name, for "Only on ..."
     ComPtr<ID2D1Factory1> d2d_;
-    ComPtr<ID2D1HwndRenderTarget> rt_;
+    ComPtr<ID2D1RenderTarget> rt_;
+    ComPtr<ID2D1HwndRenderTarget> hwndRt_;   // rt_ when it is the window's (for Resize)
     ComPtr<ID2D1SolidColorBrush> brush_;
     ComPtr<IDWriteFactory> dw_;
-    ComPtr<IDWriteTextFormat> body_, caption_, strong_, title_, icon_, iconSmall_, bodyRight_, badge_;
+    ComPtr<IDWriteTextFormat> body_, caption_, strong_, title_, name_, icon_, iconSmall_, iconRow_, bodyRight_, badge_;
     std::wstring family_, iconFamily_;
 };
 
