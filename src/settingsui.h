@@ -132,6 +132,28 @@ struct Theme {
     bool mica = false;            // page and nav transparent over the Mica backdrop, cards translucent
 };
 
+// One node of the UI Automation tree: a control, or a grouping the window draws without a control of its own
+// (the page list, the page, headings, notes, the preview picture, an expander's card, an open drop-down's list
+// and its items). Window::UiaTree builds it from the current state; the providers look themselves up in it
+// by (type, a, b), which stays the same while the thing exists.
+struct UiaNode {
+    enum Type { Root, Ctl, Tab, Pane, Breadcrumb, Title, Header, Text, Preview, Expander, PopupList, PopupItem };
+    Type type = Root;
+    int a = 0, b = 0;             // identity: Ctl a = Ctl::id; Header/Text/Preview a = the item; Expander a = its id;
+                                  // PopupList a = the control's id; PopupItem a = the control's id, b = the option
+    int ctl = -1;                 // Ctl: its index
+    int parent = -1;
+    std::vector<int> kids;
+    std::wstring name, help;
+    int heading = 0;              // 1, 2: a heading's level
+    bool live = false;            // a note that changes while the window is open: a polite live region
+    bool expanded = false;        // Expander
+    int pos = 0, size = 0;        // 1-based place in a set (page list, drop-down items)
+    bool selected = false, focused = false;
+    RECT rc{};                    // screen px; empty when off screen
+    bool offscreen = false;
+};
+
 class UiaLink;   // settingsuia.cpp
 
 class Window {
@@ -143,6 +165,7 @@ public:
     int CtlIndex(int id) const;                        // -1 if gone
     bool Shown(const Ctl& c) const { return c.visible && !c.collapsed; }   // in the tree: not inside a closed expander
     RECT ScreenRect(int i) const;                      // physical px
+    RECT ToScreen(const D2D1_RECT_F& r) const;         // DIPs in the client -> screen px
     bool Offscreen(int i) const;
     int FocusIndex() const { return focus_; }
     bool PopupOpenFor(int i) const { return popup_.ctl == i; }
@@ -161,6 +184,19 @@ public:
     bool UiaSetValue(int i, const std::wstring& v);
     void UiaExpand(int i, bool open);                  // a drop-down list, or an expander's chevron
     int CtlAtScreen(POINT pt) const;
+    std::vector<UiaNode> UiaTree() const;              // the whole tree, [0] is the root
+    std::vector<long long> UiaSig() const;             // its shape (types, identities, parents): differs when children changed
+    int RowLabelFor(int i) const;                      // a link or button in a row with a hidden label: that label's control, else -1
+    std::wstring UiaHelp(int i) const;                 // help text: the line under the label, why it is greyed, "Set for ... only"
+    std::wstring UiaItemStatus(int i) const;           // "Set for Monitor 2 only", or "Monitor 2 keeps its own: ..."
+    int PopupCtl() const { return popup_.ctl; }        // the open drop-down's control, -1 if none
+    int PopupHot() const { return popup_.hot; }
+    int PopupSelected() const { return popup_.sel; }
+    int PopupItemAt(POINT pt) const;                   // the option under a screen point, -1 if none
+    bool UiaSelectOption(int opt);                     // an open list's item: choose it and close
+    void UiaPopupShow(int opt);                        // scroll an item into view
+    bool UiaIsExpanded(int expId) const { return IsExpanded(expId); }
+    void UiaSetExpanded(int expId, bool open) { if (IsExpanded(expId) != open) SetExpanded(expId, open); }
     UiaLink* uia = nullptr;
 
     // ---- the window
@@ -325,6 +361,7 @@ private:
         ComPtr<ID2D1Bitmap> bmp;                 // the picture on the current target
     } prev_;
     bool previewPosted_ = false;   // a WM_APP_PREVIEW is on its way
+    std::vector<int> liveNotes_;   // notes whose text just changed (UiaItemKey), announced after the layout
     ComPtr<ID2D1Factory1> d2d_;
     ComPtr<ID2D1RenderTarget> rt_;
     ComPtr<ID2D1HwndRenderTarget> hwndRt_;   // rt_ when it is the window's (for Resize)
@@ -338,7 +375,20 @@ void UiaRaiseFocus(Window& w, int i);
 void UiaRaiseToggle(Window& w, int i, bool on);
 void UiaRaiseValue(Window& w, int i);
 void UiaRaiseName(Window& w, int i, const std::wstring& was);
-void UiaRaiseNotice(Window& w, int i, const std::wstring& text);   // Narrator reads text (e.g. "Up to date")
+// Narrator reads text (e.g. "Up to date"). Each source has its own activity id, so one does not replace another.
+void UiaRaiseNotice(Window& w, int i, const std::wstring& text, const wchar_t* activity = L"OverlookUpdateStatus");
+bool UiaListening(Window& w);                          // a screen reader or other client is connected
+// ChildrenInvalidated on a node: a page change, an expander opening, the Debug page appearing...
+void UiaRaiseStructure(Window& w, UiaNode::Type type, int a = 0);   // Ctl: a = the control's index
+void UiaRaiseSelected(Window& w, int i);               // a page list item became the selected one
+void UiaRaiseStatus(Window& w, int i);                 // "Set for ... only" changed
+void UiaRaiseEnabled(Window& w, int i, bool now);
+void UiaRaisePopupFocus(Window& w);                    // the open list's hot item has the focus
+void UiaRaiseItemSelected(Window& w, int i, int opt);  // a list item was chosen
+void UiaRaiseExpanded(Window& w, int expId, bool open);
+void UiaRaiseLive(Window& w, int item);                // a live-region note changed its text
+int UiaSelfCheck(Window& w, std::wstring& report);     // --settings-shot: walks the provider tree; returns the failures found
+inline int UiaItemKey(bool sub, int page, size_t item) { return ((sub ? 100 : 0) + page) * 1000 + (int)item; }   // identity of a page's item in the tree
 LRESULT UiaGetObject(Window& w, WPARAM wp, LPARAM lp);
 void UiaDetach(Window& w);
 

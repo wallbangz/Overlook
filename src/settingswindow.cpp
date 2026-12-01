@@ -29,7 +29,8 @@ namespace {
 
 const wchar_t kClass[] = L"OverlookSettings";
 enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2 };
-enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP_PREVIEW = WM_APP + 43 };   // (+41: UI Automation Invoke)
+enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP_PREVIEW = WM_APP + 43,
+              WM_APP_POPUP = WM_APP + 44 };   // (+41: UI Automation Invoke)
 
 // Left pane and content geometry, DIPs.
 const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, kCardGap = 4, kPad = 16;
@@ -791,6 +792,12 @@ std::wstring Window::Effective(const Ctl& c, bool* overridden) const {
 }
 
 void Window::LoadValues() {
+    // With a screen reader connected: remember the tree's shape, to tell it when rows came or went (a monitor
+    // plugged in, the Debug page, a note appearing, an update offered...).
+    const bool listen = UiaListening(*this);
+    std::vector<long long> sigBefore;
+    if (listen) sigBefore = UiaSig();
+    const bool debugWas = debug_;
     if (!shot_) {   // (--settings-shot sets doc_ and allMons_ itself: made-up content)
         doc_.Load(iniPath_);
         allMons_ = EnumMonitors();
@@ -904,9 +911,15 @@ void Window::LoadValues() {
     Invalidate();
     if (focusMoved) NotifyFocus();
     if (announce) UiaRaiseNotice(*this, checkBtn, status);
+    if (listen && UiaSig() != sigBefore) {
+        if (debug_ != debugWas) UiaRaiseStructure(*this, UiaNode::Tab);   // the Debug page came or went
+        UiaRaiseStructure(*this, UiaNode::Root);
+    }
 }
 
 void Window::UpdateEnabled() {
+    std::vector<char> was;   // for a screen reader: which controls were greyed or woken
+    if (UiaListening(*this)) for (auto& c : ctls) was.push_back(c.enabled);
     // All monitors: does any shown monitor turn this toggle on (or off, for "!Key") in its own
     // [Monitor ...] section? Then the rows that depend on it still matter: that monitor inherits them.
     auto anyMonitor = [&](const Ctl& t, bool want) {
@@ -963,6 +976,8 @@ void Window::UpdateEnabled() {
             for (auto& m : monitors_) if (m.id == c.monitorId && m.showOff) c.enabled = false;
         if (c.action == kUndo) c.enabled = changed_;
     }
+    for (size_t i = 0; i < was.size() && i < ctls.size(); ++i)
+        if ((was[i] != 0) != ctls[i].enabled) UiaRaiseEnabled(*this, (int)i, ctls[i].enabled);
 }
 
 int Window::ActivePage() const { return sub_ >= 0 ? kSubBase + sub_ : page_; }
@@ -1050,6 +1065,7 @@ void Window::SetExpanded(int expId, bool open) {
     Invalidate();
     if (moved) NotifyFocus();
     if (focus_ >= 0) EnsureVisible(focus_);
+    UiaRaiseExpanded(*this, expId, open);
 }
 
 // Weather > Effects and the like: a page inside a page. The nav keeps the parent selected.
@@ -1070,6 +1086,7 @@ void Window::OpenSub(int k, int opener) {
     for (int i : FocusOrder()) if (ctls[i].page >= 0) { first = i; break; }
     if (first >= 0) SetFocusCtl(first, false);
     Invalidate();
+    UiaRaiseStructure(*this, UiaNode::Pane);
     UiaRaiseFocus(*this, focus_);
 }
 
@@ -1093,7 +1110,7 @@ void Window::CloseSub(bool focusOpener) {
             if (ctls[i].kind == Kind::NavItem && ctls[i].owner == page_) focus_ = (int)i;
     subOpener_ = -1;
     Invalidate();
-    if (hwnd) UiaRaiseFocus(*this, focus_);
+    if (hwnd) { UiaRaiseStructure(*this, UiaNode::Pane); UiaRaiseFocus(*this, focus_); }
 }
 
 void Window::Write(int i, const std::wstring& v) {
@@ -1110,9 +1127,11 @@ void Window::Write(int i, const std::wstring& v) {
     if (!d.Save(iniPath_)) { MessageBeep(MB_ICONWARNING); LoadValues(); return; }
     changed_ = true;
     c.value = v;
+    const bool wasOver = c.overridden;
     if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
     LoadValues();
     NotifyValue(i);
+    if (ctls[i].overridden != wasOver) UiaRaiseStatus(*this, i);
 }
 
 void Window::ResetOverride(int i) {
@@ -1131,6 +1150,7 @@ void Window::ResetOverride(int i) {
     LoadValues();
     if (focus_ == i) SetFocusCtl(owner, kbdCues_);
     NotifyValue(owner);
+    UiaRaiseStatus(*this, owner);
 }
 
 void Window::WriteShowMonitor(int i, bool on) {
@@ -1171,6 +1191,7 @@ void Window::SetScope(int s) {
     ctls[0].value = std::to_wstring(s);
     LoadValues();
     NotifyValue(0);
+    UiaRaiseStructure(*this, UiaNode::Pane);   // every row's "Set for ... only", Reset and strip may differ
     RequestPreview();   // another monitor's clock
 }
 
@@ -1282,7 +1303,226 @@ std::wstring Window::UiaName(int i) const {
     if (c.kind == Kind::Color) return c.label + L", " + c.value;
     if (c.kind == Kind::Chevron)   // (the expander's title, or the sub-page's)
         return c.subPage >= 0 ? L"Open " + c.label + L" settings" : (IsExpanded(c.exp) ? L"Collapse " : L"Expand ") + c.label;
+    if (c.kind == Kind::Link || c.kind == Kind::Button) {   // a button in a row whose label isn't shown on its own
+        const int rl = RowLabelFor(i);
+        if (rl >= 0 && c.action == kCopyDigest) return c.label == L"Copied" ? c.label : c.label + L" " + ctls[rl].label;
+        if (rl >= 0 && c.action == kOpenFolder) return c.label + L": " + ctls[rl].label;
+    }
     return c.label;
+}
+
+// Rows like "Settings and logs" + Open folder keep their title in a hidden control (page -3) in front of the
+// visible ones: the label a screen reader needs to tell two "Copy"/"Open" actions apart.
+int Window::RowLabelFor(int i) const {
+    for (auto* v : { &pages_, &subs_ })
+        for (auto& p : *v)
+            for (auto& it : p.items) {
+                if (std::find(it.ctls.begin(), it.ctls.end(), i) == it.ctls.end()) continue;
+                const int l = it.ctls[0];
+                return l != i && ctls[l].page == -3 ? l : -1;
+            }
+    return -1;
+}
+
+std::wstring Window::UiaItemStatus(int i) const {
+    const Ctl& c = ctls[i];
+    if (c.overridden && scope_ > 0 && !c.appWide && c.monitorId.empty() && c.kind != Kind::Reset) return L"Set for " + scopeName_ + L" only";
+    return c.elsewhere;
+}
+
+std::wstring Window::UiaHelp(int i) const {
+    const Ctl& c = ctls[i];
+    if (c.action == kCopyDigest) return L"";   // (its hash is the full description, so it isn't read out at once)
+    std::wstring d = ShownDesc(i);
+    if (d.empty() && (c.kind == Kind::Link || c.kind == Kind::Button)) {   // the row's line: the update status...
+        const int rl = RowLabelFor(i);
+        if (rl >= 0 && c.action != kOpenFolder && c.action != kWhatsNew && c.action != kGetUpdate) d = ctls[rl].desc;
+    }
+    auto add = [&](const std::wstring& s) { if (!s.empty()) d += (d.empty() ? L"" : L". ") + s; };
+    add(UiaItemStatus(i));
+    if (!c.enabled && !c.dependsOn.empty()) {   // why it is greyed
+        const bool invert = c.dependsOn[0] == L'!';
+        const std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn;
+        for (auto& t : ctls)
+            if (t.kind == Kind::Toggle && t.key == key) { add(L"Needs " + t.label + (invert ? L" off" : L" on")); break; }
+    }
+    return d;
+}
+
+int Window::PopupItemAt(POINT pt) const {
+    if (popup_.ctl < 0 || !hwnd) return -1;
+    ScreenToClient(hwnd, &pt);
+    const float x = pt.x / scale_, y = pt.y / scale_;
+    if (!Inside(popup_.rc, x, y)) return -1;
+    const int k = (int)((y - popup_.rc.top - 4) / popup_.itemH), o = popup_.first + k;
+    return k >= 0 && k < popup_.shown && o < (int)ctls[popup_.ctl].options.size() ? o : -1;
+}
+
+bool Window::UiaSelectOption(int opt) {
+    if (popup_.ctl < 0 || opt < 0 || opt >= (int)ctls[popup_.ctl].options.size()) return false;
+    popup_.hot = opt;
+    ClosePopup(true);   // (the same guard: the chosen item is not written again)
+    return true;
+}
+
+void Window::UiaPopupShow(int opt) {
+    if (popup_.ctl < 0 || opt < 0 || opt >= (int)ctls[popup_.ctl].options.size() || popup_.shown <= 0) return;
+    const int n = (int)ctls[popup_.ctl].options.size();
+    popup_.first = std::clamp(std::clamp(popup_.first, opt - popup_.shown + 1, opt), 0, std::max(0, n - popup_.shown));
+    Invalidate();
+}
+
+// The tree a screen reader sees: the scope list, the page list (a tab control), the page (a breadcrumb in a
+// sub-page, its title, then its sections, notes, rows and cards; an open expander's card holds its rows),
+// then the footer. Collapsed rows are not in it.
+std::vector<UiaNode> Window::UiaTree() const {
+    std::vector<UiaNode> t(1);
+    auto put = [&](int parent, UiaNode n) {
+        n.parent = parent;
+        t.push_back(std::move(n));
+        const int k = (int)t.size() - 1;
+        t[parent].kids.push_back(k);
+        return k;
+    };
+    const D2D1_RECT_F cr = ContentRect();
+    const float dy = cr.top - scroll_;
+    auto place = [&](UiaNode& n, D2D1_RECT_F r, bool scrolls) {
+        if (scrolls) { r.top += dy; r.bottom += dy; }
+        n.offscreen = scrolls && (r.bottom <= cr.top || r.top >= cr.bottom);
+        n.rc = n.offscreen ? RECT{} : ToScreen(r);
+    };
+    auto ctlNode = [&](int parent, int i) {
+        UiaNode n;
+        n.type = UiaNode::Ctl; n.ctl = i; n.a = ctls[i].id;
+        const int k = put(parent, n);
+        if (popup_.ctl == i && !ctls[i].options.empty()) {   // an open drop-down: its list, and the items
+            UiaNode l;
+            l.type = UiaNode::PopupList; l.a = ctls[i].id; l.name = ctls[i].label;
+            place(l, popup_.rc, false);
+            const int lk = put(k, l);
+            const int cnt = (int)ctls[i].options.size();
+            for (int o = 0; o < cnt; ++o) {
+                const Option& op = ctls[i].options[o];
+                UiaNode m;
+                m.type = UiaNode::PopupItem; m.a = ctls[i].id; m.b = o;
+                m.name = op.label.empty() ? op.value : op.label;
+                if (ctls[i].kind == Kind::EditCombo) m.help = op.value;
+                m.pos = o + 1; m.size = cnt;
+                m.selected = o == popup_.sel; m.focused = o == popup_.hot;
+                m.offscreen = o < popup_.first || o >= popup_.first + popup_.shown;
+                if (!m.offscreen) {
+                    const float top = popup_.rc.top + 4 + (o - popup_.first) * popup_.itemH;
+                    m.rc = ToScreen({ popup_.rc.left + 4, top, popup_.rc.right - 4, top + popup_.itemH });
+                }
+                put(lk, m);
+            }
+        }
+        return k;
+    };
+    auto rowCtls = [&](int parent, const Item& it) {   // the setting's controls, then its Reset (after the setting)
+        for (int i : it.ctls) if (Shown(ctls[i]) && ctls[i].kind != Kind::Reset) ctlNode(parent, i);
+        for (int i : it.ctls) if (Shown(ctls[i]) && ctls[i].kind == Kind::Reset) ctlNode(parent, i);
+    };
+
+    if (Shown(ctls[0])) ctlNode(0, 0);   // "Settings for"
+    {
+        UiaNode n;
+        n.type = UiaNode::Tab; n.name = L"Pages";
+        n.rc = ToScreen({ 0, kNavTop, kPaneW, h_ });
+        const int tab = put(0, n);
+        std::vector<int> navs;
+        for (size_t i = 0; i < ctls.size(); ++i)
+            if (ctls[i].kind == Kind::NavItem && Shown(ctls[i])) navs.push_back((int)i);
+        for (size_t k = 0; k < navs.size(); ++k) {
+            const int c = ctlNode(tab, navs[k]);
+            t[c].pos = (int)k + 1; t[c].size = (int)navs.size();
+            t[c].selected = ctls[navs[k]].owner == page_;
+        }
+    }
+    {
+        UiaNode pn;
+        pn.type = UiaNode::Pane; pn.name = Cur().name;
+        pn.rc = ToScreen({ kPaneW, 0, w_, h_ });
+        const int pane = put(0, pn);
+        UiaNode ti;
+        ti.type = UiaNode::Title; ti.name = Cur().name; ti.heading = 1;
+        ti.rc = ToScreen({ kPaneW + 6, 14, w_ - 24, kTitleH - 14 });
+        if (sub_ >= 0) {   // "Weather > Effects": a group with the parent's link, then this page's name
+            UiaNode b;
+            b.type = UiaNode::Breadcrumb; b.name = L"Breadcrumb";
+            b.rc = ti.rc;
+            const int bk = put(pane, b);
+            if (crumb_ >= 0 && Shown(ctls[crumb_])) ctlNode(bk, crumb_);
+            put(bk, ti);
+        } else {
+            put(pane, ti);
+        }
+        const Page& pg = Cur();
+        const bool isSub = sub_ >= 0;
+        const int pi = isSub ? sub_ : page_;
+        int group = -1, groupExp = 0;
+        for (size_t x = 0; x < pg.items.size(); ++x) {
+            const Item& it = pg.items[x];
+            const int ik = UiaItemKey(isSub, pi, x);
+            if (it.inExp != groupExp) group = -1, groupExp = 0;
+            const int parent = it.inExp && group >= 0 ? group : pane;
+            if (Empty(it.rc) && it.ctls.empty()) continue;   // a note with nothing to say, or inside a closed expander
+            if (!it.header.empty()) {
+                UiaNode n;
+                n.type = UiaNode::Header; n.a = ik; n.name = it.header; n.heading = 2;
+                place(n, it.rc, true);
+                put(pane, n);
+                continue;
+            }
+            if (it.ctls.empty()) {
+                UiaNode n;
+                n.a = ik;
+                place(n, it.rc, true);
+                if (it.noteKind == kPreview) {
+                    n.type = UiaNode::Preview;
+                    n.name = PreviewKind() == 2 ? L"Screensaver preview on " + PreviewName() : L"Live preview of the clock on " + PreviewName();
+                    if (!prev_.effect.empty()) n.help = L"The " + prev_.effect + L" effect is on but is not drawn in the preview";
+                } else if (it.noteKind == kAbout) {
+                    n.type = UiaNode::Text;
+                    n.name = L"Overlook. Version " OVERLOOK_VERSION_W L". A macOS lock-screen style clock that lives on the Windows desktop.";
+                } else {
+                    n.type = UiaNode::Text; n.name = it.note; n.live = it.noteKind != kStatic;
+                }
+                put(parent, n);
+                continue;
+            }
+            bool shown = false;
+            for (int i : it.ctls) shown |= Shown(ctls[i]);
+            if (!shown) continue;
+            if (it.expId) {   // an expander's card: its header controls, and the rows inside while it is open
+                int owner = -1;
+                for (int i : it.ctls) if (ctls[i].kind != Kind::Reset && ctls[i].kind != Kind::Chevron) { owner = i; break; }
+                if (owner < 0) for (int i : it.ctls) if (ctls[i].kind == Kind::Chevron) owner = i;
+                UiaNode n;
+                n.type = UiaNode::Expander; n.a = it.expId; n.expanded = it.expanded;
+                n.name = ctls[owner].label;
+                n.help = ctls[owner].kind == Kind::Chevron ? ctls[owner].desc : ShownDesc(owner);
+                place(n, !Empty(it.grp) ? it.grp : it.rc, true);
+                group = put(pane, n);
+                groupExp = it.expId;
+                rowCtls(group, it);
+                continue;
+            }
+            rowCtls(parent, it);
+        }
+    }
+    for (size_t i = 0; i < ctls.size(); ++i) {   // the footer: Undo, the ini link, the debug label
+        const Ctl& c = ctls[i];
+        if (c.page == -1 && Shown(c) && c.look != LinkLook::Crumb && (c.kind == Kind::Button || c.kind == Kind::Link || c.kind == Kind::Static))
+            ctlNode(0, (int)i);
+    }
+    return t;
+}
+
+std::vector<long long> Window::UiaSig() const {
+    std::vector<long long> s;
+    for (auto& n : UiaTree()) { s.push_back(n.type); s.push_back(n.a); s.push_back(n.b); s.push_back(n.parent); }
+    return s;
 }
 
 int Window::CtlIndex(int id) const {
@@ -1315,13 +1555,14 @@ std::vector<int> Window::FocusOrder() const {
     return out;
 }
 
-RECT Window::ScreenRect(int i) const {
-    const D2D1_RECT_F r = ViewRect(i);
+RECT Window::ToScreen(const D2D1_RECT_F& r) const {
     RECT rc{ (LONG)std::floor(r.left * scale_), (LONG)std::floor(r.top * scale_),
              (LONG)std::ceil(r.right * scale_), (LONG)std::ceil(r.bottom * scale_) };
-    MapWindowPoints(hwnd, nullptr, (POINT*)&rc, 2);
+    if (hwnd) MapWindowPoints(hwnd, nullptr, (POINT*)&rc, 2);   // (--settings-shot has no window: client px)
     return rc;
 }
+
+RECT Window::ScreenRect(int i) const { return ToScreen(ViewRect(i)); }
 
 bool Window::Offscreen(int i) const {
     if (ctls[i].page < 0) return false;
@@ -1360,7 +1601,8 @@ bool Window::UiaSetValue(int i, const std::wstring& v) {
     case Kind::Combo:
         for (size_t o = 0; o < c.options.size(); ++o)
             if (_wcsicmp(c.options[o].label.c_str(), v.c_str()) == 0 || _wcsicmp(c.options[o].value.c_str(), v.c_str()) == 0) {
-                SelectOption(i, (int)o);
+                // The value it already has changes nothing (in a monitor's scope a write would pin it as an override).
+                if (_wcsicmp(c.options[o].value.c_str(), c.value.c_str()) != 0) SelectOption(i, (int)o);
                 return true;
             }
         return false;
@@ -1368,6 +1610,7 @@ bool Window::UiaSetValue(int i, const std::wstring& v) {
         if (editing_ == i) EndEdit(false);
         std::wstring s = Trim(v);
         if (c.key == L"Color") { s = NormalColor(s); if (s.empty()) return false; }
+        if (s == c.value) return true;
         Write(i, s);
         return true;
     }
@@ -1602,6 +1845,8 @@ void Window::Layout() {
     scrollMax_ = std::max(0.f, Cur().height - (cr.bottom - cr.top));
     scroll_ = std::clamp(scroll_, 0.f, scrollMax_);
     CheckPreviewSize();
+    for (int k : liveNotes_) UiaRaiseLive(*this, k);
+    liveNotes_.clear();
 }
 
 void Window::LayoutPage(Page& p) {
@@ -1673,6 +1918,10 @@ void Window::LayoutPage(Page& p) {
                 afterPreview = true;
                 continue;
             }
+            if (it.noteKind != kStatic && it.note != text && !text.empty() && uia)   // a live note that changed its text
+                liveNotes_.push_back(UiaItemKey(&p >= subs_.data() && &p < subs_.data() + subs_.size(),
+                                                (int)(&p >= subs_.data() && &p < subs_.data() + subs_.size() ? &p - subs_.data() : &p - pages_.data()),
+                                                (size_t)(&it - p.items.data())));
             it.note = it.noteKind == kStatic ? it.note : text;
             if (text.empty()) continue;
             const float th = TextHeight(dw_.Get(), text, caption_.Get(), x1 - x0 - 4);
@@ -2414,7 +2663,7 @@ void Window::UseAsScreensaver(int i) {
         if (why.empty()) why = L"error " + std::to_wstring(err);
         saverError_ = L"Couldn’t copy Overlook.scr next to Overlook.exe: " + why;
         LoadValues();
-        UiaRaiseNotice(*this, i, saverError_);
+        UiaRaiseNotice(*this, i, saverError_, L"OverlookScreensaver");
         return;
     }
     if (!saverError_.empty()) { saverError_.clear(); LoadValues(); }
@@ -2446,6 +2695,7 @@ void Window::CopyReport(int i) {
     Layout();
     Invalidate();
     UiaRaiseName(*this, i, was);
+    UiaRaiseNotice(*this, i, L"Copied to the clipboard", L"OverlookCopy");
 }
 
 // A value from the file past the track's end can be stepped back from, but never pushed further out.
@@ -2548,17 +2798,22 @@ void Window::OpenPopup(int i) {
     hot_ = -1;
     Invalidate();
     NotifyValue(i);
+    if (hwnd) PostMessageW(hwnd, WM_APP_POPUP, (WPARAM)i, 0);   // the list's items and the focus on one, after a UI Automation Expand returns
 }
 
 void Window::ClosePopup(bool accept) {
     if (popup_.ctl < 0) return;
     const int i = popup_.ctl, opt = popup_.hot;
-    popup_.ctl = -1;
-    Invalidate();
     // Closing on the item already chosen changes nothing: for a monitor it would otherwise
     // pin [Clock]'s value in its section, and later [Clock] changes would stop reaching it.
-    if (accept && opt != popup_.sel) SelectOption(i, opt);
+    const bool pick = accept && opt != popup_.sel;
+    if (pick) UiaRaiseItemSelected(*this, i, opt);   // (while the item still exists)
+    popup_.ctl = -1;
+    Invalidate();
+    if (pick) SelectOption(i, opt);
     NotifyValue(i);
+    UiaRaiseStructure(*this, UiaNode::Ctl, i);
+    if (focus_ == i && editing_ < 0 && hwnd && GetFocus() == hwnd) UiaRaiseFocus(*this, i);
 }
 
 void Window::StartEdit(int i, bool selectAll) {
@@ -2641,6 +2896,9 @@ void Window::SetPage(int p) {
     Invalidate();
     RequestPreview();
     ArmPreviewTimer();
+    UiaRaiseStructure(*this, UiaNode::Pane);   // another page's rows
+    for (size_t i = 0; i < ctls.size(); ++i)
+        if (ctls[i].kind == Kind::NavItem && ctls[i].owner == p) UiaRaiseSelected(*this, (int)i);
 }
 
 void Window::ScrollTo(float y) {
@@ -2690,6 +2948,7 @@ void Window::OnKey(UINT vk) {
         }
         if (popup_.ctl >= 0 && popup_.shown > 0 && popup_.shown < n)   // a scrolling list keeps the hot item in view
             popup_.first = std::clamp(std::clamp(popup_.first, popup_.hot - popup_.shown + 1, popup_.hot), 0, n - popup_.shown);
+        if (popup_.ctl >= 0) UiaRaisePopupFocus(*this);   // Narrator: the item moved onto
         return;
     }
     if (vk == VK_TAB) {
@@ -2809,6 +3068,7 @@ void Window::OnMouseMove(float x, float y) {
             if (k >= 0 && k < popup_.shown && o < (int)ctls[popup_.ctl].options.size() && o != popup_.hot) {
                 popup_.hot = o;
                 Invalidate();
+                UiaRaisePopupFocus(*this);
             }
         }
         return;
@@ -3031,6 +3291,9 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_APP_PREVIEW:
         UpdatePreview();
+        return 0;
+    case WM_APP_POPUP:   // a drop-down opened: its items are in the tree now, and the hot one has the focus
+        if (popup_.ctl == (int)wp) { UiaRaiseStructure(*this, UiaNode::Ctl, (int)wp); UiaRaisePopupFocus(*this); }
         return 0;
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
         if (msg == WM_SYSKEYDOWN && wp != VK_DOWN && wp != VK_LEFT) break;   // Alt+F4 etc. (Alt+Left: back)
@@ -3344,7 +3607,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
     allMons_ = ShotMons();
     // expand: -1 as the settings say, 0 every expander closed, 1 every expander open. sub: a sub-page of that page.
     // chevrons: keyboard focus on the first chevron and the mouse over the second (focus ring, hover).
-    static const struct { const wchar_t* name; int page; bool monitor2, debug, hoverCards; int expand; int sub; bool chevrons; } kJobs[] = {
+    static const struct { const wchar_t* name; int page; bool monitor2, debug, hoverCards; int expand; int sub; bool chevrons; bool popup; } kJobs[] = {
         { L"clock", 0, false, false, false, -1, -1, false },       { L"look", 1, false, false, false, -1, -1, false },
         { L"weather", 2, false, false, false, -1, -1, true },      { L"nowplaying", 3, false, false, false, -1, -1, false },
         { L"monitors", 4, false, false, false, -1, -1, false },    { L"screensaver", 5, false, false, false, -1, -1, false },
@@ -3354,6 +3617,8 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"weather-collapsed", 2, false, false, false, 0, -1, false },
         { L"weather-expanded", 2, false, false, false, 1, -1, false },
         { L"weather-monitor2", 2, true, false, false, -1, -1, false },
+        { L"weather-popup", 2, false, false, false, -1, -1, false, true },
+        { L"clock-popup", 0, true, false, false, -1, -1, false, true },
         { L"about-expanded", 6, false, false, false, 1, -1, false },
         { L"screensaver-collapsed", 5, false, false, false, 0, -1, false },
         { L"clock-collapsed", 0, false, false, false, 0, -1, false },
@@ -3374,6 +3639,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         d.Set(L"Monitor 2", L"RainThreshold", L"40");
         doc_ = d;
         scope_ = 0;
+        popup_ = Popup();
         focus_ = hot_ = -1;
         kbdCues_ = false;
         page_ = job.page;
@@ -3415,6 +3681,19 @@ int Window::Shot(const std::wstring& dir, bool light) {
         Layout();
         prev_ = Preview();
         UpdatePreview();   // (synchronously: the picture is part of the shot)
+        if (job.popup)   // the first drop-down on the page, open
+            for (size_t i = 1; i < ctls.size(); ++i)
+                if ((ctls[i].kind == Kind::Combo || ctls[i].kind == Kind::EditCombo) && Shown(ctls[i]) && ctls[i].page == ActivePage()) { focus_ = (int)i; OpenPopup((int)i); break; }
+        {   // UI Automation: walk the providers over this state; the tree is saved beside the picture
+            std::wstring rep;
+            if (UiaSelfCheck(*this, rep) > 0) ++failed;
+            static const unsigned char kBom[3] = { 0xEF, 0xBB, 0xBF };   // UTF-8 with a BOM, so editors show the quotes right
+            std::vector<char> txt(kBom, kBom + 3);
+            const int n8 = WideCharToMultiByte(CP_UTF8, 0, rep.c_str(), (int)rep.size(), nullptr, 0, nullptr, nullptr);
+            txt.resize(3 + n8);
+            WideCharToMultiByte(CP_UTF8, 0, rep.c_str(), (int)rep.size(), txt.data() + 3, n8, nullptr, nullptr);
+            WriteFileReplace(dir + L"\\settings-" + job.name + L"-uia.txt", txt);
+        }
         const UINT pw = (UINT)std::lround(w_ * scale_), ph = (UINT)std::lround(h_ * scale_);
         ComPtr<IWICBitmap> bmp;
         ResetTarget();
@@ -3430,6 +3709,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         const std::wstring path = dir + L"\\settings-" + job.name + L".png";
         if (!SavePng(wic.Get(), bmp.Get(), path)) ++failed;
     }
+    UiaDetach(*this);
     return failed ? 1 : 0;
 }
 
