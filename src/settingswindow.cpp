@@ -28,7 +28,7 @@ namespace sw {
 namespace {
 
 const wchar_t kClass[] = L"OverlookSettings";
-enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2 };
+enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2, TIMER_THEME = 3 };
 enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP_PREVIEW = WM_APP + 43,
               WM_APP_POPUP = WM_APP + 44 };   // (+41: UI Automation Invoke)
 
@@ -279,7 +279,7 @@ void Window::BuildControls() {
         static const struct { const wchar_t* name; wchar_t icon; unsigned tint; } kPages[] = {
             { L"Clock", 0xE121, 0x64B5FF }, { L"Look", 0xE790, 0xFF9F0A }, { L"Weather", 0xE753, 0x5AC8FA },
             { L"Now playing", 0xEC4F, 0xFF375F }, { L"Monitors", 0xE7F4, 0x30D158 }, { L"Screensaver", 0xE786, 0xBF5AF2 },
-            { L"About", 0xE946, 0xA1A1A6 },
+            { L"About", 0xE946, 1 },   // 1: the text colour (a grey glyph was too faint in light mode)
             { L"Debug", 0xEBE8, 0 },   // kDebugPage (Bug), in the caution colour; hidden unless DebugMode=1
         };
         for (int p = 0; p < (int)ARRAYSIZE(kPages); ++p) {
@@ -336,7 +336,6 @@ void Window::BuildControls() {
         const int s = add(Kind::Toggle, 0, L"StartWithWindows", L"Start with Windows", L"");
         row({ s }, 0xE7E8);
     }
-    footer(0);
 
     // Look: where and how big, colour, opacity, motion. The preview (Stage C) comes first.
     { Item it; it.noteKind = kPreview; PG(1).items.push_back(it); }
@@ -371,7 +370,6 @@ void Window::BuildControls() {
     related(1);
     linkCard(1, L"Background", L"Windows wallpaper: picture, slideshow or colour", 0xE8B9, L"ms-settings:personalization-background");
     linkCard(1, L"Colours", L"Light or dark mode for Windows and apps", 0xE790, L"ms-settings:colors");
-    footer(1);
 
     // Weather: where, then what the line shows; the effects have a page of their own (subs_[0])
     note(2, L"", kCityEmpty);
@@ -421,7 +419,6 @@ void Window::BuildControls() {
     }
     related(2);
     linkCard(2, L"Time and language", L"Region format, for the default date and units", 0xE775, L"ms-settings:regionformatting");
-    footer(2);
 
     // Weather > Effects
     {
@@ -461,7 +458,6 @@ void Window::BuildControls() {
         linkCard(P, L"Animation effects", L"Windows' own switch, under Accessibility \u203A Visual effects", 0xE7F8,
                  L"ms-settings:easeofaccess-visualeffects");
         linkCard(P, L"Power and battery", L"Energy Saver and battery saver", 0xE83F, L"ms-settings:powersleep");
-        footer(P);
     }
 
     // Now playing
@@ -483,7 +479,6 @@ void Window::BuildControls() {
         ctls[l].dependsOn = L"NowPlaying";
         row({ l });
     }
-    footer(3);
 
     // Monitors: the clock rows come from BuildMonitorRows
     header(4, L"Clocks");
@@ -499,7 +494,6 @@ void Window::BuildControls() {
     }
     related(4);
     linkCard(4, L"Display", L"Resolution, scale and arrangement", 0xE7F4, L"ms-settings:display");
-    footer(4);
     // Screensaver: Overlook.scr shows the clock like the desktop one, per monitor
     {
         { Item it; it.noteKind = kPreview; PG(kSaverPage).items.push_back(it); }
@@ -520,7 +514,7 @@ void Window::BuildControls() {
         expander(kSaverPage, { m }, 0xE7C2, L"!off");
         row({ slider(kSaverPage, L"ScreensaverDriftMinutes", L"Move every", L"Each move is at most about 1% of the screen",
                      1, 60, 1, 5, L" min") });
-        header(kSaverPage, L"Windows screensaver");
+        header(kSaverPage, L"Install");   // (not "Windows screensaver": that is the card's own title)
         // The row's label is its note (never shown on its own); an error from the copy replaces the note.
         Item it;
         const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");
@@ -536,7 +530,6 @@ void Window::BuildControls() {
     linkCard(kSaverPage, L"Screen saver settings", L"Wait time, and showing the sign-in screen on resume", 0xE786, L"control.exe", L"desk.cpl,,@screensaver");
     linkCard(kSaverPage, L"Lock screen", L"Windows' own lock-screen picture", 0xE72E, L"ms-settings:lockscreen");
     linkCard(kSaverPage, L"Power", L"When the screen turns off and the PC sleeps", 0xE7E8, L"ms-settings:powersleep");
-    footer(kSaverPage);
 
     // About
     note(kAboutPage, L"", kAbout);
@@ -614,6 +607,7 @@ void Window::BuildControls() {
         row({ p });
     }
     endExp();
+    footer(kAboutPage);   // the reference for every setting: on About only, not under every page
 
     // Debug (kDebugPage): hidden test settings for the weather effects. Every key is app-wide and
     // only read while DebugMode=1, so leftovers do nothing once debug mode is off.
@@ -1656,7 +1650,12 @@ void Window::LoadTheme() {
     const bool highContrast = forceTheme_ < 0 && (hc.dwFlags & HCF_HIGHCONTRASTON);
     Theme& t = t_;
     const bool micaWas = mica_;
-    if (hwnd) mica_ = SetBackdrop(hwnd, !highContrast);
+    // Only when it changes: setting the backdrop again on each of the several theme messages Windows sends
+    // makes DWM restart Mica's fade, so the window washed out for a moment on a light/dark switch.
+    if (hwnd && backdropWanted_ != (highContrast ? 0 : 1)) {
+        backdropWanted_ = highContrast ? 0 : 1;
+        mica_ = SetBackdrop(hwnd, !highContrast);
+    }
     if (highContrast) {
         mica_ = false;
         const auto sys = [](int i) { return FromRef(GetSysColor(i)); };
@@ -1725,6 +1724,17 @@ void Window::LoadTheme() {
         ApplyTitleBar(hwnd, t_);
         if (mica_ != micaWas) ResetTarget();   // the target's alpha mode follows
     }
+}
+
+// Light/dark, high contrast or system colours changed. Mica switches its tint at once, so the window is
+// repainted now rather than at the next WM_PAINT: otherwise the old palette shows over the new backdrop
+// (white cards on dark Mica, white text on light Mica) for a few frames.
+void Window::ThemeChanged() {
+    LoadTheme();
+    if (editBrush_) { DeleteObject(editBrush_); editBrush_ = nullptr; }
+    if (!hwnd) return;
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    SetTimer(hwnd, TIMER_THEME, 400, nullptr);
 }
 
 void Window::CreateFonts() {
@@ -2313,7 +2323,7 @@ void Window::DrawCtl(int i, bool inContent) {
         const D2D1_COLOR_F nc = t_.contrast && sel ? t_.onAccent : t_.text;
         wchar_t ic[2] = { pages_[c.owner].icon, 0 };
         D2D1_COLOR_F gc = nc;   // each page's glyph in its own colour; Debug in the caution colour
-        if (!t_.contrast) {
+        if (!t_.contrast && pages_[c.owner].tint != 1) {
             const unsigned tint = pages_[c.owner].tint;
             gc = tint ? Rgb((tint >> 16) & 255, (tint >> 8) & 255, tint & 255) : t_.dark ? Rgb(252, 225, 0) : Rgb(157, 93, 0);
         }
@@ -3220,16 +3230,10 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_SETTINGCHANGE:
-        if ((lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0) || wp == SPI_SETHIGHCONTRAST) {
-            LoadTheme();
-            if (editBrush_) { DeleteObject(editBrush_); editBrush_ = nullptr; }
-            Invalidate();
-        }
+        if ((lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0) || wp == SPI_SETHIGHCONTRAST) ThemeChanged();
         return 0;
     case WM_SYSCOLORCHANGE: case WM_THEMECHANGED:
-        LoadTheme();
-        if (editBrush_) { DeleteObject(editBrush_); editBrush_ = nullptr; }
-        Invalidate();
+        ThemeChanged();
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -3288,6 +3292,12 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (wp == TIMER_SLIDER && drag_ < 0) CommitSlider();
         else if (wp == TIMER_PREVIEW) { RequestPreview(); ArmPreviewTimer(); }   // the minute changed
+        else if (wp == TIMER_THEME) {   // a second look, for a light/dark setting written after its message
+            KillTimer(hwnd, TIMER_THEME);
+            const bool dark = t_.dark;
+            LoadTheme();
+            if (t_.dark != dark) ThemeChanged();
+        }
         return 0;
     case WM_APP_PREVIEW:
         UpdatePreview();

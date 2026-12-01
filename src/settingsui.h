@@ -351,6 +351,8 @@ private:
     float w_ = 0, h_ = 0;          // client, DIPs
     Theme t_{};
     bool mica_ = false;            // the Mica backdrop is on: premultiplied target, transparent page, grayscale text
+    int backdropWanted_ = -1;      // the backdrop last asked of DWM (1 Mica, 0 none, -1 not yet); re-asking restarts its animation
+    void ThemeChanged();           // a theme message: reload the palette and repaint at once
     bool shot_ = false;            // --settings-shot: drawing offscreen, no window
     int forceTheme_ = -1;          // --settings-shot: 0 dark, 1 light (-1: as Windows)
     std::wstring scopeName_;       // the chosen monitor's name, for "Only on ..."
