@@ -1944,11 +1944,12 @@ void Window::DrawContent() {
             continue;
         }
         if (it.noteKind == kPreview) {   // placeholder: the live preview's bezel (drawn by a later stage)
-            const D2D1_RECT_F bz{ r.left, r.top, r.left + 440, r.top + 262 };
+            const D2D1_RECT_F bz{ r.left, r.top, std::min(r.left + 440, r.right), r.top + 262 };   // (never wider than the column)
             FillRound(bz, 12, Rgb(10, 10, 11));
             FillRound(Inflate(bz, -7, -7), 6, Rgb(28, 28, 38));
-            DrawText(L"Live preview", body_.Get(), { bz.right + 22, bz.bottom - 40, r.right, bz.bottom - 8 }, t_.text2,
-                     DWRITE_TEXT_ALIGNMENT_LEADING, false);
+            if (r.right - bz.right > 120)
+                DrawText(L"Live preview", body_.Get(), { bz.right + 22, bz.bottom - 40, r.right, bz.bottom - 8 }, t_.text2,
+                         DWRITE_TEXT_ALIGNMENT_LEADING, false);
             continue;
         }
         if (it.ctls.empty()) {
