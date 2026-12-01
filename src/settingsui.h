@@ -139,6 +139,8 @@ public:
     ~Window();
     bool Create();
     void Reloaded();
+    static HMONITOR TargetMonitor();                   // where the window opens
+    static RECT Placement();                           // ... and its rectangle there, physical px
     std::vector<SettingsBinding> Bindings();           // --ini-test: builds the controls, no window
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK EditProc(HWND, UINT, WPARAM, LPARAM);

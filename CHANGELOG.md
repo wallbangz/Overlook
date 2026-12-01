@@ -4,6 +4,16 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Fixed
+- Settings window, for a monitor chosen under **Settings for**: closing a list on the item already chosen (with Enter, Tab or a click), or picking the same colour, no longer saves that value for the monitor. Before, later changes under **All monitors** stopped reaching it.
+- Settings window: a slider change made just before switching **Settings for** is saved for the scope it was made in, and **Undo changes** right after moving a slider no longer writes the change back.
+- Settings window, under **All monitors**: rows that depend on a switch (the weather-effect rows, Show AM/PM, Night opacity, the weather extras) are no longer greyed out when a monitor turns that switch on for itself, since that monitor uses them. With debug mode's **Effects on every monitor** on, the effect rows stay available too.
+- Settings window: an empty number or switch in a `[Monitor ...]` section now shows the value the clock uses (the `[Clock]` one) instead of the built-in default.
+- Settings window: when the focused row goes away (a monitor unplugged), focus moves to the page's name in the left pane instead of a button on another page.
+- `Overlook.exe --settings` brings an open settings window to the monitor with the mouse, and opens on the window in front's monitor if the mouse position can't be read. `--exit` now waits until the clock has closed, so `--exit` followed by a new launch no longer loses the new launch.
+
+### Changed
+- Settings window: on the Weather page, **Show** is now **Effect**, and its subtitle says it stays until set back to the real weather. Time size, Date size, Opacity and Night opacity now have subtitles, like the other sliders.
 ## [0.4.0-beta.4] - 2026-12-01
 
 A beta with fixes for the settings window and the settings file, and no more waiting on a media app that stops responding; settings and the ini work as in beta.3.
