@@ -309,6 +309,7 @@ struct Clock {
     // lives in the monitor's real rect; in the preview that rect is drawn wallK times its size, its top
     // at wallShiftY, inside mon.rc (the preview's client area).
     bool wall = false;
+    WallpaperInfo wallScene;   // what was drawn (the colour is sampled from this, not the current wallpaper)
     double wallDim = 0, wallK = 1;
     int wallShiftY = 0;
     RECT wallRc{};
@@ -570,12 +571,12 @@ POINT PixelShift(const Settings& s) {
 // tint toward the wallpaper's colour.
 // dim: the screensaver's darkening of the wallpaper (0..1), which the colour is chosen against.
 void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark,
-                  double dim = 0) {
+                  double dim = 0, const WallpaperInfo* scene = nullptr) {
     color = s.color;
     dark = false;
     if (!s.autoContrast && s.tint <= 0) return;
     WallpaperSample ws;
-    if (!SampleWallpaper(mon.rc, ink, ws, dim)) return;
+    if (scene ? !SampleWallpaperScene(*scene, ink, ws, dim) : !SampleWallpaper(mon.rc, ink, ws, dim)) return;
     if (s.autoContrast) {
         // Hysteresis: a wallpaper right at the threshold doesn't flip the colour back and forth.
         const double thr = darkState < 0 ? s.brightThreshold
@@ -639,10 +640,11 @@ double LegibleChoice(const Settings& s, const WallpaperSample& ws, COLORREF& col
 }
 
 // The same for the frame placed with its bitmap's top-left at `pos` (screen px) on `mon`.
-double LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc, COLORREF& color, bool& dark, double dim = 0) {
+double LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc, COLORREF& color, bool& dark, double dim = 0,
+                      const WallpaperInfo* scene = nullptr) {
     if (!s.adaptiveLegibility) return 0;
     WallpaperSample ws;
-    if (!SampleWallpaper(mon.rc, rc, ws, dim)) return 0;
+    if (scene ? !SampleWallpaperScene(*scene, rc, ws, dim) : !SampleWallpaper(mon.rc, rc, ws, dim)) return 0;
     const bool wasDark = dark;
     const double need = LegibleChoice(s, ws, color, dark);
     Log(L"legibility %s: L* %.0f..%.0f (mean %.0f) -> %.1f%s", mon.device.c_str(), ws.lightLo, ws.lightHi, ws.lightness, need,
@@ -1988,8 +1990,8 @@ void SaverRender(Clock& c, bool animate) {
         RECT ink = g.ink, lines = g.lines;
         OffsetRect(&ink, pos.x, pos.y);
         OffsetRect(&lines, pos.x, pos.y);
-        ChooseColour(s, wm, real(ink), c.darkState, f.color, f.dark, c.wallDim);
-        ApplyLegibility(s, LegibilityOver(s, wm, real(lines), f.color, f.dark, c.wallDim), f.lay);
+        ChooseColour(s, wm, real(ink), c.darkState, f.color, f.dark, c.wallDim, &c.wallScene);
+        ApplyLegibility(s, LegibilityOver(s, wm, real(lines), f.color, f.dark, c.wallDim, &c.wallScene), f.lay);
         if (c.darkState >= 0) c.darkState = f.dark ? 1 : 0;
     }
     f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
@@ -2026,6 +2028,7 @@ void SaverBackdrop(Clock& c, const RECT& monRc, double k, int shiftY) {
     const SIZE size{ c.mon.rc.right - c.mon.rc.left, c.mon.rc.bottom - c.mon.rc.top };
     if (!g_r.ShowBackdrop(c.hwnd, w.path, w.position, w.bg, w.monitor, w.virtualRect, size, k, { 0, shiftY }, dim)) return;
     c.wall = true;
+    c.wallScene = w;   // the colour is judged against this image, even if the desktop's changes while the saver runs
     c.wallDim = dim;
     c.wallK = k;
     c.wallShiftY = shiftY;

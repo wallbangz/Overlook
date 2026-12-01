@@ -40,3 +40,7 @@ struct WallpaperInfo {
     RECT monitor{}, virtualRect{};
 };
 bool WallpaperScene(const RECT& monitorRect, WallpaperInfo& out);
+
+// SampleWallpaper over a scene taken earlier by WallpaperScene, whatever the desktop shows now (the
+// screensaver draws its backdrop once, so its text colour must be judged against that same image).
+bool SampleWallpaperScene(const WallpaperInfo& scene, const RECT& region, WallpaperSample& out, double dim = 0);

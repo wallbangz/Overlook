@@ -312,10 +312,29 @@ void InvalidateWallpaperCache() {
     g_caches.clear();
 }
 
+namespace {
+bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSample& out, double dim);
+}
+
 bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim) {
     ResolvedWallpaper rw;
     if (!Resolve(monitorRect, rw)) return false;
+    return SampleResolved(rw, region, out, dim);
+}
 
+bool SampleWallpaperScene(const WallpaperInfo& scene, const RECT& region, WallpaperSample& out, double dim) {
+    ResolvedWallpaper rw;   // no file stamp: the image is the one that was drawn, even if the file changes later
+    rw.path = scene.path;
+    rw.pos = (DESKTOP_WALLPAPER_POSITION)scene.position;
+    rw.bg = scene.bg;
+    rw.monitor = scene.monitor;
+    rw.virtualRect = scene.virtualRect;
+    rw.source = L"scene";
+    return SampleResolved(rw, region, out, dim);
+}
+
+namespace {
+bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSample& out, double dim) {
     auto it = std::find_if(g_caches.begin(), g_caches.end(), [&](const Cache& k) { return SameRect(k.monitor, rw.monitor); });
     if (it == g_caches.end()) { g_caches.emplace_back(); it = g_caches.end() - 1; }
     Cache& c = *it;
@@ -368,6 +387,7 @@ bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSampl
     SetLightSpread(l, out);
     return true;
 }
+}  // namespace
 
 double LStar(double Y) {
     return Y > 0.008856 ? 116.0 * std::cbrt(Y) - 16.0 : 903.3 * Y;
