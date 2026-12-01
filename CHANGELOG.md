@@ -4,6 +4,10 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+## [0.4.0-beta.4] - 2026-12-01
+
+A beta with fixes for the settings window and the settings file, and no more waiting on a media app that stops responding; settings and the ini work as in beta.3.
+
 ### Fixed
 - **Settings window: the weather city, now-playing apps, the update check and the diagnostic log were greyed out** whenever a monitor was chosen under **Settings for**, which is easy to do with a single monitor. These app-wide settings can now be changed from any monitor; they still apply to every monitor and are saved in `[Clock]`. (#1, thanks @tjsuominen)
 - When Overlook's folder is read-only and its settings live in `%APPDATA%\Overlook`, Settings › About now says so under **Settings and logs**: an `Overlook.ini` beside `Overlook.exe` is only copied there the first time, so later edits to it (such as `UpdateChannel=beta`) aren't read. The log's start header notes it too. (#1, thanks @tjsuominen)
@@ -101,7 +105,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.3...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.4...HEAD
+[0.4.0-beta.4]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.3...v0.4.0-beta.4
 [0.4.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.2...v0.4.0-beta.3
 [0.4.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.1...v0.4.0-beta.2
 [0.4.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.3.1...v0.4.0-beta.1
