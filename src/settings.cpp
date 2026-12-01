@@ -71,6 +71,8 @@ std::wstring DataDir() {
     return dir;
 }
 
+bool SettingsMovedToAppData() { return _wcsicmp(DataDir().c_str(), ExeDir().c_str()) != 0; }
+
 std::wstring ExeBase() { return DataDir() + L"\\" + ExeStem(); }
 
 std::wstring IniPath() { return ExeBase() + L".ini"; }

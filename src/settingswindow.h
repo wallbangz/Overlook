@@ -31,5 +31,6 @@ struct SettingsBinding {
     std::wstring key, defValue;
     bool appWide = false, slider = false;
     double lo = 0, hi = 0;   // a slider's range
+    bool editableForMonitor = false;   // can be changed with a monitor chosen under "Settings for"
 };
 std::vector<SettingsBinding> SettingsWindowBindings();

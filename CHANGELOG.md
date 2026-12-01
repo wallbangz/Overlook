@@ -5,6 +5,8 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ## [Unreleased]
 
 ### Fixed
+- **Settings window: the weather city, now-playing apps, the update check and the diagnostic log were greyed out** whenever a monitor was chosen under **Settings for**, which is easy to do with a single monitor. These app-wide settings can now be changed from any monitor; they still apply to every monitor and are saved in `[Clock]`. (#1, thanks @tjsuominen)
+- When Overlook's folder is read-only and its settings live in `%APPDATA%\Overlook`, Settings › About now says so under **Settings and logs**: an `Overlook.ini` beside `Overlook.exe` is only copied there the first time, so later edits to it (such as `UpdateChannel=beta`) aren't read. The log's start header notes it too. (#1, thanks @tjsuominen)
 - A media app that stops responding can no longer freeze the desktop when now playing is turned off or Overlook exits, or stop the now-playing line from updating: Overlook waits at most 2 s for a media app's answer and 1 s for its now-playing thread to stop.
 - Windows before 24H2: the once-a-minute desktop check no longer asks Explorer to split off the wallpaper layer every time, which could hold the desktop up for a few seconds each minute while Explorer was busy. It asks only when that layer is missing.
 - An `Overlook.ini` saved as UTF-8 is now read correctly: accented values such as `WeatherCity=São Paulo` no longer come out garbled, and with a UTF-8 BOM the settings in the first section (normally `[Clock]`) are no longer ignored. The settings window already read these files; the clock now reads them the same way.

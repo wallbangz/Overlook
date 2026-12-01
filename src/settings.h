@@ -140,6 +140,7 @@ const KeyDef* FindKey(const std::wstring& name);   // case-insensitive; nullptr 
 std::wstring DefaultText(const KeyDef& k);         // Settings{}'s value as ini text ("1", "16.5", "#FFFFFF", "C")
 
 std::wstring DataDir();   // where Overlook.ini, .log and .weather.ini live: the exe's folder, or %APPDATA%\Overlook if it can't be written
+bool SettingsMovedToAppData();   // DataDir() isn't the exe's folder: an Overlook.ini beside the exe is ignored after the first copy
 std::wstring ExeBase();   // DataDir() + the exe's name without ".exe"
 std::wstring IniPath();
 std::wstring ExeDir();

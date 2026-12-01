@@ -423,6 +423,10 @@ void Window::BuildControls() {
     link(5, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", L"rsms.me/inter", kUrl, L"https://rsms.me/inter/");
     header(5, L"Files");
     link(5, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
+    if (SettingsMovedToAppData())
+        note(5, L"Overlook’s own folder can’t be written, so its settings and log are here. Change them in this "
+                L"window or in this folder’s Overlook.ini; one beside Overlook.exe is only copied here the first time.",
+             kStatic);
     header(5, L"Troubleshooting");
     {
         const int l = add(Kind::Toggle, 5, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
@@ -490,9 +494,18 @@ void Window::BuildControls() {
 
 std::vector<SettingsBinding> Window::Bindings() {
     BuildControls();
+    // As it would be with a monitor chosen under "Settings for", every toggle on (so no row is greyed
+    // by the toggle it depends on): which controls can be changed there.
+    for (Ctl& c : ctls) if (c.kind == Kind::Toggle) c.value = L"1";
+    for (const Ctl& c : ctls)   // "!Hour24": wants that toggle off
+        if (!c.dependsOn.empty() && c.dependsOn[0] == L'!')
+            for (Ctl& t : ctls) if (t.kind == Kind::Toggle && t.key == c.dependsOn.substr(1)) t.value = L"0";
+    scopes_ = { { L"All monitors", -1, L"Clock", true }, { L"Test monitor", -1, L"Monitor test", false } };
+    scope_ = 1;
+    UpdateEnabled();
     std::vector<SettingsBinding> out;
     for (const Ctl& c : ctls)
-        if (!c.key.empty()) out.push_back({ c.key, c.defValue, c.appWide, c.kind == Kind::Slider, c.lo, c.hi });
+        if (!c.key.empty()) out.push_back({ c.key, c.defValue, c.appWide, c.kind == Kind::Slider, c.lo, c.hi, c.enabled });
     return out;
 }
 
@@ -686,7 +699,8 @@ void Window::UpdateEnabled() {
             c.label = scope_ > 0 ? L"Reset" : L"Use for all";
             continue;
         }
-        if (c.appWide && scope_ > 0) c.enabled = false;
+        // App-wide controls stay editable for a monitor too: they always write [Clock] (Write), and
+        // their subtitle says the value is shared (ShownDesc).
         if (!c.dependsOn.empty()) {
             const bool invert = c.dependsOn[0] == L'!';
             const std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn;
@@ -827,7 +841,7 @@ void Window::FindOverrides(Ctl& c) const {
 
 std::wstring Window::ShownDesc(int i) const {
     const Ctl& c = ctls[i];
-    if (c.appWide && scope_ > 0) return L"The same on every monitor";
+    if (c.appWide && scope_ > 0) return c.desc.empty() ? L"The same on every monitor" : L"The same on every monitor. " + c.desc;
     return c.desc;
 }
 

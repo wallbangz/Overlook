@@ -50,11 +50,11 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 | **Monitors** | Which monitors show a clock, OLED care (pixel shift, night dimming and its opacity) |
 | **About** | Version, checking for updates (once a day, or now) a button to get the latest release and its SHA-256 to check the download, links to the source and issues, credits, and a diagnostic log for bug reports |
 
-- **One monitor at a time:** pick a monitor under **Settings for** to give it its own values. A setting a monitor overrides gets a dot and a **Reset** link; under *All monitors* the window tells you which monitor keeps its own value.
+- **One monitor at a time:** pick a monitor under **Settings for** to give it its own values (app-wide settings, such as the weather city, stay shared and can be changed from any monitor). A setting a monitor overrides gets a dot and a **Reset** link; under *All monitors* the window tells you which monitor keeps its own value.
 - **Undo changes** puts everything back as it was when you opened the window.
 - It follows Windows' light and dark mode and high contrast, works from the keyboard, and works with screen readers.
 
-Everything is stored in `Overlook.ini` next to the exe (or in `%APPDATA%\Overlook` if that folder is read-only, such as under Program Files). The window edits it in place and keeps your comments. For the less common settings (gaps, letter spacing, shadow detail, thresholds, OpenType features), choose **Edit settings file…** in the tray menu; changes apply as soon as you save. Any setting can be different on one monitor:
+Everything is stored in `Overlook.ini` next to the exe (or in `%APPDATA%\Overlook` if that folder is read-only, such as under Program Files; then edit the copy there, as Settings › About shows). The window edits it in place and keeps your comments. For the less common settings (gaps, letter spacing, shadow detail, thresholds, OpenType features), choose **Edit settings file…** in the tray menu; changes apply as soon as you save. Any setting can be different on one monitor:
 
 ```ini
 [Monitor primary]
