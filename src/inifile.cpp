@@ -462,7 +462,8 @@ std::wstring Fmt(double v) {
 // A value that reads as something other than the default.
 std::wstring AltText(const KeyDef& k) {
     const Settings d;
-    if (k.specialDef) return _wcsicmp(k.specialDef, L"C") == 0 ? L"F" : _wcsicmp(k.specialDef, L"ink") == 0 ? L"colon" : L"beta";
+    if (k.specialDef) return _wcsicmp(k.specialDef, L"C") == 0 ? L"F" : _wcsicmp(k.specialDef, L"ink") == 0 ? L"colon"
+                                                                       : _wcsicmp(k.specialDef, L"black") == 0 ? L"wallpaper" : L"beta";
     if (k.b) return d.*k.b ? L"0" : L"1";
     if (k.s) return L"zz test";
     if (k.c) return L"#123456";
@@ -498,7 +499,7 @@ const Range kClampsBefore[] = {
     { L"UVThreshold", 0, 20 }, { L"NowPlayingLinger", 0, 3600 }, { L"NowPlayingPausedOpacity", 0, 100 },
     { L"SecondaryOpacity", 0, 100 }, { L"WeatherSize", 4, 400 }, { L"WeatherGap", -500, 1000 }, { L"RainThreshold", 0, 100 },
     { L"WeatherEffectsOpacity", 0, 100 }, { L"TransitionMs", 0, 5000 }, { L"OpticalCentring", 0, 100 },
-    { L"RainHours", 1, 48 }, { L"DebugWind", -60, 60 }, { L"DebugDensity", 25, 200 },
+    { L"RainHours", 1, 48 }, { L"DebugWind", -60, 60 }, { L"DebugDensity", 25, 200 }, { L"ScreensaverWallpaperDim", 0, 90 },
 };
 
 void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defPath) {

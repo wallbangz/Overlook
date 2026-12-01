@@ -222,14 +222,19 @@ const Lut& LinLut() { static Lut lut; return lut; }
 
 struct Lin { double r, g, b; };   // linear-light sRGB
 
-Lin LinearBGR(uint32_t bgr) {
-    const Lut& L = LinLut();
-    return { L.v[(bgr >> 16) & 0xFF], L.v[(bgr >> 8) & 0xFF], L.v[bgr & 0xFF] };
+// k: the screensaver's darkening, sRGB values scaled by k (1 = as is), as a black overlay at 1 - k does.
+double SrgbScaled(int v, double k) {
+    if (k >= 1) return LinLut().v[v];
+    const double c = v / 255.0 * k;
+    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
 }
 
-Lin LinearColorref(COLORREF c) {
-    const Lut& L = LinLut();
-    return { L.v[GetRValue(c)], L.v[GetGValue(c)], L.v[GetBValue(c)] };
+Lin LinearBGR(uint32_t bgr, double k) {
+    return { SrgbScaled((bgr >> 16) & 0xFF, k), SrgbScaled((bgr >> 8) & 0xFF, k), SrgbScaled(bgr & 0xFF, k) };
+}
+
+Lin LinearColorref(COLORREF c, double k) {
+    return { SrgbScaled(GetRValue(c), k), SrgbScaled(GetGValue(c), k), SrgbScaled(GetBValue(c), k) };
 }
 
 double Wrap(double v, double m) {
@@ -238,7 +243,7 @@ double Wrap(double v, double m) {
 }
 
 // Linear colour of the wallpaper at screen point (sx, sy).
-Lin SamplePixel(const Cache& c, const ResolvedWallpaper& rw, double sx, double sy, const Lin& bg) {
+Lin SamplePixel(const Cache& c, const ResolvedWallpaper& rw, double sx, double sy, const Lin& bg, double k) {
     if (!c.hasImage) return bg;
 
     const double iw = c.origW, ih = c.origH;
@@ -286,7 +291,7 @@ Lin SamplePixel(const Cache& c, const ResolvedWallpaper& rw, double sx, double s
     UINT bx = (UINT)(ix * c.w / iw), by = (UINT)(iy * c.h / ih);
     if (bx >= c.w) bx = c.w - 1;
     if (by >= c.h) by = c.h - 1;
-    return LinearBGR(c.px[(size_t)by * c.w + bx]);
+    return LinearBGR(c.px[(size_t)by * c.w + bx], k);
 }
 
 const wchar_t* PosName(DESKTOP_WALLPAPER_POSITION p) {
@@ -307,7 +312,7 @@ void InvalidateWallpaperCache() {
     g_caches.clear();
 }
 
-bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out) {
+bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim) {
     ResolvedWallpaper rw;
     if (!Resolve(monitorRect, rw)) return false;
 
@@ -343,7 +348,8 @@ bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSampl
     double rwid = double(region.right - region.left), rhei = double(region.bottom - region.top);
     if (rwid <= 0 || rhei <= 0) return false;
 
-    const Lin bg = LinearColorref(rw.bg);
+    const double k = 1.0 - std::clamp(dim, 0.0, 1.0);
+    const Lin bg = LinearColorref(rw.bg, k);
     Lin sum{ 0, 0, 0 };
     std::vector<double> l;
     l.reserve(kCols * kRows);
@@ -351,7 +357,7 @@ bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSampl
         double sy = region.top + (y + 0.5) * rhei / kRows;
         for (int x = 0; x < kCols; ++x) {
             double sx = region.left + (x + 0.5) * rwid / kCols;
-            Lin p = SamplePixel(c, rw, sx, sy, bg);
+            Lin p = SamplePixel(c, rw, sx, sy, bg, k);
             sum.r += p.r; sum.g += p.g; sum.b += p.b;
             l.push_back(LStar(0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b));
         }
@@ -376,11 +382,22 @@ void SetLightSpread(std::vector<double>& l, WallpaperSample& out) {
     out.lightHi = l[hi];
 }
 
-bool WallpaperFile(const RECT& monitorRect, std::wstring& path, int& position, COLORREF& bg) {
+bool WallpaperScene(const RECT& monitorRect, WallpaperInfo& out) {
     ResolvedWallpaper rw;
     if (!Resolve(monitorRect, rw)) return false;
-    path = rw.path;
-    position = (int)rw.pos;
-    bg = rw.bg;
+    out.path = rw.path;
+    out.position = (int)rw.pos;
+    out.bg = rw.bg;
+    out.monitor = rw.monitor;
+    out.virtualRect = rw.virtualRect;
+    return true;
+}
+
+bool WallpaperFile(const RECT& monitorRect, std::wstring& path, int& position, COLORREF& bg) {
+    WallpaperInfo w;
+    if (!WallpaperScene(monitorRect, w)) return false;
+    path = w.path;
+    position = w.position;
+    bg = w.bg;
     return true;
 }

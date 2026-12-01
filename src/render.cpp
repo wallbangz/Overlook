@@ -918,6 +918,106 @@ bool ClockRenderer::ShowFrame(HWND hwnd, ID2D1Bitmap1* bmp, POINT pos) {
     return true;
 }
 
+// Where the image goes in surface px (whole pixels, so a filling image has no blended edge) and
+// the picture itself, scaled to that size when it shrinks.
+bool ClockRenderer::LoadBackdrop(const std::wstring& path, int position, const RECT& mon, const RECT& virt, double k,
+                                 POINT shift, BackdropImage& out) {
+    const double mw = std::max(1L, mon.right - mon.left), mh = std::max(1L, mon.bottom - mon.top);
+    ComPtr<ID2D1Bitmap1>& bmp = out.bmp;
+    double& L = out.L; double& T = out.T; double& R = out.R; double& B = out.B;
+    bool& tile = out.tile;
+    if (!path.empty()) {
+        ComPtr<IWICBitmapDecoder> dec;
+        ComPtr<IWICBitmapFrameDecode> fr;
+        UINT iw = 0, ih = 0;
+        if (FAILED(wic_->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) ||
+            FAILED(dec->GetFrame(0, &fr)) || FAILED(fr->GetSize(&iw, &ih)) || !iw || !ih) {
+            Log(L"screensaver: could not read the wallpaper, black instead");
+            return false;
+        }
+        // DESKTOP_WALLPAPER_POSITION: 0 centre, 1 tile, 2 stretch, 3 fit, 4 fill, 5 span; in monitor px.
+        double w = iw, h = ih, x = (mw - iw) / 2, y = (mh - ih) / 2;
+        const double vw = std::max(1L, virt.right - virt.left), vh = std::max(1L, virt.bottom - virt.top);
+        switch (position) {
+        case 0: break;
+        case 1: tile = true; x = virt.left - mon.left; y = virt.top - mon.top; break;
+        case 2: w = mw; h = mh; x = y = 0; break;
+        case 3: { const double s = std::min(mw / iw, mh / ih); w = iw * s; h = ih * s; x = (mw - w) / 2; y = (mh - h) / 2; break; }
+        case 5: { const double s = std::max(vw / iw, vh / ih); w = iw * s; h = ih * s;
+                  x = (vw - w) / 2 + virt.left - mon.left; y = (vh - h) / 2 + virt.top - mon.top; break; }
+        default: { const double s = std::max(mw / iw, mh / ih); w = iw * s; h = ih * s; x = (mw - w) / 2; y = (mh - h) / 2; break; }
+        }
+        L = std::floor(x * k + shift.x + 1e-3); T = std::floor(y * k + shift.y + 1e-3);
+        R = std::ceil((x + w) * k + shift.x - 1e-3); B = std::ceil((y + h) * k + shift.y - 1e-3);
+        const UINT tw = (UINT)std::clamp(R - L, 1.0, 16384.0), th = (UINT)std::clamp(B - T, 1.0, 16384.0);
+        ComPtr<IWICBitmapSource> src = fr;
+        ComPtr<IWICBitmapScaler> scaler;
+        if ((tw < iw || th < ih) && SUCCEEDED(wic_->CreateBitmapScaler(&scaler)) &&
+            SUCCEEDED(scaler->Initialize(fr.Get(), tw, th, WICBitmapInterpolationModeFant)))
+            src = scaler;
+        ComPtr<IWICFormatConverter> conv;
+        const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
+        if (FAILED(wic_->CreateFormatConverter(&conv)) ||
+            FAILED(conv->Initialize(src.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                    WICBitmapPaletteTypeCustom)) ||
+            FAILED(offDc_->CreateBitmapFromWicBitmap(conv.Get(), &bp, &bmp))) {
+            Log(L"screensaver: could not decode the wallpaper, black instead");
+            return false;
+        }
+    }
+    return true;
+}
+
+// The background colour, the image over it and the darkening, into a dc whose origin is the surface's.
+void ClockRenderer::PaintBackdrop(ID2D1DeviceContext* dc, const BackdropImage& img, COLORREF bg, SIZE size, double dim) {
+    const D2D1_RECT_F all = D2D1::RectF(0, 0, (float)size.cx, (float)size.cy);
+    dc->PushAxisAlignedClip(all, D2D1_ANTIALIAS_MODE_ALIASED);
+    dc->Clear(D2D1::ColorF(GetRValue(bg) / 255.f, GetGValue(bg) / 255.f, GetBValue(bg) / 255.f));
+    if (img.bmp && img.tile) {
+        ComPtr<ID2D1BitmapBrush> brush;
+        const D2D1_BITMAP_BRUSH_PROPERTIES bbp = D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_WRAP, D2D1_EXTEND_MODE_WRAP,
+                                                                           D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        if (SUCCEEDED(dc->CreateBitmapBrush(img.bmp.Get(), bbp,
+                                            D2D1::BrushProperties(1.f, D2D1::Matrix3x2F::Translation((float)img.L, (float)img.T)), &brush)))
+            dc->FillRectangle(all, brush.Get());
+    } else if (img.bmp) {
+        const D2D1_RECT_F dst = D2D1::RectF((float)img.L, (float)img.T, (float)img.R, (float)img.B);
+        dc->DrawBitmap(img.bmp.Get(), &dst, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
+    }
+    if (dim > 0) {   // darkened as a black layer: sRGB values scaled by 1 - dim (what SampleWallpaper's dim assumes)
+        ComPtr<ID2D1SolidColorBrush> black;
+        if (SUCCEEDED(dc->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, (float)std::clamp(dim, 0.0, 1.0)), &black)))
+            dc->FillRectangle(all, black.Get());
+    }
+    dc->PopAxisAlignedClip();
+}
+
+bool ClockRenderer::ShowBackdrop(HWND hwnd, const std::wstring& path, int position, COLORREF bg, const RECT& mon,
+                                 const RECT& virt, SIZE size, double k, POINT shift, double dim) {
+    Target* t = EnsureTarget(hwnd);
+    if (!t || size.cx <= 0 || size.cy <= 0 || k <= 0) return false;
+    BackdropImage img;
+    if (!LoadBackdrop(path, position, mon, virt, k, shift, img)) return false;
+    ComPtr<IDCompositionSurface> surface;
+    if (FAILED(dcomp_->CreateSurface(size.cx, size.cy, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_IGNORE, &surface))) return false;
+    ComPtr<ID2D1DeviceContext> dc;
+    POINT off{};
+    if (FAILED(surface->BeginDraw(nullptr, IID_PPV_ARGS(&dc), &off))) return false;
+    dc->SetDpi(96, 96);
+    dc->SetTransform(D2D1::Matrix3x2F::Translation((float)off.x, (float)off.y));
+    PaintBackdrop(dc.Get(), img, bg, size, dim);
+    if (FAILED(surface->EndDraw())) return false;
+
+    if (!t->backdrop) {
+        if (FAILED(dcomp_->CreateVisual(&t->backdrop))) return false;
+        t->root->AddVisual(t->backdrop.Get(), FALSE, nullptr);   // at the very back
+    }
+    t->backdropSurface = surface;
+    t->backdrop->SetContent(surface.Get());
+    return Commit();
+}
+
 // from -> to along smoothstep (3u^2 - 2u^3): one cubic segment, evaluated by DWM per frame.
 ComPtr<IDCompositionAnimation> ClockRenderer::Ease(double seconds, float from, float to) {
     ComPtr<IDCompositionAnimation> a;

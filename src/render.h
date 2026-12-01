@@ -89,6 +89,16 @@ public:
     // pos: px of the frame's top-left inside the window.
     bool ShowFrame(HWND hwnd, ID2D1Bitmap1* bmp, POINT pos);
 
+    // The screensaver's backdrop, below everything else in the window: a surface of `size` px with the
+    // wallpaper as the desktop shows it on the monitor `mon` (rect as the wallpaper reports it; virt:
+    // all of them, where span and tile start; position: DESKTOP_WALLPAPER_POSITION; bg: the colour
+    // around it; "" path = the colour alone), darkened by dim (0..1). The monitor's top-left sits at
+    // `shift` and monitor px count k px each (the preview is small). The image is decoded once,
+    // scaled to what it covers, drawn, and released: only the surface stays. False (nothing shown)
+    // if the image can't be read.
+    bool ShowBackdrop(HWND hwnd, const std::wstring& path, int position, COLORREF bg, const RECT& mon, const RECT& virt,
+                      SIZE size, double k, POINT shift, double dim);
+
     // Transition run by the compositor (DWM): each layer becomes a visual whose offset and
     // opacity are DirectComposition animations, so it is sampled at the display's refresh rate
     // in sync with vblank (60 Hz, 240 Hz, ...) with no per-frame work in this process.
@@ -157,6 +167,10 @@ private:
     std::vector<std::pair<wchar_t, ComPtr<ID2D1Geometry>>> iconGeo_;   // built once per icon, in icon units
     ComPtr<ID2D1StrokeStyle> roundCaps_;
     bool CreateDevices();
+    struct BackdropImage { ComPtr<ID2D1Bitmap1> bmp; double L = 0, T = 0, R = 0, B = 0; bool tile = false; };   // ShowBackdrop
+    bool LoadBackdrop(const std::wstring& path, int position, const RECT& mon, const RECT& virt, double k, POINT shift,
+                      BackdropImage& out);
+    void PaintBackdrop(ID2D1DeviceContext* dc, const BackdropImage& img, COLORREF bg, SIZE size, double dim);
     struct Image { std::wstring path; UINT w = 0, h = 0; std::vector<BYTE> px; };   // decoded, PBGRA
     std::vector<Image> images_;   // --preview / --demo backgrounds
     const Image* DecodeImage(const std::wstring& path);
@@ -169,6 +183,8 @@ private:
         ComPtr<IDCompositionVisual> fx;         // weather effects
         std::vector<ComPtr<IUnknown>> fxKeep;
         ComPtr<IDCompositionVisual> visual;     // the text: static frame or transition layers
+        ComPtr<IDCompositionVisual> backdrop;   // below the effects: the screensaver's wallpaper (ShowBackdrop), else unused
+        ComPtr<IDCompositionSurface> backdropSurface;
         ComPtr<IDCompositionVisual> badge;      // above the text (DEBUG MODE), empty when unused
         ComPtr<IDCompositionSurface> badgeSurface;
         std::wstring badgeKey;

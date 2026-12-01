@@ -20,7 +20,9 @@ void SetLightSpread(std::vector<double>& l, WallpaperSample& out);
 // position mode (fill/fit/stretch/tile/center/span) and the solid background colour.
 // Caches the decoded image; cheap to call every minute.
 // Must be called on a thread with COM initialised. Returns false if it can't tell.
-bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out);
+// dim (0..1): the wallpaper darkened by that much first (sRGB values scaled by 1 - dim), as the
+// screensaver shows it.
+bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim = 0);
 
 // Drops the cache (e.g. after WM_SETTINGCHANGE / SPI_SETDESKWALLPAPER).
 void InvalidateWallpaperCache();
@@ -28,3 +30,13 @@ void InvalidateWallpaperCache();
 // The image the desktop shows on that monitor (empty = solid colour only), its position mode
 // (DESKTOP_WALLPAPER_POSITION) and the colour around it. Needs COM. For --preview.
 bool WallpaperFile(const RECT& monitorRect, std::wstring& path, int& position, COLORREF& bg);
+
+// The same plus what drawing it needs: the monitor's rect as the desktop reports it and the union
+// of all of them (span and tile start from its top-left). Needs COM. For the screensaver.
+struct WallpaperInfo {
+    std::wstring path;      // empty = solid colour only
+    int position = 4;       // DESKTOP_WALLPAPER_POSITION
+    COLORREF bg = 0;
+    RECT monitor{}, virtualRect{};
+};
+bool WallpaperScene(const RECT& monitorRect, WallpaperInfo& out);

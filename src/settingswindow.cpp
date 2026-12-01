@@ -367,6 +367,13 @@ void Window::BuildControls() {
         ctls[n].dependsOn = L"NightDim";
         row({ n });
     }
+    header(4, L"Screensaver");
+    {
+        const int b = add(Kind::Combo, 4, L"ScreensaverBackground", L"Background", L"What Overlook.scr shows behind the clock");
+        ctls[b].options = { { L"black", L"Black" }, { L"wallpaper", L"The wallpaper, darkened" } };
+        row({ b });
+        row({ slider(4, L"ScreensaverWallpaperDim", L"Wallpaper dimming", L"With the wallpaper background", 0, 90, 1, 10, L" %") });
+    }
 
     // About
     note(5, L"", kAbout);

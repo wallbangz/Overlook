@@ -88,6 +88,10 @@ struct Settings {
     std::wstring nightStart = L"20:00";   // used when there are no sunset/sunrise times (weather off)
     std::wstring nightEnd   = L"07:00";
 
+    // Screensaver (Overlook.scr)
+    bool   screensaverWallpaper = false;   // ScreensaverBackground=wallpaper: the monitor's wallpaper, darkened, instead of black
+    double screensaverWallpaperDim = 50.0; // % the wallpaper is darkened (only with the wallpaper background)
+
     // Crossfade when the displayed text changes (0 = instant)
     double transitionMs  = 500.0;
 

@@ -305,7 +305,14 @@ struct Clock {
     Shown cur;
     bool animating = false;
     int darkState = -1;       // auto-contrast choice so far (-1 none, 0 light, 1 dark text), for hysteresis
-    std::wstring fxKey;       // weatherfx::Describe of the effect shown ("" = none built yet)
+    // Screensaver only: the backdrop is the monitor's wallpaper, darkened by wallDim (0..1). The wallpaper
+    // lives in the monitor's real rect; in the preview that rect is drawn wallK times its size, its top
+    // at wallShiftY, inside mon.rc (the preview's client area).
+    bool wall = false;
+    double wallDim = 0, wallK = 1;
+    int wallShiftY = 0;
+    RECT wallRc{};
+    std::wstring fxKey;      // weatherfx::Describe of the effect shown ("" = none built yet)
     std::wstring fxBlocked;   // why its effect is paused ("" = it may run), for the log
 };
 const double kContrastHysteresis = 4.0;   // L*: switch light <-> dark only this far past BrightThreshold
@@ -561,12 +568,14 @@ POINT PixelShift(const Settings& s) {
 // The text colour for a frame whose date+time block covers `ink` (screen px): auto-contrast
 // against the wallpaper behind it (with hysteresis: darkState is the choice so far), then the
 // tint toward the wallpaper's colour.
-void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark) {
+// dim: the screensaver's darkening of the wallpaper (0..1), which the colour is chosen against.
+void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark,
+                  double dim = 0) {
     color = s.color;
     dark = false;
     if (!s.autoContrast && s.tint <= 0) return;
     WallpaperSample ws;
-    if (!SampleWallpaper(mon.rc, ink, ws)) return;
+    if (!SampleWallpaper(mon.rc, ink, ws, dim)) return;
     if (s.autoContrast) {
         // Hysteresis: a wallpaper right at the threshold doesn't flip the colour back and forth.
         const double thr = darkState < 0 ? s.brightThreshold
@@ -630,17 +639,21 @@ double LegibleChoice(const Settings& s, const WallpaperSample& ws, COLORREF& col
 }
 
 // The same for the frame placed with its bitmap's top-left at `pos` (screen px) on `mon`.
-double LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout& lay, POINT pos, COLORREF& color, bool& dark) {
+double LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc, COLORREF& color, bool& dark, double dim = 0) {
     if (!s.adaptiveLegibility) return 0;
-    RECT rc = lay.g.lines;
-    OffsetRect(&rc, pos.x, pos.y);
     WallpaperSample ws;
-    if (!SampleWallpaper(mon.rc, rc, ws)) return 0;
+    if (!SampleWallpaper(mon.rc, rc, ws, dim)) return 0;
     const bool wasDark = dark;
     const double need = LegibleChoice(s, ws, color, dark);
     Log(L"legibility %s: L* %.0f..%.0f (mean %.0f) -> %.1f%s", mon.device.c_str(), ws.lightLo, ws.lightHi, ws.lightness, need,
         dark != wasDark ? (dark ? L", dark text instead" : L", light text instead") : L"");
     return need;
+}
+
+double LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout& lay, POINT pos, COLORREF& color, bool& dark) {
+    RECT rc = lay.g.lines;
+    OffsetRect(&rc, pos.x, pos.y);
+    return LegibilityOver(s, mon, rc, color, dark);
 }
 
 // Debug mode (settings window, Ctrl+Shift+D) says so under every clock, so screenshots and
@@ -1962,10 +1975,27 @@ void SaverRender(Clock& c, bool animate) {
                      c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
     f.color = s.color;   // light text on black
     f.dark = false;
+    if (c.wall) {
+        // The desktop clock's colour logic, against the darkened wallpaper under the lines. This window's
+        // px -> the wallpaper monitor's (the same in /s; the preview is a scaled copy).
+        auto real = [&c](RECT r) {
+            auto x = [&c](LONG v) { return c.wallRc.left + (LONG)lround((v - c.mon.rc.left) / c.wallK); };
+            auto y = [&c](LONG v) { return c.wallRc.top + (LONG)lround((v - c.mon.rc.top - c.wallShiftY) / c.wallK); };
+            return RECT{ x(r.left), y(r.top), x(r.right), y(r.bottom) };
+        };
+        MonitorInfo wm = c.mon;
+        wm.rc = c.wallRc;
+        RECT ink = g.ink, lines = g.lines;
+        OffsetRect(&ink, pos.x, pos.y);
+        OffsetRect(&lines, pos.x, pos.y);
+        ChooseColour(s, wm, real(ink), c.darkState, f.color, f.dark, c.wallDim);
+        ApplyLegibility(s, LegibilityOver(s, wm, real(lines), f.color, f.dark, c.wallDim), f.lay);
+        if (c.darkState >= 0) c.darkState = f.dark ? 1 : 0;
+    }
     f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
     f.win = c.mon.rc;
     f.hwnd = c.hwnd;
-    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f", (unsigned)f.color, s.opacity);
+    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, f.lay.legibility);
     f.dateKey = date + col;
     f.weatherKey = weather + col;
     f.mediaKey = media + col + (mediaPaused ? L"|paused" : L"");
@@ -1983,6 +2013,23 @@ void SaverRender(Clock& c, bool animate) {
     } else {
         ShowSingle(c);
     }
+}
+
+// ScreensaverBackground=wallpaper: draws the wallpaper `monRc` shows (k times its size, its top at
+// shiftY: the preview is a small copy) under the clock, darkened by ScreensaverWallpaperDim. It is
+// drawn once; the clock's text colour is then chosen against it. If it can't be read the monitor stays black.
+void SaverBackdrop(Clock& c, const RECT& monRc, double k, int shiftY) {
+    if (!c.s.screensaverWallpaper) return;
+    WallpaperInfo w;
+    if (!WallpaperScene(monRc, w)) { Log(L"screensaver: no wallpaper information, black instead"); return; }
+    const double dim = c.s.screensaverWallpaperDim / 100.0;
+    const SIZE size{ c.mon.rc.right - c.mon.rc.left, c.mon.rc.bottom - c.mon.rc.top };
+    if (!g_r.ShowBackdrop(c.hwnd, w.path, w.position, w.bg, w.monitor, w.virtualRect, size, k, { 0, shiftY }, dim)) return;
+    c.wall = true;
+    c.wallDim = dim;
+    c.wallK = k;
+    c.wallShiftY = shiftY;
+    c.wallRc = monRc;
 }
 
 void SaverRenderAll(bool animate) { for (auto& c : g_saver.clocks) SaverRender(*c, animate); }
@@ -2101,9 +2148,14 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         if (!mon.handle && !wanted.empty()) { mon = wanted.front().mon; s = wanted.front().s; }
         const int monW = std::max(1L, mon.rc.right - mon.rc.left);
         mon.dpi = (UINT)std::max(4L, lround((mon.handle ? mon.dpi : 96) * double(rc.right) / monW));
+        const RECT realRc = mon.rc;
         mon.rc = rc;
         s.transitionMs = 0;
         addClock(hwnd, mon, s);
+        if (mon.handle) {   // the wallpaper at the same scale as the clock, the monitor's middle on the window's
+            const double k = double(rc.right) / monW;
+            SaverBackdrop(*g_saver.clocks.back(), realRc, k, (int)lround((rc.bottom - (realRc.bottom - realRc.top) * k) / 2));
+        }
     } else {
         GetCursorPos(&g_saver.mouse);
         g_saver.startedAt = GetTickCount64();
@@ -2115,7 +2167,7 @@ int RunScreensaver(wchar_t mode, HWND parent) {
             if (!hwnd) continue;
             g_saver.windows.push_back(hwnd);
             for (const Wanted& w : wanted)
-                if (w.mon.handle == m.handle) { addClock(hwnd, m, w.s); break; }
+                if (w.mon.handle == m.handle) { addClock(hwnd, m, w.s); SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0); break; }
         }
         if (g_saver.windows.empty()) return 1;
         SetForegroundWindow(g_saver.windows.front());

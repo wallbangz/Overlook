@@ -244,6 +244,11 @@ L"NightOpacity=45\r\n"
 L"NightStart=20:00\r\n"
 L"NightEnd=07:00\r\n"
 L"\r\n"
+L"; Screensaver (copy Overlook.exe to Overlook.scr and install it): black (default), or each monitor's\r\n"
+L"; wallpaper darkened by ScreensaverWallpaperDim % (0-90). Can differ per monitor.\r\n"
+L"ScreensaverBackground=black\r\n"
+L"ScreensaverWallpaperDim=50\r\n"
+L"\r\n"
 L"; Crossfade when the time changes, in milliseconds (0 = instant)\r\n"
 L"TransitionMs=500\r\n"
 L"\r\n"
@@ -414,6 +419,8 @@ const KeyDef kKeys[] = {
     N(L"NightOpacity", &St::nightOpacity, 0, 100),
     S(L"NightStart", &St::nightStart),
     S(L"NightEnd", &St::nightEnd),
+    X(L"ScreensaverBackground", &St::screensaverWallpaper, L"black", kMon),   // black | wallpaper
+    N(L"ScreensaverWallpaperDim", &St::screensaverWallpaperDim, 0, 90),
     B(L"Show", &St::show, kMon, kUnlisted),   // only mentioned in the default ini's comments
     B(L"UV", &St::uv),
     N(L"UVThreshold", &St::uvThreshold, 0, 20),
@@ -516,6 +523,7 @@ static void ReadClockKeys(const Src& ini, const Settings& d, Settings& s) {
     s.weatherMaxWidth  = ReadNum(ini, L"WeatherMaxWidth", d.weatherMaxWidth);
     if (s.weatherMaxWidth > 0 && s.weatherMaxWidth <= 5) s.weatherMaxWidth *= 100;   // "1.8" = 1.8x the time = 180%
     s.weatherMaxWidth  = Clamp(s.weatherMaxWidth, 50, 1000);
+    s.screensaverWallpaper = _wcsicmp(ReadStr(ini, L"ScreensaverBackground", d.screensaverWallpaper ? L"wallpaper" : L"black").c_str(), L"wallpaper") == 0;
     s.centreOnColon    = _wcsicmp(ReadStr(ini, L"CentreOn", d.centreOnColon ? L"colon" : L"ink").c_str(), L"colon") == 0;
 }
 
