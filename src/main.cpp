@@ -1944,14 +1944,17 @@ struct SaverState {
 };
 SaverState g_saver;
 
-// The drift: a slow loop over +-6% of the screen, one step a minute (the minute's own transition
-// glides the text there), with periods of 47 and 37 minutes.
-POINT SaverDrift(const RECT& mon) {
+// The drift (ScreensaverDrift): +-6% of the screen up and down, and across with "both"; none with
+// "off". One step a minute (the minute's own transition glides the text there), periods of 37 and 47 minutes.
+POINT SaverDrift(const RECT& mon, const std::wstring& mode) {
+    if (_wcsicmp(mode.c_str(), L"off") == 0) return { 0, 0 };
+    const bool sideways = _wcsicmp(mode.c_str(), L"both") == 0;
     FILETIME ft; GetSystemTimeAsFileTime(&ft);
     const double m = double(((ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / (60ULL * 10000000));
     const double tau = 6.283185307179586;
     const int w = mon.right - mon.left, h = mon.bottom - mon.top;
-    return { (LONG)lround(0.06 * w * std::sin(tau * m / 47)), (LONG)lround(0.06 * h * std::sin(tau * m / 37 + 1.0)) };
+    return { sideways ? (LONG)lround(0.06 * w * std::sin(tau * m / 47)) : 0,
+             (LONG)lround(0.06 * h * std::sin(tau * m / 37 + 1.0)) };
 }
 
 void SaverRender(Clock& c, bool animate) {
@@ -1972,7 +1975,7 @@ void SaverRender(Clock& c, bool animate) {
     const ClockGeometry& g = f.lay.g;
     // The whole block (date to the last line) centred on the screen, plus the drift.
     const int monW = c.mon.rc.right - c.mon.rc.left, monH = c.mon.rc.bottom - c.mon.rc.top;
-    const POINT d = g_saver.preview ? POINT{ 0, 0 } : SaverDrift(c.mon.rc);
+    const POINT d = g_saver.preview ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s.screensaverDrift);
     const POINT pos{ c.mon.rc.left + monW / 2 - g.anchorX + d.x,
                      c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
     f.color = s.color;   // light text on black

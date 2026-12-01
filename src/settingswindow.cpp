@@ -377,6 +377,10 @@ void Window::BuildControls() {
         const int d = slider(kSaverPage, L"ScreensaverWallpaperDim", L"Wallpaper dimming", L"How much the wallpaper is darkened", 0, 90, 1, 10, L" %");
         ctls[d].dependsOn = L"ScreensaverBackground=wallpaper";
         row({ d });
+        const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
+                          L"A slow drift spares OLED screens");
+        ctls[m].options = { { L"vertical", L"Up and down" }, { L"both", L"Up, down and sideways" }, { L"off", L"Still" } };
+        row({ m });
         // The row's label is its note (never shown on its own); an error from the copy replaces the note.
         Item it;
         const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");

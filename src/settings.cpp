@@ -271,6 +271,9 @@ L"; Screensaver (copy Overlook.exe to Overlook.scr and install it): black (defau
 L"; wallpaper darkened by ScreensaverWallpaperDim % (0-90). Can differ per monitor.\r\n"
 L"ScreensaverBackground=black\r\n"
 L"ScreensaverWallpaperDim=50\r\n"
+L"; How the screensaver's clock moves to spare OLED screens: vertical (default: centred across,\r\n"
+L"; drifting slowly up and down), both (up, down and sideways), or off (still, in the centre).\r\n"
+L"ScreensaverDrift=vertical\r\n"
 L"\r\n"
 L"; Crossfade when the time changes, in milliseconds (0 = instant)\r\n"
 L"TransitionMs=500\r\n"
@@ -444,6 +447,7 @@ const KeyDef kKeys[] = {
     S(L"NightEnd", &St::nightEnd),
     X(L"ScreensaverBackground", &St::screensaverWallpaper, L"black", kMon),   // black | wallpaper
     N(L"ScreensaverWallpaperDim", &St::screensaverWallpaperDim, 0, 90),
+    S(L"ScreensaverDrift", &St::screensaverDrift),   // vertical | both | off
     B(L"Show", &St::show, kMon, kUnlisted),   // only mentioned in the default ini's comments
     B(L"UV", &St::uv),
     N(L"UVThreshold", &St::uvThreshold, 0, 20),
