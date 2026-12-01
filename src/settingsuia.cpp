@@ -231,7 +231,7 @@ public:
     IFACEMETHODIMP Select() override {
         const int i = Index();
         if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE;
-        link_->w->UiaFocus(i);
+        link_->w->UiaFocus(i, true);
         return S_OK;
     }
     IFACEMETHODIMP AddToSelection() override { return Select(); }

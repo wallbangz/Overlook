@@ -177,7 +177,7 @@ public:
     double SliderMax(int i) const;
     bool ToggleOn(int i) const;
     int CurrentPage() const { return page_; }
-    void UiaFocus(int i);
+    void UiaFocus(int i, bool select = false);         // select: a nav item's SelectionItem.Select, which also leaves a sub-page
     void UiaToggle(int i);
     void UiaInvoke(int i);
     void UiaSetRange(int i, double v);

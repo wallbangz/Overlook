@@ -1575,9 +1575,9 @@ int Window::CtlAtScreen(POINT pt) const {
     return HitTest(pt.x / scale_, pt.y / scale_);
 }
 
-void Window::UiaFocus(int i) {
+void Window::UiaFocus(int i, bool select) {
     if (i < 0 || !Shown(ctls[i])) return;
-    if (ctls[i].kind == Kind::NavItem && ctls[i].owner != page_) SetPage(ctls[i].owner);
+    if (ctls[i].kind == Kind::NavItem && (ctls[i].owner != page_ || (select && sub_ >= 0))) SetPage(ctls[i].owner);
     SetFocusCtl(i, true);
 }
 void Window::UiaToggle(int i) { if (ctls[i].enabled) Activate(i); }
