@@ -517,8 +517,10 @@ std::vector<SettingsBinding> Window::Bindings() {
         for (const Ctl& t : ctls) if (!dep.empty() && t.kind == Kind::Toggle && t.key == dep) b.sharedDependency = t.appWide;
         out.push_back(b);
     }
-    // Then with every toggle off, as on a monitor whose Show the weather line / Show what's playing is off.
+    // Then with every toggle off under "All monitors", as with Show the weather line off in [Clock]
+    // (a [Monitor ...] section may still turn it on and use the shared City).
     for (Ctl& c : ctls) if (c.kind == Kind::Toggle) c.value = L"0";
+    scope_ = 0;
     UpdateEnabled();
     size_t k = 0;
     for (const Ctl& c : ctls) if (!c.key.empty()) out[k++].editableTogglesOff = c.enabled;
@@ -717,13 +719,14 @@ void Window::UpdateEnabled() {
         }
         // App-wide controls stay editable for a monitor too: they always write [Clock] (Write), and
         // their subtitle says the value is shared (ShownDesc). One that depends on a per-monitor toggle
-        // (City on Show the weather line) isn't greyed by this monitor's toggle: other monitors use it.
+        // (City on Show the weather line) is never greyed by it, in any scope: a monitor may turn it on
+        // ([Clock] off, [Monitor 2] on) and use the shared value.
         if (!c.dependsOn.empty()) {
             const bool invert = c.dependsOn[0] == L'!';
             const std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn;
             for (size_t j = 0; j < ctls.size(); ++j)
                 if (ctls[j].key == key && ctls[j].kind == Kind::Toggle) {
-                    if (c.appWide && scope_ > 0 && !ctls[j].appWide) break;
+                    if (c.appWide && !ctls[j].appWide) break;
                     if (ToggleOn((int)j) == invert) c.enabled = false;
                     break;
                 }

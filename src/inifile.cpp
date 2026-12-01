@@ -678,7 +678,7 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         for (const SettingsBinding& b : ui) {
             app += b.appWide;
             if (!b.editableForMonitor) locked += " " + Narrow(b.key) + (b.appWide ? "(app-wide)" : "");
-            // ...even when that monitor's own toggle is off (City needs no Show the weather line there).
+            // ...and an app-wide one isn't greyed by a per-monitor toggle that is off (a monitor may turn it on).
             else if (b.appWide && !b.sharedDependency && !b.editableTogglesOff) locked += " " + Narrow(b.key) + "(app-wide, toggle off)";
         }
         r.Check(app > 0 && locked.empty(), "settings window: every control, including the " + std::to_string(app) +
