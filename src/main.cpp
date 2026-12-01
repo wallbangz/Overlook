@@ -668,28 +668,32 @@ void ShowDebugBadge(const Clock& c) {
                   c.cur.rc.top + c.cur.lay.g.lines.bottom + gap - c.winRc.top, (float)c.mon.dpi);
 }
 
-void Render(size_t i, bool animate) {
-    Clock& c = *g_clocks[i];
-    if (!c.hwnd) return;
-    Settings s = c.s;   // copy: the night opacity applies to this frame only
-    const MonitorInfo& mon = c.mon;
+// What a frame says, for the log (and, built below, its keys).
+struct FrameText {
+    std::wstring date, time, weather, media;
+    bool night = false, mediaPaused = false;
+};
+
+// The desktop clock's frame for settings `s0` on `mon`, laid out, placed and coloured, not yet drawn: f.lay,
+// f.rc, f.win, the colour and the keys. No window is touched (Render and the settings window's preview share
+// it). darkState: the auto-contrast choice so far (the hysteresis), updated.
+bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, int& darkState, Shown& f, FrameText& tx) {
+    Settings s = s0;   // copy: the night opacity applies to this frame only
     SYSTEMTIME t; GetLocalTime(&t);
 
-    const bool night = s.nightDim && IsNight(t, s);
-    if (night) s.opacity = s.nightOpacity;
-    const std::wstring date = FormatDate(t, s), time = FormatTime(t, s);
+    tx.night = s.nightDim && IsNight(t, s);
+    if (tx.night) s.opacity = s.nightOpacity;
+    tx.date = FormatDate(t, s);
+    tx.time = FormatTime(t, s);
     WeatherReading wr;
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
-    std::wstring weather;
-    bool mediaPaused = false;
-    const std::wstring media = MediaText(s, &mediaPaused);
-    Shown f;
-    if (!PrepareFitted(g_r, s, mon.dpi, date, time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
-                       f.lay, &weather, nullptr, media)) {
+    tx.media = MediaText(s, &tx.mediaPaused);
+    if (!PrepareFitted(g_r, s, mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
+                       f.lay, &tx.weather, nullptr, tx.media)) {
         Log(L"layout failed");
-        return;
+        return false;
     }
-    if (mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
+    if (tx.mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
     const ClockGeometry& g = f.lay.g;
 
     const double k = mon.dpi / 96.0;
@@ -701,18 +705,30 @@ void Render(size_t i, bool animate) {
 
     RECT ink = g.ink;
     OffsetRect(&ink, pos.x, pos.y);
-    ChooseColour(s, mon, ink, c.darkState, f.color, f.dark);
+    ChooseColour(s, mon, ink, darkState, f.color, f.dark);
     ApplyLegibility(s, LegibilityAt(s, mon, f.lay, pos, f.color, f.dark), f.lay);
-    if (c.darkState >= 0) c.darkState = f.dark ? 1 : 0;   // (the hysteresis follows a switch made for legibility)
+    if (darkState >= 0) darkState = f.dark ? 1 : 0;   // (the hysteresis follows a switch made for legibility)
 
     f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
     f.win = mon.rc;
-    f.hwnd = c.hwnd;
+    f.hwnd = hwnd;
     wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%u|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, g_styleGen, f.lay.legibility);
-    f.dateKey = date + col;
-    f.weatherKey = weather + col;
-    f.mediaKey = media + col + (mediaPaused ? L"|paused" : L"");
-    f.key = f.dateKey + L"|" + time + L"|" + weather + L"|" + f.mediaKey;   // (mediaKey carries the paused state)
+    f.dateKey = tx.date + col;
+    f.weatherKey = tx.weather + col;
+    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused" : L"");
+    f.key = f.dateKey + L"|" + tx.time + L"|" + tx.weather + L"|" + f.mediaKey;   // (mediaKey carries the paused state)
+    return true;
+}
+
+void Render(size_t i, bool animate) {
+    Clock& c = *g_clocks[i];
+    if (!c.hwnd) return;
+    const MonitorInfo& mon = c.mon;
+    Shown f;
+    FrameText tx;
+    if (!BuildDesktopFrame(c.s, mon, c.hwnd, c.darkState, f, tx)) return;
+    const ClockGeometry& g = f.lay.g;
+    const POINT pos{ f.rc.left, f.rc.top };
     // Same text, colour, style and place as what is on screen, or as a running transition is
     // heading to (e.g. a settings broadcast on unlock, or a second wallpaper notification during
     // the colour fade): nothing to draw, just keep the slot. Redrawing would cut the fade short.
@@ -726,7 +742,7 @@ void Render(size_t i, bool animate) {
     f.bmp = g_r.RenderFrame(f.lay, f.color, f.dark);
     if (!f.bmp) { Log(L"render failed"); return; }
 
-    const bool wantAnim = animate && s.transitionMs > 0 && c.cur.bmp && c.cur.hwnd == c.hwnd &&
+    const bool wantAnim = animate && c.s.transitionMs > 0 && c.cur.bmp && c.cur.hwnd == c.hwnd &&
                           c.cur.lay.dpi == f.lay.dpi && EqualRect(&c.cur.win, &f.win) && c.cur.key != f.key;
     StopAnimation(c);   // a running transition just jumps ahead to the new frame
     PlaceWindow(i);
@@ -741,9 +757,9 @@ void Render(size_t i, bool animate) {
         ShowSingle(c);
     }
     ShowDebugBadge(c);
-    Log(L"render %s %s on %s (%d dpi) at %d,%d %dx%d%s%s [%s] [%s]", date.c_str(), time.c_str(), mon.device.c_str(),
-        mon.dpi, pos.x, pos.y, g.width, g.height, night ? L" night" : L"", anim ? L" (transition)" : L"",
-        Private(weather).c_str(), Private(media).c_str());
+    Log(L"render %s %s on %s (%d dpi) at %d,%d %dx%d%s%s [%s] [%s]", tx.date.c_str(), tx.time.c_str(), mon.device.c_str(),
+        mon.dpi, pos.x, pos.y, g.width, g.height, tx.night ? L" night" : L"", anim ? L" (transition)" : L"",
+        Private(tx.weather).c_str(), Private(tx.media).c_str());
 }
 
 // ------------------------------------------------------------------ weather effects
@@ -966,6 +982,7 @@ void RenderAll(bool animate = false) {
     for (size_t i = 0; i < g_clocks.size(); ++i) Render(i, animate);
     UpdateEffects();
     if (!AnyAnimating()) TrimMemory();   // idle until the next minute: hand the pages back
+    SettingsWindowPreviewDirty();   // (the settings window's preview shows these frames)
 }
 
 // ------------------------------------------------------------------ when effects pause
@@ -1423,6 +1440,9 @@ void Refresh(bool animate) {
     ScheduleMinute();
 }
 
+bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& out);   // (below, with the screensaver code)
+void PreviewRelease();
+
 LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == g_msgTaskbarCreated && g_msgTaskbarCreated) {   // Explorer (re)started
         Log(L"TaskbarCreated");
@@ -1512,6 +1532,8 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         host.reloadMsg = WM_APP_RELOAD;
         host.monitors = SettingsMonitors;
         host.checkUpdates = CheckUpdatesNow;
+        host.preview = PreviewForSettings;
+        host.previewDone = PreviewRelease;
         OpenSettingsWindow(g_inst, host);
         return 0;
     }
@@ -1969,27 +1991,27 @@ POINT SaverDrift(const RECT& mon, const Settings& s) {
              (LONG)lround(0.06 * h * std::sin(tau * step / 37 + 1.0)) };
 }
 
-void SaverRender(Clock& c, bool animate) {
+// The screensaver's frame on `c` (its monitor, settings and backdrop), laid out, placed and coloured, not yet
+// drawn. noDrift: the preview's fixed place; noMedia: no now-playing line (the /p preview).
+bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     Settings s = c.s;
     SYSTEMTIME t; GetLocalTime(&t);
     if (s.nightDim && IsNight(t, s)) s.opacity = s.nightOpacity;
-    const std::wstring date = FormatDate(t, s), time = FormatTime(t, s);
+    tx.date = FormatDate(t, s);
+    tx.time = FormatTime(t, s);
     WeatherReading wr;
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
-    std::wstring weather;
-    bool mediaPaused = false;
-    const std::wstring media = g_saver.preview ? std::wstring() : MediaText(s, &mediaPaused);
-    Shown f;
-    if (!PrepareFitted(g_r, s, c.mon.dpi, date, time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
-                       f.lay, &weather, nullptr, media))
-        return;
-    if (mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
+    tx.media = noMedia ? std::wstring() : MediaText(s, &tx.mediaPaused);
+    if (!PrepareFitted(g_r, s, c.mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
+                       f.lay, &tx.weather, nullptr, tx.media))
+        return false;
+    if (tx.mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
     const ClockGeometry& g = f.lay.g;
     // ScreensaverPosition=centre: the whole block (date to the last line) centred on the screen;
     // =desktop: where the desktop clock sits (VerticalPosition, HorizontalOffset). Plus the drift,
     // kept on the screen.
     const int monW = c.mon.rc.right - c.mon.rc.left, monH = c.mon.rc.bottom - c.mon.rc.top;
-    const POINT d = g_saver.preview ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s);
+    const POINT d = noDrift ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s);
     POINT pos;
     if (_wcsicmp(s.screensaverPosition.c_str(), L"desktop") == 0) {
         const double k = c.mon.dpi / 96.0;   // the preview's dpi is scaled down with it
@@ -2025,14 +2047,21 @@ void SaverRender(Clock& c, bool animate) {
     f.win = c.mon.rc;
     f.hwnd = c.hwnd;
     wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, f.lay.legibility);
-    f.dateKey = date + col;
-    f.weatherKey = weather + col;
-    f.mediaKey = media + col + (mediaPaused ? L"|paused" : L"");
-    f.key = f.dateKey + L"|" + time + L"|" + weather + L"|" + f.mediaKey;
+    f.dateKey = tx.date + col;
+    f.weatherKey = tx.weather + col;
+    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused" : L"");
+    f.key = f.dateKey + L"|" + tx.time + L"|" + tx.weather + L"|" + f.mediaKey;
+    return true;
+}
+
+void SaverRender(Clock& c, bool animate) {
+    Shown f;
+    FrameText tx;
+    if (!SaverBuild(c, g_saver.preview, g_saver.preview, f, tx)) return;
     if (c.cur.bmp && c.cur.key == f.key && EqualRect(&c.cur.rc, &f.rc)) return;
     f.bmp = g_r.RenderFrame(f.lay, f.color, f.dark);
     if (!f.bmp) return;
-    const bool wantAnim = animate && s.transitionMs > 0 && c.cur.bmp && c.cur.lay.dpi == f.lay.dpi;
+    const bool wantAnim = animate && c.s.transitionMs > 0 && c.cur.bmp && c.cur.lay.dpi == f.lay.dpi;
     StopAnimation(c);
     Shown from = std::move(c.cur);
     c.cur = std::move(f);
@@ -2063,6 +2092,140 @@ void SaverBackdrop(Clock& c, const RECT& monRc, double k, int shiftY) {
 }
 
 void SaverRenderAll(bool animate) { for (auto& c : g_saver.clocks) SaverRender(*c, animate); }
+
+// ------------------------------------------------------------------ the settings window's live preview
+
+// What the weather effect is called in the preview's chip.
+const wchar_t* FxName(const weatherfx::Params& p) {
+    switch (p.kind) {
+    case weatherfx::Kind::Clouds: return L"Clouds";
+    case weatherfx::Kind::Rain: return p.lightning ? L"Thunderstorm" : p.icy ? L"Sleet" : L"Rain";
+    case weatherfx::Kind::Snow: return L"Snow";
+    case weatherfx::Kind::Fog: return L"Fog";
+    default: return L"";
+    }
+}
+
+// SettingsHost::preview: monitor `h` as the desktop clock (or, saver, the screensaver without its drift)
+// shows it, w x h px. The desktop's own frame is reused when its clock is on screen; otherwise (clock
+// switched off, or not drawn yet) the frame is built here, with no window involved.
+bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& out) {
+    const std::vector<Wanted> wanted = WantedClocks(true);
+    const Wanted* w = nullptr;
+    for (const Wanted& x : wanted) if (x.mon.handle == h) w = &x;
+    if (!w || !pw || !ph) return false;
+    const RECT& mrc = w->mon.rc;
+    WallpaperInfo wi;
+    const bool haveWall = WallpaperScene(mrc, wi);
+    ClockRenderer::PreviewScene scene;
+    scene.mon = scene.virt = mrc;
+    scene.bg = RGB(0x20, 0x20, 0x20);
+    if (haveWall) { scene.path = wi.path; scene.position = wi.position; scene.bg = wi.bg; scene.mon = wi.monitor; scene.virt = wi.virtualRect; }
+
+    ComPtr<ID2D1Bitmap1> bmp;
+    RECT frameRc{};
+    Shown local;
+    FrameText tx;
+    if (!saver) {
+        for (auto& c : g_clocks)
+            if (c->mon.handle == h && c->cur.bmp) { bmp = c->cur.bmp; frameRc = c->cur.rc; }
+        if (!bmp) {
+            int darkState = -1;
+            if (!BuildDesktopFrame(w->s, w->mon, nullptr, darkState, local, tx)) return false;
+            local.bmp = g_r.RenderFrame(local.lay, local.color, local.dark);
+            if (!local.bmp) return false;
+            bmp = local.bmp;
+            frameRc = local.rc;
+        }
+        Clock tmp;   // the effect this monitor would show (the clock itself may be off)
+        tmp.mon = w->mon;
+        tmp.s = w->s;
+        const weatherfx::Params p = FxParamsFor(tmp);
+        if (p.kind != weatherfx::Kind::None) out.effect = FxName(p);
+    } else {
+        Clock tmp;
+        tmp.mon = w->mon;
+        tmp.s = w->s;
+        if (w->s.screensaverWallpaper && haveWall) {   // the wallpaper, darkened; the colour is judged against it
+            tmp.wall = true;
+            tmp.wallScene = wi;
+            tmp.wallDim = w->s.screensaverWallpaperDim / 100.0;
+            tmp.wallK = 1;
+            tmp.wallRc = mrc;
+            scene.dim = tmp.wallDim;
+        } else {   // light text on black
+            scene.path.clear();
+            scene.bg = 0;
+        }
+        if (!SaverBuild(tmp, true, false, local, tx)) return false;
+        local.bmp = g_r.RenderFrame(local.lay, local.color, local.dark);
+        if (!local.bmp) return false;
+        bmp = local.bmp;
+        frameRc = local.rc;
+    }
+    const std::vector<ClockRenderer::ScenePart> parts{ { bmp.Get(), { (float)(frameRc.left - mrc.left), (float)(frameRc.top - mrc.top) }, 1.f } };
+    if (!g_r.RenderPreview(scene, { (LONG)pw, (LONG)ph }, parts, out.pbgra, out.pitch)) return false;
+    out.w = pw;
+    out.h = ph;
+    return true;
+}
+
+void PreviewRelease() { g_r.ReleasePreview(); }
+
+// --settings-shot: the same with made-up content (a neutral clock, 18 degrees, a made-up track) over
+// --wallpaper <image> or a neutral gradient; nothing is read from the desktop or the ini.
+ClockRenderer* g_shotRenderer;
+std::wstring g_shotWallpaper;
+
+bool PreviewForShot(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& out) {
+    if (!g_shotRenderer || !pw || !ph) return false;
+    ClockRenderer& r = *g_shotRenderer;
+    const bool second = h == (HMONITOR)2;
+    const RECT mrc = second ? RECT{ 2560, 0, 5120, 1440 } : RECT{ 0, 0, 2560, 1440 };
+    const UINT dpi = 120;
+    Settings s;
+    if (second) { s.hour24 = false; s.opacity = 60; }
+    SYSTEMTIME t{};
+    t.wYear = 2026; t.wMonth = 12; t.wDayOfWeek = 2; t.wDay = 1; t.wHour = 10; t.wMinute = 9;
+    WeatherReading wr;
+    wr.valid = true;
+    wr.place = L"Oslo";
+    wr.temp = 18; wr.high = 21; wr.low = 12;
+    wr.code = 3;
+    GetSystemTimeAsFileTime(&wr.fetchedUtc);
+    std::wstring media(1, icon::Music);
+    media += L" Field Notes — Low Tide";
+    FrameLayout lay;
+    if (!PrepareFitted(r, s, dpi, FormatDate(t, s), FormatTime(t, s), &wr, NowUtc(), false, lay, nullptr, nullptr, media)) return false;
+    const ClockGeometry& g = lay.g;
+    const int monW = mrc.right - mrc.left, monH = mrc.bottom - mrc.top;
+    POINT pos;
+    if (saver && _wcsicmp(s.screensaverPosition.c_str(), L"desktop") != 0)
+        pos = { mrc.left + monW / 2 - g.anchorX, mrc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 };
+    else
+        pos = { mrc.left + (LONG)lround(monW / 2.0 + s.horizontalOffset * dpi / 96.0) - g.anchorX,
+                mrc.top + (LONG)lround(monH * s.verticalPos / 100.0) - g.anchorY };
+    bool dark = false;
+    if (!saver && !g_shotWallpaper.empty()) {   // dark text on a light picture, as Auto-contrast would
+        RECT ink = g.ink;
+        OffsetRect(&ink, pos.x - mrc.left, pos.y - mrc.top);
+        WallpaperSample ws;
+        dark = r.SampleImage(g_shotWallpaper, { monW, monH }, ink, ws) && ws.lightness > s.brightThreshold;
+    }
+    ComPtr<ID2D1Bitmap1> bmp = r.RenderFrame(lay, dark ? s.darkColor : s.color, dark);
+    if (!bmp) return false;
+    ClockRenderer::PreviewScene scene;
+    scene.mon = scene.virt = mrc;
+    scene.path = g_shotWallpaper;
+    scene.gradient = g_shotWallpaper.empty();
+    if (saver) scene.dim = s.screensaverWallpaperDim / 100.0;
+    const std::vector<ClockRenderer::ScenePart> parts{ { bmp.Get(), { (float)(pos.x - mrc.left), (float)(pos.y - mrc.top) }, 1.f } };
+    if (!r.RenderPreview(scene, { (LONG)pw, (LONG)ph }, parts, out.pbgra, out.pitch)) return false;
+    out.w = pw;
+    out.h = ph;
+    if (!saver) out.effect = L"Rain";
+    return true;
+}
 
 void SaverScheduleMinute() {
     if (g_saver.windows.empty()) return;
@@ -2278,12 +2441,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     if (const wchar_t* t = wcsstr(cmdLine, L"--settings-shot")) {   // --settings-shot <folder> [--light]: the settings window's pages as PNGs
         std::wstring dir = t + wcslen(L"--settings-shot");
         bool light = false;
+        auto trim = [](std::wstring& v) {
+            while (!v.empty() && (iswspace(v.front()) || v.front() == L'"')) v.erase(v.begin());
+            while (!v.empty() && (iswspace(v.back()) || v.back() == L'"')) v.pop_back();
+        };
+        std::wstring wall;
+        if (const size_t w = dir.find(L"--wallpaper"); w != std::wstring::npos) {   // the preview's backdrop: this image
+            wall = dir.substr(w + wcslen(L"--wallpaper"));
+            dir.erase(w);
+            if (const size_t l = wall.find(L"--light"); l != std::wstring::npos) { light = true; wall.erase(l, wcslen(L"--light")); }
+            trim(wall);
+        }
         if (const size_t l = dir.find(L"--light"); l != std::wstring::npos) { light = true; dir.erase(l, wcslen(L"--light")); }
-        while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
-        while (!dir.empty() && (iswspace(dir.back()) || dir.back() == L'"')) dir.pop_back();
+        trim(dir);
         if (dir.empty()) dir = DataDir();
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        const int rc = RunSettingsShot(dir, light);
+        int rc;
+        {
+            ClockRenderer r;   // local: released before CoUninitialize
+            g_shotWallpaper = wall;
+            g_shotRenderer = r.Init() ? &r : nullptr;
+            rc = RunSettingsShot(dir, light, PreviewForShot);
+            g_shotRenderer = nullptr;
+        }
         CoUninitialize();
         return rc;
     }

@@ -15,15 +15,27 @@ struct SettingsMonitor {
     bool showOff = false;     // Show=0 in a [Monitor ...] section
 };
 
+// What the host gives back for the live preview: the monitor drawn at the pixel size asked for.
+struct SettingsPreview {
+    std::vector<BYTE> pbgra;   // premultiplied BGRA, w x h
+    UINT w = 0, h = 0, pitch = 0;
+    std::wstring effect;       // desktop: the weather effect that is on but can't be shown here ("Rain"), else empty
+};
+
 struct SettingsHost {
     HWND ctl = nullptr;       // gets reloadMsg after each write
     UINT reloadMsg = 0;
     std::vector<SettingsMonitor> (*monitors)() = nullptr;
     void (*checkUpdates)() = nullptr;   // About page: "Check for updates" (the result arrives as a reload)
+    // Look and Screensaver pages: the clock on mon (screensaver: as the screensaver shows it) at w x h px.
+    // Called on the UI thread, never while building controls; false = nothing to show.
+    bool (*preview)(HMONITOR mon, bool screensaver, UINT w, UINT h, SettingsPreview& out) = nullptr;
+    void (*previewDone)() = nullptr;    // the window closed: free what the preview kept
 };
 
 void OpenSettingsWindow(HINSTANCE inst, const SettingsHost& host);   // or brings the open one forward
 void SettingsWindowReloaded();   // the clock (re)loaded the ini: refresh the shown values
+void SettingsWindowPreviewDirty();   // the clocks were redrawn (or the minute changed): redraw the preview
 void CloseSettingsWindow();
 
 // For --ini-test: every control bound to an ini key, as BuildControls makes it (no window is opened).
@@ -39,4 +51,5 @@ std::vector<SettingsBinding> SettingsWindowBindings();
 
 // --settings-shot <folder> [--light]: every page of the window (and its monitor-scope variants) as
 // PNGs at 125 % scale, offscreen, with made-up content; nothing is read from or written to the ini.
-int RunSettingsShot(const std::wstring& dir, bool light);
+// preview: draws the Look and Screensaver pages' live preview (as SettingsHost::preview does).
+int RunSettingsShot(const std::wstring& dir, bool light, bool (*preview)(HMONITOR, bool, UINT, UINT, SettingsPreview&));

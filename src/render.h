@@ -134,6 +134,22 @@ public:
     struct SceneWall { std::wstring path; float opacity = 1; };                       // drawn in order
     bool SaveScene(const std::wstring& path, SIZE mon, const std::vector<SceneWall>& walls, int position, COLORREF bg,
                    const std::vector<ScenePart>& parts, float scale);
+    // The settings window's live preview: a monitor as the desktop (or the screensaver) shows it,
+    // scaled to `px`: the wallpaper (all position modes, `dim` darkens it; no image = the colour alone,
+    // `gradient` = a neutral made-up backdrop for --settings-shot) with the frames drawn on top (parts: bitmap
+    // from RenderFrame, pos in monitor px). Read back as premultiplied BGRA, `pitch` bytes a row. The
+    // decoded wallpaper is kept (keyed by path, file time, mode and size) until ReleasePreview.
+    struct PreviewScene {
+        std::wstring path;                     // "" = no image
+        int position = 4;                      // DESKTOP_WALLPAPER_POSITION
+        COLORREF bg = 0;
+        RECT mon{}, virt{};                    // as the wallpaper reports them (WallpaperInfo)
+        double dim = 0;                        // 0..1
+        bool gradient = false;
+    };
+    bool RenderPreview(const PreviewScene& scene, SIZE px, const std::vector<ScenePart>& parts,
+                       std::vector<BYTE>& pbgra, UINT& pitch);
+    void ReleasePreview() { previewCache_ = PreviewCache(); }
     // The average colour and lightness of an image filling a monitor of size mon, over rc (px).
     bool SampleImage(const std::wstring& path, SIZE mon, const RECT& rc, struct WallpaperSample& out);
 
@@ -170,7 +186,9 @@ private:
     struct BackdropImage { ComPtr<ID2D1Bitmap1> bmp; double L = 0, T = 0, R = 0, B = 0; bool tile = false; };   // ShowBackdrop
     bool LoadBackdrop(const std::wstring& path, int position, const RECT& mon, const RECT& virt, double k, POINT shift,
                       BackdropImage& out);
-    void PaintBackdrop(ID2D1DeviceContext* dc, const BackdropImage& img, COLORREF bg, SIZE size, double dim);
+    void PaintBackdrop(ID2D1DeviceContext* dc, const BackdropImage& img, COLORREF bg, SIZE size, double dim, bool gradient = false);
+    struct PreviewCache { std::wstring key; BackdropImage img; };   // RenderPreview: the wallpaper as drawn last time
+    PreviewCache previewCache_;
     struct Image { std::wstring path; UINT w = 0, h = 0; std::vector<BYTE> px; };   // decoded, PBGRA
     std::vector<Image> images_;   // --preview / --demo backgrounds
     const Image* DecodeImage(const std::wstring& path);

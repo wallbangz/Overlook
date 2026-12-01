@@ -28,8 +28,8 @@ namespace sw {
 namespace {
 
 const wchar_t kClass[] = L"OverlookSettings";
-enum : UINT_PTR { TIMER_SLIDER = 1 };
-enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42 };   // (+41: UI Automation Invoke)
+enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2 };
+enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP_PREVIEW = WM_APP + 43 };   // (+41: UI Automation Invoke)
 
 // Left pane and content geometry, DIPs.
 const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, kCardGap = 4, kPad = 16;
@@ -1171,6 +1171,7 @@ void Window::SetScope(int s) {
     ctls[0].value = std::to_wstring(s);
     LoadValues();
     NotifyValue(0);
+    RequestPreview();   // another monitor's clock
 }
 
 // ================================================================== values for display and UIA
@@ -1600,6 +1601,7 @@ void Window::Layout() {
     const D2D1_RECT_F cr = ContentRect();
     scrollMax_ = std::max(0.f, Cur().height - (cr.bottom - cr.top));
     scroll_ = std::clamp(scroll_, 0.f, scrollMax_);
+    CheckPreviewSize();
 }
 
 void Window::LayoutPage(Page& p) {
@@ -1943,15 +1945,7 @@ void Window::DrawContent() {
                      { tx, r.top + 44, r.right, r.top + 64 }, t_.text);
             continue;
         }
-        if (it.noteKind == kPreview) {   // placeholder: the live preview's bezel (drawn by a later stage)
-            const D2D1_RECT_F bz{ r.left, r.top, std::min(r.left + 440, r.right), r.top + 262 };   // (never wider than the column)
-            FillRound(bz, 12, Rgb(10, 10, 11));
-            FillRound(Inflate(bz, -7, -7), 6, Rgb(28, 28, 38));
-            if (r.right - bz.right > 120)
-                DrawText(L"Live preview", body_.Get(), { bz.right + 22, bz.bottom - 40, r.right, bz.bottom - 8 }, t_.text2,
-                         DWRITE_TEXT_ALIGNMENT_LEADING, false);
-            continue;
-        }
+        if (it.noteKind == kPreview) { DrawPreview(r); continue; }
         if (it.ctls.empty()) {
             if (it.inExp)   // a paragraph inside an expander
                 DrawText(it.note, caption_.Get(), { r.left + kIconCol, r.top + 12, r.right - kPad, r.bottom - 12 }, t_.text2,
@@ -2645,6 +2639,8 @@ void Window::SetPage(int p) {
             if (ctls[i].kind == Kind::NavItem && ctls[i].owner == p) focus_ = (int)i;
     NotifyFocus();
     Invalidate();
+    RequestPreview();
+    ArmPreviewTimer();
 }
 
 void Window::ScrollTo(float y) {
@@ -2929,6 +2925,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         BuildControls();
         LoadValues();
         focus_ = -1;
+        RequestPreview();
         return 0;
     }
     case WM_SIZE: {
@@ -2959,6 +2956,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         Layout();
         Invalidate();
+        RequestPreview();   // (the picture is asked for in device pixels)
         return 0;
     }
     case WM_SETTINGCHANGE:
@@ -3029,6 +3027,10 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_TIMER:
         if (wp == TIMER_SLIDER && drag_ < 0) CommitSlider();
+        else if (wp == TIMER_PREVIEW) { RequestPreview(); ArmPreviewTimer(); }   // the minute changed
+        return 0;
+    case WM_APP_PREVIEW:
+        UpdatePreview();
         return 0;
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
         if (msg == WM_SYSKEYDOWN && wp != VK_DOWN && wp != VK_LEFT) break;   // Alt+F4 etc. (Alt+Left: back)
@@ -3067,6 +3069,9 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (sliderPending_) CommitSlider();
         if (editing_ >= 0) EndEdit(true);
         KillTimer(hwnd, TIMER_SLIDER);
+        KillTimer(hwnd, TIMER_PREVIEW);
+        prev_ = Preview();
+        if (host_.previewDone) host_.previewDone();
         UiaDetach(*this);
         return 0;
     }
@@ -3128,7 +3133,157 @@ RECT Window::Placement() {
     return RECT{ x, y, x + w, y + h };
 }
 
+// ================================================================== live preview
+
+// The Look page shows the desktop clock as it is on its monitor, the Screensaver page the screensaver. The
+// host draws the picture (a monitor, wallpaper and clock, at exactly the pixel size asked for) and this
+// window shows it in a monitor-shaped bezel on whole device pixels, with a caption beside it. It is asked
+// for after the window opens (a placeholder bezel shows until then), and again, coalesced into one posted
+// message, after each reload and redraw of the clocks, when the scope or page changes, on the minute, and
+// when the size changes (resize, DPI).
+int Window::PreviewKind() const {
+    if (sub_ >= 0) return 0;
+    return page_ == 1 ? 1 : page_ == kSaverPage ? 2 : 0;
+}
+
+const MonitorInfo* Window::PreviewMonitor() const {
+    if (scope_ >= 0 && scope_ < (int)scopes_.size()) {
+        const int m = scopes_[scope_].mon;
+        if (m >= 0 && m < (int)monitors_.size()) return &monitors_[m].mon;
+    }
+    for (auto& m : monitors_) if (m.mon.primary) return &m.mon;
+    return monitors_.empty() ? nullptr : &monitors_[0].mon;
+}
+
+std::wstring Window::PreviewName() const {
+    const MonitorInfo* m = PreviewMonitor();
+    if (!m) return L"Monitor";
+    if (m->primary) return L"Primary monitor";
+    return m->name.empty() ? m->device : m->name;
+}
+
+const Item* Window::PreviewItem() const {
+    for (auto& it : Cur().items) if (it.noteKind == kPreview && !Empty(it.rc)) return &it;
+    return nullptr;
+}
+
+// The bezel (7 DIP of near-black frame, outside radius 12, inside 6) bottom-left in the item's rect `r`,
+// around the monitor's aspect fitted into 248 DIP tall and at most 440 DIP wide, all on whole device pixels.
+bool Window::PreviewGeo(const D2D1_RECT_F& r, PrevGeo& g) const {
+    if (Empty(r)) return false;
+    const float pad = std::round(7 * scale_);   // device px
+    const float avail = r.right - r.left;
+    float bezW = std::min(440.f, avail);
+    if (avail - bezW < 22 + 150) bezW = std::min(bezW, std::max(240.f, avail - 22 - 150));   // room for the caption
+    const float maxW = std::max(40.f, bezW - 2 * pad / scale_), maxH = 248;
+    double mw = 16, mh = 9;
+    if (const MonitorInfo* m = PreviewMonitor()) {
+        mw = std::max(1L, m->rc.right - m->rc.left);
+        mh = std::max(1L, m->rc.bottom - m->rc.top);
+    }
+    float w = maxW, h = (float)(w * mh / mw);
+    if (h > maxH) { h = maxH; w = (float)(h * mw / mh); }
+    g.pw = (UINT)std::max(1L, lround(w * scale_));
+    g.ph = (UINT)std::max(1L, lround(h * scale_));
+    const float L = std::round(r.left * scale_), B = std::round(r.bottom * scale_);
+    const float bw = g.pw + 2 * pad, bh = g.ph + 2 * pad;
+    g.bezel = { L / scale_, (B - bh) / scale_, (L + bw) / scale_, B / scale_ };
+    g.screen = { (L + pad) / scale_, (B - bh + pad) / scale_, (L + pad + g.pw) / scale_, (B - pad) / scale_ };
+    return true;
+}
+
+void Window::RequestPreview() {
+    if (!hwnd || !host_.preview || previewPosted_ || !PreviewKind()) return;
+    previewPosted_ = true;
+    PostMessageW(hwnd, WM_APP_PREVIEW, 0, 0);
+}
+
+void Window::UpdatePreview() {
+    previewPosted_ = false;
+    const int kind = PreviewKind();
+    const Item* it = PreviewItem();
+    const MonitorInfo* mon = PreviewMonitor();
+    PrevGeo g;
+    if (!kind || !it || !mon || !host_.preview || !PreviewGeo(it->rc, g)) return;
+    SettingsPreview out;
+    if (!host_.preview(mon->handle, kind == 2, g.pw, g.ph, out) || !out.w || !out.h || out.pbgra.size() < (size_t)out.pitch * out.h)
+        return;   // (what was shown stays, if it still fits)
+    prev_.bits = std::move(out.pbgra);
+    prev_.w = out.w; prev_.h = out.h; prev_.pitch = out.pitch;
+    prev_.kind = kind;
+    prev_.mon = mon->handle;
+    prev_.effect = out.effect;
+    prev_.bmp.Reset();
+    Invalidate();
+}
+
+void Window::CheckPreviewSize() {
+    const Item* it = PreviewItem();
+    PrevGeo g;
+    if (it && host_.preview && PreviewGeo(it->rc, g) && (g.pw != prev_.w || g.ph != prev_.h)) RequestPreview();
+}
+
+void Window::ArmPreviewTimer() {   // just past the minute, as the clock's own timer is
+    if (!hwnd) return;
+    if (!PreviewKind() || !host_.preview) { KillTimer(hwnd, TIMER_PREVIEW); return; }
+    SYSTEMTIME t; GetLocalTime(&t);
+    SetTimer(hwnd, TIMER_PREVIEW, (UINT)((59 - t.wSecond) * 1000 + (1000 - t.wMilliseconds) + 200), nullptr);
+}
+
+void Window::DrawPreview(const D2D1_RECT_F& r) {
+    PrevGeo g;
+    if (!PreviewGeo(r, g)) return;
+    const MonitorInfo* mon = PreviewMonitor();
+    const int kind = PreviewKind();
+    const bool have = !prev_.bits.empty() && prev_.kind == kind && prev_.mon == (mon ? mon->handle : nullptr);
+    const float px = 1 / scale_;
+    StrokeRound(Inflate(g.bezel, px, px), 13, t_.contrast ? t_.text : t_.cardStroke);
+    FillRound(g.bezel, 12, Rgb(10, 10, 11));
+    bool drawn = false;
+    if (have) {
+        if (!prev_.bmp)
+            rt_->CreateBitmap(D2D1::SizeU(prev_.w, prev_.h), prev_.bits.data(), prev_.pitch,
+                              D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), dpi_, dpi_),
+                              &prev_.bmp);
+        if (prev_.bmp) {   // 1 bitmap px = 1 device px when it is the size asked for (a stale size is stretched until the new one arrives)
+            const bool exact = prev_.w == g.pw && prev_.h == g.ph;
+            const float sx = (g.screen.right - g.screen.left) / (prev_.w / scale_), sy = (g.screen.bottom - g.screen.top) / (prev_.h / scale_);
+            ComPtr<ID2D1BitmapBrush> br;
+            rt_->CreateBitmapBrush(prev_.bmp.Get(),
+                D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
+                                            exact ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
+                D2D1::BrushProperties(1.f, D2D1::Matrix3x2F::Scale(sx, sy) * D2D1::Matrix3x2F::Translation(g.screen.left, g.screen.top)), &br);
+            if (br) {
+                rt_->FillRoundedRectangle(D2D1::RoundedRect(g.screen, 6, 6), br.Get());
+                drawn = true;
+            }
+        }
+    }
+    if (!drawn) FillRound(g.screen, 6, Rgb(28, 28, 38));   // placeholder until the first picture arrives
+
+    // The caption, bottom-aligned with the bezel: the monitor, what this is, and the effect chip.
+    const float x0 = g.bezel.right + 22, w = r.right - x0;
+    if (w < 100) return;
+    const std::wstring desc = kind == 2 ? L"Screensaver preview, without the drift." : L"Live preview on this monitor's wallpaper.";
+    const std::wstring chip = kind == 1 && have && !prev_.effect.empty() ? prev_.effect + L" effect on, not shown here" : std::wstring();
+    float y = g.bezel.bottom - 2;
+    if (!chip.empty()) {
+        const float cw = std::min(w, 10 + 12 + 6 + TextWidth(chip, caption_.Get()) + 10);
+        const D2D1_RECT_F cr{ x0, y - 24, x0 + cw, y };
+        FillRound(cr, 12, t_.selFill);
+        const wchar_t cloud[2] = { 0xE753, 0 };
+        DrawText(cloud, iconSmall_.Get(), { x0 + 10, cr.top, x0 + 22, cr.bottom }, t_.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        DrawText(chip, caption_.Get(), { x0 + 28, cr.top, x0 + cw - 6, cr.bottom }, t_.text, DWRITE_TEXT_ALIGNMENT_LEADING, true);
+        y -= 24 + 6;
+    }
+    const float dh = TextHeight(dw_.Get(), desc, caption_.Get(), w);
+    DrawText(desc, caption_.Get(), { x0, y - dh, x0 + w, y }, t_.text2, DWRITE_TEXT_ALIGNMENT_LEADING, false);
+    y -= dh + 6;
+    DrawText(PreviewName(), body_.Get(), { x0, y - 20, x0 + w, y }, t_.text);
+}
+
 void Window::Reloaded() {
+    RequestPreview();   // (also while a slider is dragged: the picture follows each commit)
     if (sliderPending_ || drag_ >= 0) return;   // our own write is on its way back
     LoadValues();
 }
@@ -3258,6 +3413,8 @@ int Window::Shot(const std::wstring& dir, bool light) {
         Layout();
         h_ = std::max(720.f, kTitleH + Cur().height + (debug_ ? kFooterH : 0));
         Layout();
+        prev_ = Preview();
+        UpdatePreview();   // (synchronously: the picture is part of the shot)
         const UINT pw = (UINT)std::lround(w_ * scale_), ph = (UINT)std::lround(h_ * scale_);
         ComPtr<IWICBitmap> bmp;
         ResetTarget();
@@ -3299,6 +3456,10 @@ void SettingsWindowReloaded() {
     if (sw::g_win && sw::g_win->hwnd) sw::g_win->Reloaded();
 }
 
+void SettingsWindowPreviewDirty() {
+    if (sw::g_win && sw::g_win->hwnd) sw::g_win->RequestPreview();
+}
+
 void CloseSettingsWindow() {
     if (sw::g_win && sw::g_win->hwnd) DestroyWindow(sw::g_win->hwnd);
 }
@@ -3308,9 +3469,10 @@ std::vector<SettingsBinding> SettingsWindowBindings() {
     return w.Bindings();
 }
 
-int RunSettingsShot(const std::wstring& dir, bool light) {
+int RunSettingsShot(const std::wstring& dir, bool light, bool (*preview)(HMONITOR, bool, UINT, UINT, SettingsPreview&)) {
     SettingsHost host;
     host.monitors = sw::ShotSettingsMonitors;
+    host.preview = preview;
     sw::Window w(nullptr, host);
     return w.Shot(dir, light);
 }

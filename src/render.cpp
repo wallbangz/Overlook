@@ -692,6 +692,65 @@ bool ClockRenderer::SaveScene(const std::wstring& path, SIZE mon, const std::vec
     return SavePng(target.Get(), W, H, 96.f, path);
 }
 
+bool ClockRenderer::RenderPreview(const PreviewScene& scene, SIZE px, const std::vector<ScenePart>& parts,
+                                  std::vector<BYTE>& pbgra, UINT& pitch) {
+    if (px.cx <= 0 || px.cy <= 0 || px.cx > 8192 || px.cy > 8192) return false;
+    if (!dcomp_ && !CreateDevices()) return false;
+    const double monW = std::max(1L, scene.mon.right - scene.mon.left);
+    const double k = px.cx / monW;   // preview px per monitor px
+    // The wallpaper, decoded once for this file (and its time), mode and size.
+    FILETIME mt{};
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!scene.path.empty() && GetFileAttributesExW(scene.path.c_str(), GetFileExInfoStandard, &fad)) mt = fad.ftLastWriteTime;
+    wchar_t tail[192];
+    swprintf_s(tail, L"|%d|%08X|%ld,%ld,%ld,%ld|%ld,%ld,%ld,%ld|%ldx%ld|%08X%08X", scene.position, (unsigned)scene.bg, scene.mon.left,
+               scene.mon.top, scene.mon.right, scene.mon.bottom, scene.virt.left, scene.virt.top, scene.virt.right, scene.virt.bottom,
+               px.cx, px.cy, mt.dwHighDateTime, mt.dwLowDateTime);
+    const std::wstring key = scene.path + tail;
+    if (previewCache_.key != key) {
+        previewCache_ = PreviewCache();
+        previewCache_.key = key;
+        BackdropImage img;
+        if (!scene.path.empty() && LoadBackdrop(scene.path, scene.position, scene.mon, scene.virt, k, POINT{ 0, 0 }, img))
+            previewCache_.img = img;   // (unreadable: the colour alone)
+    }
+    const UINT W = (UINT)px.cx, H = (UINT)px.cy;
+    const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
+    ComPtr<ID2D1Bitmap1> target;
+    if (FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, bp, &target))) return false;
+    offDc_->SetTarget(target.Get());
+    offDc_->SetDpi(96.f, 96.f);
+    offDc_->SetTransform(D2D1::Matrix3x2F::Identity());
+    offDc_->BeginDraw();
+    PaintBackdrop(offDc_.Get(), previewCache_.img, scene.bg, px, scene.dim, scene.gradient);
+    offDc_->SetTransform(D2D1::Matrix3x2F::Scale((float)k, (float)k));   // monitor px -> preview px
+    for (const ScenePart& p : parts) {
+        if (!p.bmp || p.opacity <= 0) continue;
+        const D2D1_SIZE_U s = p.bmp->GetPixelSize();
+        const D2D1_RECT_F dst = D2D1::RectF(p.pos.x, p.pos.y, p.pos.x + (float)s.width, p.pos.y + (float)s.height);
+        offDc_->DrawBitmap(p.bmp, &dst, p.opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
+    }
+    const HRESULT hr = offDc_->EndDraw();
+    offDc_->SetTarget(nullptr);
+    offDc_->SetTransform(D2D1::Matrix3x2F::Identity());
+    if (FAILED(hr)) { Log(L"preview draw failed 0x%08X", hr); return false; }
+    // Read back through a CPU-readable copy.
+    const D2D1_BITMAP_PROPERTIES1 rp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
+    ComPtr<ID2D1Bitmap1> cpu;
+    if (FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, rp, &cpu)) || FAILED(cpu->CopyFromBitmap(nullptr, target.Get(), nullptr)))
+        return false;
+    D2D1_MAPPED_RECT mr{};
+    if (FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mr))) return false;
+    pitch = W * 4;
+    pbgra.resize((size_t)pitch * H);
+    for (UINT y = 0; y < H; ++y) memcpy(pbgra.data() + (size_t)y * pitch, mr.bits + (size_t)y * mr.pitch, pitch);
+    cpu->Unmap();
+    return true;
+}
+
 bool ClockRenderer::SavePng(ID2D1Bitmap1* target, UINT W, UINT H, float dpi, const std::wstring& path) {
     // Read the pixels back through a CPU-readable copy.
     const D2D1_BITMAP_PROPERTIES1 rp = D2D1::BitmapProperties1(
@@ -970,10 +1029,31 @@ bool ClockRenderer::LoadBackdrop(const std::wstring& path, int position, const R
 }
 
 // The background colour, the image over it and the darkening, into a dc whose origin is the surface's.
-void ClockRenderer::PaintBackdrop(ID2D1DeviceContext* dc, const BackdropImage& img, COLORREF bg, SIZE size, double dim) {
+void ClockRenderer::PaintBackdrop(ID2D1DeviceContext* dc, const BackdropImage& img, COLORREF bg, SIZE size, double dim, bool gradient) {
     const D2D1_RECT_F all = D2D1::RectF(0, 0, (float)size.cx, (float)size.cy);
     dc->PushAxisAlignedClip(all, D2D1_ANTIALIAS_MODE_ALIASED);
     dc->Clear(D2D1::ColorF(GetRValue(bg) / 255.f, GetGValue(bg) / 255.f, GetBValue(bg) / 255.f));
+    if (gradient) {   // --settings-shot: a made-up deep-blue wallpaper with two soft glows
+        const float w = (float)size.cx, h = (float)size.cy;
+        auto fill = [&](ID2D1Brush* b) { dc->FillRectangle(all, b); };
+        auto rgb = [](int r, int g, int b, float a = 1.f) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a); };
+        const D2D1_GRADIENT_STOP base[] = { { 0.f, rgb(0x0F, 0x11, 0x33) }, { 0.55f, rgb(0x1B, 0x15, 0x50) }, { 1.f, rgb(0x0B, 0x0A, 0x22) } };
+        ComPtr<ID2D1GradientStopCollection> sc;
+        ComPtr<ID2D1LinearGradientBrush> lin;
+        if (SUCCEEDED(dc->CreateGradientStopCollection(base, 3, &sc)) &&
+            SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({ w * 0.4f, 0 }, { w * 0.6f, h }), sc.Get(), &lin)))
+            fill(lin.Get());
+        auto glow = [&](float cx, float cy, float rx, float ry, D2D1_COLOR_F c) {
+            const D2D1_GRADIENT_STOP st[] = { { 0.f, c }, { 1.f, D2D1::ColorF(c.r, c.g, c.b, 0.f) } };
+            ComPtr<ID2D1GradientStopCollection> gc;
+            ComPtr<ID2D1RadialGradientBrush> rad;
+            if (SUCCEEDED(dc->CreateGradientStopCollection(st, 2, &gc)) &&
+                SUCCEEDED(dc->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({ cx, cy }, { 0, 0 }, rx, ry), gc.Get(), &rad)))
+                fill(rad.Get());
+        };
+        glow(w * 0.82f, h * 0.18f, w * 0.6f, h * 0.45f, rgb(0x4A, 0x2F, 0x9A));
+        glow(w * 0.12f, h * 0.88f, w * 0.55f, h * 0.40f, rgb(0x8A, 0x34, 0x66));
+    }
     if (img.bmp && img.tile) {
         ComPtr<ID2D1BitmapBrush> brush;
         const D2D1_BITMAP_BRUSH_PROPERTIES bbp = D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_WRAP, D2D1_EXTEND_MODE_WRAP,

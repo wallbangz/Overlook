@@ -168,6 +168,7 @@ public:
     ~Window();
     bool Create();
     void Reloaded();
+    void RequestPreview();                             // redraw the live preview soon (coalesced)
     static HMONITOR TargetMonitor();                   // where the window opens
     static RECT Placement();                           // ... and its rectangle there, physical px
     std::vector<SettingsBinding> Bindings();           // --ini-test: builds the controls, no window
@@ -211,7 +212,7 @@ private:
     void DrawGroup(const Page& p, const Item& header, float dy);   // an open expander's card
     bool HasFocus() const { return shot_ || GetFocus() == hwnd; }
     std::wstring StripText(const Item& it) const;      // a row's bottom strip, "" = none
-    void ResetTarget() { rt_.Reset(); hwndRt_.Reset(); brush_.Reset(); }
+    void ResetTarget() { rt_.Reset(); hwndRt_.Reset(); brush_.Reset(); prev_.bmp.Reset(); }
     void DrawPane();
     void DrawContent();
     void DrawCtl(int i, bool inContent);
@@ -228,6 +229,17 @@ private:
     bool CreateTarget();
     void CreateFonts();
     void LoadTheme();
+    // live preview (Look and Screensaver pages)
+    struct PrevGeo { D2D1_RECT_F bezel{}, screen{}; UINT pw = 0, ph = 0; };   // DIPs on whole device px; the size to ask for
+    int PreviewKind() const;                           // 0 none on this page, 1 the desktop clock, 2 the screensaver
+    const MonitorInfo* PreviewMonitor() const;         // the scope's monitor, else the primary one, else the first
+    std::wstring PreviewName() const;                  // "Primary monitor" or its name
+    bool PreviewGeo(const D2D1_RECT_F& item, PrevGeo& g) const;
+    const Item* PreviewItem() const;                   // the page's preview item once laid out
+    void UpdatePreview();                              // ask the host for a new picture (WM_APP_PREVIEW)
+    void CheckPreviewSize();                           // after a layout: a new size wants a new picture
+    void ArmPreviewTimer();                            // the minute: the time in the picture changes
+    void DrawPreview(const D2D1_RECT_F& r);            // the bezel, the picture and the caption
     // input
     void OnKey(UINT vk);
     void OnChar(wchar_t ch);
@@ -306,6 +318,13 @@ private:
     bool shot_ = false;            // --settings-shot: drawing offscreen, no window
     int forceTheme_ = -1;          // --settings-shot: 0 dark, 1 light (-1: as Windows)
     std::wstring scopeName_;       // the chosen monitor's name, for "Only on ..."
+    struct Preview {               // the host's last picture of the clock (pixels as asked for at that size)
+        std::vector<BYTE> bits; UINT w = 0, h = 0, pitch = 0;
+        int kind = 0; HMONITOR mon = nullptr;    // what it shows: Window::PreviewKind and the monitor
+        std::wstring effect;                     // "Rain": an effect that is on but can't be drawn in a still picture
+        ComPtr<ID2D1Bitmap> bmp;                 // the picture on the current target
+    } prev_;
+    bool previewPosted_ = false;   // a WM_APP_PREVIEW is on its way
     ComPtr<ID2D1Factory1> d2d_;
     ComPtr<ID2D1RenderTarget> rt_;
     ComPtr<ID2D1HwndRenderTarget> hwndRt_;   // rt_ when it is the window's (for Resize)
