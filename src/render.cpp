@@ -1011,7 +1011,9 @@ bool ClockRenderer::ShowBackdrop(HWND hwnd, const std::wstring& path, int positi
 
     if (!t->backdrop) {
         if (FAILED(dcomp_->CreateVisual(&t->backdrop))) return false;
-        t->root->AddVisual(t->backdrop.Get(), FALSE, nullptr);   // at the very back
+        // At the very back. With no reference visual, DComp reads insertAbove the other way round:
+        // TRUE puts it below every sibling, FALSE on top of them (it then hid the clock).
+        t->root->AddVisual(t->backdrop.Get(), TRUE, nullptr);
     }
     t->backdropSurface = surface;
     t->backdrop->SetContent(surface.Get());
