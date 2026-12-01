@@ -422,11 +422,17 @@ void Window::BuildControls() {
     link(5, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", L"open-meteo.com", kUrl, L"https://open-meteo.com");
     link(5, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", L"rsms.me/inter", kUrl, L"https://rsms.me/inter/");
     header(5, L"Files");
-    link(5, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
-    if (SettingsMovedToAppData())
-        note(5, L"Overlook’s own folder can’t be written, so its settings and log are here. Change them in this "
-                L"window or in this folder’s Overlook.ini; one beside Overlook.exe is only copied here the first time.",
-             kStatic);
+    {
+        const int f = link(5, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
+        ctls[f].desc = DataDir();   // the row's path, for UI Automation (the label above it isn't in the tree)
+        if (SettingsMovedToAppData()) {
+            static const wchar_t kMoved[] =
+                L"Overlook\u2019s own folder can\u2019t be written, so its settings and log are here. Change them in this "
+                L"window or in this folder\u2019s Overlook.ini; one beside Overlook.exe is only copied here the first time.";
+            note(5, kMoved, kStatic);
+            ctls[f].desc += std::wstring(L". ") + kMoved;   // notes aren't in the UI Automation tree
+        }
+    }
     header(5, L"Troubleshooting");
     {
         const int l = add(Kind::Toggle, 5, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
@@ -504,8 +510,18 @@ std::vector<SettingsBinding> Window::Bindings() {
     scope_ = 1;
     UpdateEnabled();
     std::vector<SettingsBinding> out;
-    for (const Ctl& c : ctls)
-        if (!c.key.empty()) out.push_back({ c.key, c.defValue, c.appWide, c.kind == Kind::Slider, c.lo, c.hi, c.enabled });
+    for (const Ctl& c : ctls) {
+        if (c.key.empty()) continue;
+        SettingsBinding b{ c.key, c.defValue, c.appWide, c.kind == Kind::Slider, c.lo, c.hi, c.enabled };
+        const std::wstring dep = c.dependsOn.empty() || c.dependsOn[0] != L'!' ? c.dependsOn : c.dependsOn.substr(1);
+        for (const Ctl& t : ctls) if (!dep.empty() && t.kind == Kind::Toggle && t.key == dep) b.sharedDependency = t.appWide;
+        out.push_back(b);
+    }
+    // Then with every toggle off, as on a monitor whose Show the weather line / Show what's playing is off.
+    for (Ctl& c : ctls) if (c.kind == Kind::Toggle) c.value = L"0";
+    UpdateEnabled();
+    size_t k = 0;
+    for (const Ctl& c : ctls) if (!c.key.empty()) out[k++].editableTogglesOff = c.enabled;
     return out;
 }
 
@@ -700,12 +716,17 @@ void Window::UpdateEnabled() {
             continue;
         }
         // App-wide controls stay editable for a monitor too: they always write [Clock] (Write), and
-        // their subtitle says the value is shared (ShownDesc).
+        // their subtitle says the value is shared (ShownDesc). One that depends on a per-monitor toggle
+        // (City on Show the weather line) isn't greyed by this monitor's toggle: other monitors use it.
         if (!c.dependsOn.empty()) {
             const bool invert = c.dependsOn[0] == L'!';
             const std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn;
             for (size_t j = 0; j < ctls.size(); ++j)
-                if (ctls[j].key == key && ctls[j].kind == Kind::Toggle) { if (ToggleOn((int)j) == invert) c.enabled = false; break; }
+                if (ctls[j].key == key && ctls[j].kind == Kind::Toggle) {
+                    if (c.appWide && scope_ > 0 && !ctls[j].appWide) break;
+                    if (ToggleOn((int)j) == invert) c.enabled = false;
+                    break;
+                }
         }
         if (!c.monitorId.empty())
             for (auto& m : monitors_) if (m.id == c.monitorId && m.showOff) c.enabled = false;
@@ -841,7 +862,7 @@ void Window::FindOverrides(Ctl& c) const {
 
 std::wstring Window::ShownDesc(int i) const {
     const Ctl& c = ctls[i];
-    if (c.appWide && scope_ > 0) return c.desc.empty() ? L"The same on every monitor" : L"The same on every monitor. " + c.desc;
+    if (c.appWide && scope_ > 0 && c.monitorId.empty()) return c.desc.empty() ? L"The same on every monitor" : L"The same on every monitor. " + c.desc;
     return c.desc;
 }
 
