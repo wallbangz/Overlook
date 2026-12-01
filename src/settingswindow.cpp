@@ -1696,10 +1696,8 @@ void Window::UseAsScreensaver(int i) {
         return;
     }
     if (!saverError_.empty()) { saverError_.clear(); LoadValues(); }
-    wchar_t sys[MAX_PATH] = L"";
-    GetSystemDirectoryW(sys, ARRAYSIZE(sys));
-    const std::wstring args = L"desk.cpl,InstallScreenSaver \"" + SaverPath() + L"\"";
-    ShellExecuteW(hwnd, L"open", (std::wstring(sys) + L"\\rundll32.exe").c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
+    // Windows' own Install verb for .scr files (the right-click Install), so the path is passed as it expects.
+    ShellExecuteW(hwnd, L"install", SaverPath().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 // "Copy report": the effects report as plain text on the clipboard, or the offered zip's SHA-256
