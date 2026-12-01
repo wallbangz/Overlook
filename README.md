@@ -13,6 +13,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **Smooth minute changes**: digits that stay slide into place and new ones fade in, at your display's refresh rate.
 - **Weather**: temperature and high/low, plus extras only when they matter (feels-like, wind, rain, UV, air quality, sunrise or sunset). No account or API key.
 - **Weather effects** (optional): soft clouds, fog, rain, sleet, thunderstorms and snow drift over the wallpaper, below the clock and icons, following the current weather and the wind. Windows animates them, so Overlook itself uses almost no CPU while they run, and they pause behind maximised or full-screen windows, on battery and in Energy Saver.
+- **A settings window that fits Windows 11**: Mica backdrop, light and dark, a live preview of the clock over your wallpaper, and links to Windows' own related settings.
 - **Now playing**: the artist and track from Spotify and other music apps, dimmed while paused.
 - **Several monitors**: a clock on each, with its own settings, sharp at any display scaling.
 - **OLED care**: an optional slow pixel shift and night dimming.
@@ -46,16 +47,17 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 | Page | What you can change |
 |---|---|
 | **Clock** | 24-hour or 12-hour time with AM/PM, leading zero, date format and language (with a preview of today), Start with Windows |
-| **Look** | Vertical position, time and date size, text colour, auto-contrast (dark text on bright wallpapers), tint, opacity, the weather and now-playing lines' opacity, shadow, adapting to busy wallpapers, the minute transition |
-| **Weather** | The weather line on or off, your city, °C or °F, and the extras: chance of rain, feels like, wind, UV, air quality, sunrise and sunset. Weather effects: on or off, the real weather or one effect of your choice, opacity, lightning, running on battery or over Remote Desktop |
+| **Look** | A live preview of the clock over the monitor's wallpaper, vertical position, time and date size, text colour, auto-contrast (dark text on bright wallpapers), tint, opacity, the weather and now-playing lines' opacity, shadow, adapting to busy wallpapers, the minute transition |
+| **Weather** | The weather line on or off, your city, °C or °F, and the extras: chance of rain, feels like, wind, UV, air quality, sunrise and sunset. **Weather effects** opens its own page (**Weather › Effects**): on or off, the real weather or one effect of your choice, opacity, lightning, running on battery or over Remote Desktop |
 | **Now playing** | The now-playing line on or off, which apps it listens to, how long it stays after you pause |
 | **Monitors** | Which monitors show a clock, OLED care (pixel shift, night dimming and its opacity) |
-| **Screensaver** | The background (black, or the wallpaper darkened, and how much), where the clock sits (centred, or as on the desktop), how it moves (up and down, also sideways, or still) and how often, and a **Use as screensaver…** button that installs it |
+| **Screensaver** | A preview, the background (black, or the wallpaper darkened, and how much), where the clock sits (centred, or as on the desktop), how it moves (up and down, also sideways, or still) and how often, and a **Use as screensaver…** button that installs it |
 | **About** | Version, checking for updates (once a day, or now) a button to get the latest release and its SHA-256 to check the download, links to the source and issues, credits, and a diagnostic log for bug reports |
 
-- **One monitor at a time:** pick a monitor under **Settings for** to give it its own values (app-wide settings, such as the weather city, stay shared and can be changed from any monitor). A setting a monitor overrides gets a dot and a **Reset** link; under *All monitors* the window tells you which monitor keeps its own value.
+- **One monitor at a time:** pick a monitor under **Settings for** to give it its own values (app-wide settings, such as the weather city, stay shared and can be changed from any monitor). A setting a monitor overrides gets a dot, and a line under its card with **Reset**; under *All monitors* the window tells you which monitor keeps its own value (**Use for all** removes those).
 - **Undo changes** puts everything back as it was when you opened the window.
-- It follows Windows' light and dark mode and high contrast, works from the keyboard, and works with screen readers.
+- **Cards that open:** a switch or list with settings that depend on it opens to show them. **Related settings** at the bottom of a page open Windows' own pages (background, colours, display, screen saver, power). In **Weather › Effects**, go back with the title, Alt+Left, Backspace, Esc or the mouse back button.
+- It uses the Mica backdrop on Windows 11, follows Windows' light and dark mode and high contrast, works from the keyboard, and works with screen readers.
 
 Everything is stored in `Overlook.ini` next to the exe (or in `%APPDATA%\Overlook` if that folder is read-only, such as under Program Files; then edit the copy there, as Settings › About shows). The window edits it in place and keeps your comments. For the less common settings (gaps, letter spacing, shadow detail, thresholds, OpenType features), choose **Edit settings file…** in the tray menu; changes apply as soon as you save. Any setting can be different on one monitor:
 
