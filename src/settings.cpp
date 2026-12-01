@@ -33,6 +33,29 @@ std::wstring ExeDir() {
     return s == std::wstring::npos ? L"." : p.substr(0, s);
 }
 
+std::wstring SaverPath() {
+    std::wstring p = ExePath();
+    const size_t dot = p.find_last_of(L'.');
+    const size_t slash = p.find_last_of(L"\\/");
+    if (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash)) p.erase(dot);
+    return p + L".scr";
+}
+
+SaverSync SyncSaverCopy(bool create, DWORD* error) { return SyncSaverCopy(ExePath(), SaverPath(), create, error); }
+
+SaverSync SyncSaverCopy(const std::wstring& exe, const std::wstring& scr, bool create, DWORD* error) {
+    if (_wcsicmp(exe.c_str(), scr.c_str()) == 0) return SaverSync::Current;   // running as the .scr itself
+    WIN32_FILE_ATTRIBUTE_DATA e{}, s{};
+    if (!GetFileAttributesExW(exe.c_str(), GetFileExInfoStandard, &e)) { if (error) *error = GetLastError(); return SaverSync::Failed; }
+    const bool have = GetFileAttributesExW(scr.c_str(), GetFileExInfoStandard, &s) != 0;
+    if (!have && !create) return SaverSync::Current;
+    if (have && s.nFileSizeHigh == e.nFileSizeHigh && s.nFileSizeLow == e.nFileSizeLow &&
+        CompareFileTime(&s.ftLastWriteTime, &e.ftLastWriteTime) == 0)
+        return SaverSync::Current;
+    if (!CopyFileW(exe.c_str(), scr.c_str(), FALSE)) { if (error) *error = GetLastError(); return SaverSync::Failed; }
+    return SaverSync::Copied;
+}
+
 static bool CanWriteIn(const std::wstring& dir) {
     const std::wstring probe = dir + L"\\Overlook.write-test.tmp";
     HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,

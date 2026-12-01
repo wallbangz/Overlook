@@ -35,7 +35,8 @@ enum class Kind {
 
 enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, kOpenLog, kCopyReport,
               kUpdateStatus, kCheckUpdates, kGetUpdate, kWhatsNew,   // the update check (About page)
-              kZipDigest, kCopyDigest };                             // the offered zip's SHA-256: its row, and Copy
+              kZipDigest, kCopyDigest,                               // the offered zip's SHA-256: its row, and Copy
+              kUseSaver, kSaverNote };                               // Screensaver page: the button, and the line under it
 
 struct Option { std::wstring value, label; };
 
@@ -212,6 +213,7 @@ private:
     int PageCount() const;                             // the Debug page counts only in debug mode
     void ToggleDebug();                                // Ctrl+Shift+D
     void CopyReport(int i);
+    void UseAsScreensaver(int i);                      // copies Overlook.scr, opens Screen Saver Settings
 
     HINSTANCE inst_;
     SettingsHost host_;
@@ -237,6 +239,7 @@ private:
     struct Popup { int ctl = -1; int hot = -1; int sel = -1; D2D1_RECT_F rc{}; float itemH = 0; int first = 0, shown = 0; } popup_;
     bool debug_ = false;           // DebugMode=1: the Debug page and the DEBUG MODE footer
     int debugNav_ = -1, debugLabel_ = -1, copyLink_ = -1;
+    std::wstring saverError_;      // the Screensaver page's note while the last copy failed
     HWND edit_ = nullptr;
     WNDPROC editBase_ = nullptr;
     int editing_ = -1;

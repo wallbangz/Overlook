@@ -2300,6 +2300,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_iniTime = IniWriteTime();
     LogHeader();
     if (g_s.debugMode) Log(L"debug mode on");
+    {   // an installed Overlook.scr follows the exe through updates (a copy in use is tried again next start)
+        DWORD err = 0;
+        const SaverSync sync = SyncSaverCopy(false, &err);
+        if (sync == SaverSync::Copied) Log(L"Overlook.scr updated");
+        else if (sync == SaverSync::Failed) Log(L"Overlook.scr could not be updated (error %lu)", err);
+    }
     if (!g_r.Init()) {
         Log(L"renderer init failed");
         MessageBoxW(nullptr, L"Overlook could not initialise Direct2D/DirectWrite or load its fonts.", L"Overlook", MB_ICONERROR);

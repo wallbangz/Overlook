@@ -34,7 +34,8 @@ enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42 };   //
 const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, kCardGap = 4, kPad = 16;
 const float kMaxCardW = 1000, kCtlH = 32;
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
-const int kDebugPage = 6;       // the last page, listed only in debug mode
+const int kSaverPage = 5, kAboutPage = 6;
+const int kDebugPage = 7;       // the last page, listed only in debug mode
 const wchar_t kCopyText[] = L"Copy";
 
 std::unique_ptr<Window> g_win;
@@ -185,7 +186,7 @@ void Window::BuildControls() {
     // A row: its controls, plus a Reset link in front of per-monitor settings.
     auto row = [&](std::initializer_list<int> ids) {
         Item it;
-        const Ctl& first = ctls[*ids.begin()];
+        const Ctl first = ctls[*ids.begin()];   // (a copy: reset() grows ctls)
         if (!first.appWide && !first.key.empty() && first.monitorId.empty()) it.ctls.push_back(reset(*ids.begin()));
         for (int i : ids) it.ctls.push_back(i);
         pages_[first.page].items.push_back(it);
@@ -196,7 +197,8 @@ void Window::BuildControls() {
         const int s = add(Kind::Combo, -1, L"", L"Settings for", L"", L"0");
         ctls[s].action = kScope;
         static const struct { const wchar_t* name; wchar_t icon; } kPages[] = {
-            { L"Clock", 0xE121 }, { L"Look", 0xE790 }, { L"Weather", 0xE753 }, { L"Now playing", 0xEC4F }, { L"Monitors", 0xE7F4 }, { L"About", 0xE946 },
+            { L"Clock", 0xE121 }, { L"Look", 0xE790 }, { L"Weather", 0xE753 }, { L"Now playing", 0xEC4F }, { L"Monitors", 0xE7F4 }, { L"Screensaver", 0xE786 },
+            { L"About", 0xE946 },
             { L"Debug", 0xEBE8 },   // kDebugPage (Bug); hidden unless DebugMode=1
         };
         for (int p = 0; p < (int)ARRAYSIZE(kPages); ++p) {
@@ -367,16 +369,27 @@ void Window::BuildControls() {
         ctls[n].dependsOn = L"NightDim";
         row({ n });
     }
-    header(4, L"Screensaver");
+    // Screensaver: Overlook.scr shows the clock like the desktop one, per monitor
     {
-        const int b = add(Kind::Combo, 4, L"ScreensaverBackground", L"Background", L"What Overlook.scr shows behind the clock");
-        ctls[b].options = { { L"black", L"Black" }, { L"wallpaper", L"The wallpaper, darkened" } };
+        const int b = add(Kind::Combo, kSaverPage, L"ScreensaverBackground", L"Background", L"What the screensaver shows behind the clock");
+        ctls[b].options = { { L"black", L"Black" }, { L"wallpaper", L"Wallpaper" } };
         row({ b });
-        row({ slider(4, L"ScreensaverWallpaperDim", L"Wallpaper dimming", L"With the wallpaper background", 0, 90, 1, 10, L" %") });
+        const int d = slider(kSaverPage, L"ScreensaverWallpaperDim", L"Wallpaper dimming", L"How much the wallpaper is darkened", 0, 90, 1, 10, L" %");
+        ctls[d].dependsOn = L"ScreensaverBackground=wallpaper";
+        row({ d });
+        // The row's label is its note (never shown on its own); an error from the copy replaces the note.
+        Item it;
+        const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");
+        ctls[t].visible = false;
+        ctls[t].action = kSaverNote;
+        const int u = add(Kind::Button, kSaverPage, L"", L"Use as screensaver…", L"", L"");
+        ctls[u].action = kUseSaver;
+        it.ctls = { t, u };
+        pages_[kSaverPage].items.push_back(it);
     }
 
     // About
-    note(5, L"", kAbout);
+    note(kAboutPage, L"", kAbout);
     auto link = [&](int page, const wchar_t* label, const wchar_t* desc, const wchar_t* text, Action a,
                     const std::wstring& url) {
         const int i = add(Kind::Link, page, L"", text, L"", L"");
@@ -390,11 +403,11 @@ void Window::BuildControls() {
         return i;
     };
     const std::wstring repo = L"https://github.com/wallbangz/Overlook";
-    link(5, L"Source code", L"Free and open source, MIT licence", L"GitHub", kUrl, repo);
-    link(5, L"Report a problem", L"Or suggest an idea", L"Open an issue", kUrl, repo + L"/issues/new/choose");
-    header(5, L"Updates");
+    link(kAboutPage, L"Source code", L"Free and open source, MIT licence", L"GitHub", kUrl, repo);
+    link(kAboutPage, L"Report a problem", L"Or suggest an idea", L"Open an issue", kUrl, repo + L"/issues/new/choose");
+    header(kAboutPage, L"Updates");
     {
-        const int a = add(Kind::Toggle, 5, L"CheckForUpdates", L"Check for updates automatically",
+        const int a = add(Kind::Toggle, kAboutPage, L"CheckForUpdates", L"Check for updates automatically",
                           L"Once a day, asks GitHub (api.github.com) for the latest release. Nothing about you or this PC "
                           L"is sent, and nothing is installed.");
         row({ a });
@@ -402,14 +415,14 @@ void Window::BuildControls() {
         const int s = add(Kind::Link, -3, L"", L"Updates", L"", L"");   // the row's label; its line is the status
         ctls[s].visible = false;
         ctls[s].action = kUpdateStatus;
-        const int n = add(Kind::Link, 5, L"", L"What\u2019s new", L"", L"");
+        const int n = add(Kind::Link, kAboutPage, L"", L"What\u2019s new", L"", L"");
         ctls[n].action = kWhatsNew;
-        const int g = add(Kind::Button, 5, L"", L"Get the latest release", L"", L"");
+        const int g = add(Kind::Button, kAboutPage, L"", L"Get the latest release", L"", L"");
         ctls[g].action = kGetUpdate;
-        const int c = add(Kind::Button, 5, L"", L"Check for updates", L"", L"");
+        const int c = add(Kind::Button, kAboutPage, L"", L"Check for updates", L"", L"");
         ctls[c].action = kCheckUpdates;
         it.ctls = { s, n, g, c };
-        pages_[5].items.push_back(it);
+        pages_[kAboutPage].items.push_back(it);
     }
     {
         // The offered zip's SHA-256 as GitHub reports it, to check the download (Get-FileHash). The row
@@ -418,23 +431,23 @@ void Window::BuildControls() {
         const int d = add(Kind::Link, -3, L"", L"SHA-256 of Overlook.zip", L"", L"");   // the row's label; its line is the hash
         ctls[d].visible = false;
         ctls[d].action = kZipDigest;
-        const int k = add(Kind::Link, 5, L"", kCopyText, L"", L"");
+        const int k = add(Kind::Link, kAboutPage, L"", kCopyText, L"", L"");
         ctls[k].action = kCopyDigest;
         ctls[k].visible = false;
         it.ctls = { d, k };
-        pages_[5].items.push_back(it);
+        pages_[kAboutPage].items.push_back(it);
     }
     g_updateText.clear();
-    header(5, L"Credits");
-    link(5, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", L"open-meteo.com", kUrl, L"https://open-meteo.com");
-    link(5, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", L"rsms.me/inter", kUrl, L"https://rsms.me/inter/");
-    header(5, L"Files");
-    link(5, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
-    header(5, L"Troubleshooting");
+    header(kAboutPage, L"Credits");
+    link(kAboutPage, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", L"open-meteo.com", kUrl, L"https://open-meteo.com");
+    link(kAboutPage, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", L"rsms.me/inter", kUrl, L"https://rsms.me/inter/");
+    header(kAboutPage, L"Files");
+    link(kAboutPage, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
+    header(kAboutPage, L"Troubleshooting");
     {
-        const int l = add(Kind::Toggle, 5, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
+        const int l = add(Kind::Toggle, kAboutPage, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
         row({ l });
-        const int p = add(Kind::Toggle, 5, L"LogPrivate", L"Include private details",
+        const int p = add(Kind::Toggle, kAboutPage, L"LogPrivate", L"Include private details",
                           L"Wallpaper names, track titles and the weather place; off: masked in the log");
         ctls[p].dependsOn = L"Log";
         row({ p });
@@ -667,6 +680,8 @@ void Window::LoadValues() {
         if (c.action == kGetUpdate || c.action == kWhatsNew) c.visible = u.newer;
         if (c.action == kGetUpdate) c.desc = u.latest.zipUrl.empty() ? L"Opens the release page" : L"Downloads Overlook.zip in your browser";
         if (c.action == kCheckUpdates) { c.desc = status; checkBtn = (int)i; }   // (UI Automation help text)
+        if (c.action == kSaverNote || c.action == kUseSaver)   // (the button's help text is the same line)
+            c.desc = saverError_.empty() ? L"Opens Screen Saver Settings with Overlook selected. Press OK there to confirm." : saverError_;
         if (c.action == kZipDigest) c.desc = digest ? u.latest.zipSha256 : L"";
         if (c.action == kCopyDigest) {
             if (c.visible != digest || c.desc != u.latest.zipSha256) c.label = kCopyText;   // a new hash: not "Copied"
@@ -695,10 +710,17 @@ void Window::UpdateEnabled() {
         }
         if (c.appWide && scope_ > 0) c.enabled = false;
         if (!c.dependsOn.empty()) {
+            // "Key": while the toggle is on; "!Key": while off; "Key=value": while a choice has that value
             const bool invert = c.dependsOn[0] == L'!';
-            const std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn;
-            for (size_t j = 0; j < ctls.size(); ++j)
-                if (ctls[j].key == key && ctls[j].kind == Kind::Toggle) { if (ToggleOn((int)j) == invert) c.enabled = false; break; }
+            std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn;
+            const size_t eq = key.find(L'=');
+            const std::wstring want = eq == std::wstring::npos ? L"" : key.substr(eq + 1);
+            if (eq != std::wstring::npos) key.erase(eq);
+            for (size_t j = 0; j < ctls.size(); ++j) {
+                if (ctls[j].key != key) continue;
+                if (eq != std::wstring::npos) { if (ctls[j].kind == Kind::Combo && _wcsicmp(ctls[j].value.c_str(), want.c_str()) != 0) c.enabled = false; break; }
+                if (ctls[j].kind == Kind::Toggle) { if (ToggleOn((int)j) == invert) c.enabled = false; break; }
+            }
         }
         if (!c.monitorId.empty())
             for (auto& m : monitors_) if (m.id == c.monitorId && m.showOff) c.enabled = false;
@@ -1624,6 +1646,7 @@ void Window::Activate(int i) {
             if (!shown) ShellExecuteW(hwnd, L"open", DataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
         else if (c.action == kCopyReport || c.action == kCopyDigest) CopyReport(i);
+        else if (c.action == kUseSaver) UseAsScreensaver(i);
         else if (c.action == kCheckUpdates) { if (host_.checkUpdates) host_.checkUpdates(); LoadValues(); }
         else if (c.action == kGetUpdate)
             ShellExecuteW(hwnd, L"open", UpdateDownloadUrl(UpdateCurrent()).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -1655,6 +1678,28 @@ void Window::ToggleDebug() {
     if (debug_) SetPage(kDebugPage);
     for (size_t j = 0; j < ctls.size(); ++j)
         if (ctls[j].key == L"DebugMode") UiaRaiseToggle(*this, (int)j, debug_);
+}
+
+// "Use as screensaver...": Overlook.scr is brought up to date beside the exe (see SyncSaverCopy), then
+// Windows' own install verb opens Screen Saver Settings with it selected. Nothing is written to the
+// registry here; the choice is made in that dialog. A failed copy shows its reason under the button.
+void Window::UseAsScreensaver(int i) {
+    DWORD err = 0;
+    if (SyncSaverCopy(true, &err) == SaverSync::Failed) {
+        wchar_t msg[256] = L"";
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, err, 0, msg, ARRAYSIZE(msg), nullptr);
+        std::wstring why = Trim(msg);
+        if (why.empty()) why = L"error " + std::to_wstring(err);
+        saverError_ = L"Couldn’t copy Overlook.scr next to Overlook.exe: " + why;
+        LoadValues();
+        UiaRaiseNotice(*this, i, saverError_);
+        return;
+    }
+    if (!saverError_.empty()) { saverError_.clear(); LoadValues(); }
+    wchar_t sys[MAX_PATH] = L"";
+    GetSystemDirectoryW(sys, ARRAYSIZE(sys));
+    const std::wstring args = L"desk.cpl,InstallScreenSaver \"" + SaverPath() + L"\"";
+    ShellExecuteW(hwnd, L"open", (std::wstring(sys) + L"\\rundll32.exe").c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
 }
 
 // "Copy report": the effects report as plain text on the clipboard, or the offered zip's SHA-256

@@ -148,6 +148,13 @@ std::wstring ExeBase();   // DataDir() + the exe's name without ".exe"
 std::wstring IniPath();
 std::wstring ExeDir();
 std::wstring ExePath();
+// Overlook.scr (the screensaver) is a copy of the exe in the exe's folder.
+enum class SaverSync { Current, Copied, Failed };
+// Copies the exe over Overlook.scr when it differs (size or last-write time); with create, also when
+// it is missing. Failed: *error is the Win32 error (the file in use, the folder not writable).
+SaverSync SyncSaverCopy(bool create, DWORD* error);
+SaverSync SyncSaverCopy(const std::wstring& exe, const std::wstring& scr, bool create, DWORD* error);   // any two paths (--ini-test)
+std::wstring SaverPath();
 void WriteDefaultIni(const std::wstring& path);
 Settings LoadSettings();   // [Clock]
 Settings LoadSettingsFrom(const std::wstring& path);   // the same from any file (LoadSettings minus migration and the default file)

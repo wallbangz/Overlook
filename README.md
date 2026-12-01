@@ -33,7 +33,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 1. Download `Overlook.zip` from [Releases](../../releases) and unzip it to a folder you'll keep, e.g. `%LOCALAPPDATA%\Overlook`. What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 2. Run `Overlook.exe`. It isn't code-signed yet, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
 3. To start it with Windows, tick **Start with Windows** in its tray menu.
-4. Optional, the screensaver: copy `Overlook.exe` to `Overlook.scr` in the same folder, right-click `Overlook.scr` and choose **Install**. It uses the clock's settings. To have Windows lock the PC when the screensaver ends, tick **On resume, display logon screen** in Screen Saver Settings.
+4. Optional, the screensaver: open Settings > Screensaver and press **Use as screensaver…**. It copies `Overlook.exe` to `Overlook.scr` in the same folder and opens Screen Saver Settings with Overlook selected; press OK there. (By hand: copy it yourself, right-click `Overlook.scr` and choose **Install**.) The copy is refreshed when the clock starts, so updates reach it. It uses the clock's settings. To have Windows lock the PC when the screensaver ends, tick **On resume, display logon screen** in Screen Saver Settings.
 
 Needs Windows 11 (x64). To remove it, choose **Exit** in the tray menu and delete the folder.
 
@@ -49,7 +49,8 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 | **Look** | Vertical position, time and date size, text colour, auto-contrast (dark text on bright wallpapers), tint, opacity, the weather and now-playing lines' opacity, shadow, adapting to busy wallpapers, the minute transition |
 | **Weather** | The weather line on or off, your city, °C or °F, and the extras: chance of rain, feels like, wind, UV, air quality, sunrise and sunset. Weather effects: on or off, the real weather or one effect of your choice, opacity, lightning, running on battery or over Remote Desktop |
 | **Now playing** | The now-playing line on or off, which apps it listens to, how long it stays after you pause |
-| **Monitors** | Which monitors show a clock, OLED care (pixel shift, night dimming and its opacity), the screensaver background (black, or the wallpaper darkened) |
+| **Monitors** | Which monitors show a clock, OLED care (pixel shift, night dimming and its opacity) |
+| **Screensaver** | The background (black, or the wallpaper darkened, and how much), and a **Use as screensaver…** button that installs it |
 | **About** | Version, checking for updates (once a day, or now) a button to get the latest release and its SHA-256 to check the download, links to the source and issues, credits, and a diagnostic log for bug reports |
 
 - **One monitor at a time:** pick a monitor under **Settings for** to give it its own values. A setting a monitor overrides gets a dot and a **Reset** link; under *All monitors* the window tells you which monitor keeps its own value.

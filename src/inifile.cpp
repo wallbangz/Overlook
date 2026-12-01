@@ -673,6 +673,30 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
                 " controls bound to known keys, with the table's defaults, app-wide flags and ranges" + (bad.empty() ? "" : ":" + bad));
     }
 
+    // Overlook.scr: made on request, left alone while it matches, refreshed when the exe changes, and a
+    // failed copy (the file held open) is reported without touching it.
+    {
+        const std::wstring exe = dir + L"\\t-saver.exe", scr = dir + L"\\t-saver.scr";
+        DeleteFileW(scr.c_str());
+        WriteText(exe, L"first build");
+        DWORD err = 0;
+        const SaverSync none = SyncSaverCopy(exe, scr, false, &err);
+        const bool absent = GetFileAttributesW(scr.c_str()) == INVALID_FILE_ATTRIBUTES;
+        const SaverSync made = SyncSaverCopy(exe, scr, true, &err);
+        const SaverSync same = SyncSaverCopy(exe, scr, true, &err);
+        WriteText(exe, L"second build, longer");
+        const SaverSync newer = SyncSaverCopy(exe, scr, false, &err);
+        HANDLE hold = CreateFileW(scr.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        WriteText(exe, L"third build, longer still");
+        const SaverSync busy = SyncSaverCopy(exe, scr, false, &err);
+        if (hold != INVALID_HANDLE_VALUE) CloseHandle(hold);
+        r.Check(none == SaverSync::Current && absent && made == SaverSync::Copied && same == SaverSync::Current &&
+                newer == SaverSync::Copied && busy == SaverSync::Failed && err != 0,
+                "screensaver copy: not made unasked, made on request, kept while it matches, refreshed, a busy file fails");
+        DeleteFileW(exe.c_str());
+        DeleteFileW(scr.c_str());
+    }
+
     // Colour: the clock's reader also takes what wcstoul takes in six characters (0x0FFF, +FFFFF);
     // the settings window shows those as invalid. Kept as it is, so no file reads differently.
     {
