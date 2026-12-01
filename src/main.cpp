@@ -1985,11 +1985,23 @@ void SaverRender(Clock& c, bool animate) {
         return;
     if (mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
     const ClockGeometry& g = f.lay.g;
-    // The whole block (date to the last line) centred on the screen, plus the drift.
+    // ScreensaverPosition=centre: the whole block (date to the last line) centred on the screen;
+    // =desktop: where the desktop clock sits (VerticalPosition, HorizontalOffset). Plus the drift,
+    // kept on the screen.
     const int monW = c.mon.rc.right - c.mon.rc.left, monH = c.mon.rc.bottom - c.mon.rc.top;
     const POINT d = g_saver.preview ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s);
-    const POINT pos{ c.mon.rc.left + monW / 2 - g.anchorX + d.x,
-                     c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
+    POINT pos;
+    if (_wcsicmp(s.screensaverPosition.c_str(), L"desktop") == 0) {
+        const double k = c.mon.dpi / 96.0;   // the preview's dpi is scaled down with it
+        pos = { c.mon.rc.left + (LONG)lround(monW / 2.0 + s.horizontalOffset * k) - g.anchorX + d.x,
+                c.mon.rc.top + (LONG)lround(monH * s.verticalPos / 100.0) - g.anchorY + d.y };
+    } else {
+        pos = { c.mon.rc.left + monW / 2 - g.anchorX + d.x,
+                c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
+    }
+    auto keepOn = [](LONG v, LONG lo, LONG hi) { return lo <= hi ? std::clamp(v, lo, hi) : v; };
+    pos.x = keepOn(pos.x, c.mon.rc.left - g.lines.left, c.mon.rc.right - g.lines.right);
+    pos.y = keepOn(pos.y, c.mon.rc.top - g.lines.top, c.mon.rc.bottom - g.lines.bottom);
     f.color = s.color;   // light text on black
     f.dark = false;
     if (c.wall) {

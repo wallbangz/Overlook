@@ -278,6 +278,9 @@ L"; drifting slowly up and down), both (up, down and sideways), or off (still, i
 L"ScreensaverDrift=vertical\r\n"
 L"; Minutes between its steps (1-60); each step is at most about 1% of the screen.\r\n"
 L"ScreensaverDriftMinutes=5\r\n"
+L"; Where its clock sits: centre (default), or desktop (where the desktop clock sits: VerticalPosition,\r\n"
+L"; HorizontalOffset). The drift moves it around that spot, never off the screen.\r\n"
+L"ScreensaverPosition=centre\r\n"
 L"\r\n"
 L"; Crossfade when the time changes, in milliseconds (0 = instant)\r\n"
 L"TransitionMs=500\r\n"
@@ -453,6 +456,7 @@ const KeyDef kKeys[] = {
     N(L"ScreensaverWallpaperDim", &St::screensaverWallpaperDim, 0, 90),
     S(L"ScreensaverDrift", &St::screensaverDrift),   // vertical | both | off
     N(L"ScreensaverDriftMinutes", &St::screensaverDriftMinutes, 1, 60),
+    S(L"ScreensaverPosition", &St::screensaverPosition),   // centre | desktop
     B(L"Show", &St::show, kMon, kUnlisted),   // only mentioned in the default ini's comments
     B(L"UV", &St::uv),
     N(L"UVThreshold", &St::uvThreshold, 0, 20),

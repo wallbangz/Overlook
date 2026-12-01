@@ -377,6 +377,10 @@ void Window::BuildControls() {
         const int d = slider(kSaverPage, L"ScreensaverWallpaperDim", L"Wallpaper dimming", L"How much the wallpaper is darkened", 0, 90, 1, 10, L" %");
         ctls[d].dependsOn = L"ScreensaverBackground=wallpaper";
         row({ d });
+        const int p = add(Kind::Combo, kSaverPage, L"ScreensaverPosition", L"Position",
+                          L"Where the clock sits on the screensaver");
+        ctls[p].options = { { L"centre", L"Centred" }, { L"desktop", L"As on the desktop" } };
+        row({ p });
         const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
                           L"A slow drift spares OLED screens");
         ctls[m].options = { { L"vertical", L"Up and down" }, { L"both", L"Up, down and sideways" }, { L"off", L"Still" } };
