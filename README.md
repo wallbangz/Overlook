@@ -1,6 +1,6 @@
 # Overlook
 
-A clock for the Windows 11 desktop in the style of the macOS lock screen. It sits on your wallpaper, below the desktop icons and every window, and takes its colour from the wallpaper behind it.
+A clock for the Windows 11 desktop, styled after the macOS lock screen. It sits on your wallpaper, below the desktop icons and every window, and takes its colour from the wallpaper behind it. It appears on the desktop only, not on the Windows lock screen, which doesn't allow other apps.
 
 ![The clock on a dark gradient wallpaper: date, time, a weather line and a now-playing line](docs/screenshot.png)
 
@@ -8,7 +8,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 ## Features
 
-- **Lock-screen look**: the date over a large time, centred on each monitor.
+- **Lock-screen look, on the desktop**: the date over a large time, centred on each monitor.
 - **Matches your wallpaper**: light or dark text chosen automatically, tinted toward the wallpaper's colour, and updated when the wallpaper or slideshow changes. On a busy wallpaper, such as bright sky through leaves, the shadow and the smaller lines get stronger so everything stays readable.
 - **Smooth minute changes**: digits that stay slide into place and new ones fade in, at your display's refresh rate.
 - **Weather**: temperature and high/low, plus extras only when they matter (feels-like, wind, rain, UV, air quality, sunrise or sunset). No account or API key.
