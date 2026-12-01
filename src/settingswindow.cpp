@@ -1918,7 +1918,7 @@ void Window::LayoutPage(Page& p) {
                 afterPreview = true;
                 continue;
             }
-            if (it.noteKind != kStatic && it.note != text && !text.empty() && uia)   // a live note that changed its text
+            if (it.noteKind != kStatic && it.note != text && !text.empty() && uia && &p == &Cur())   // a live note, on the page shown, that changed its text
                 liveNotes_.push_back(UiaItemKey(&p >= subs_.data() && &p < subs_.data() + subs_.size(),
                                                 (int)(&p >= subs_.data() && &p < subs_.data() + subs_.size() ? &p - subs_.data() : &p - pages_.data()),
                                                 (size_t)(&it - p.items.data())));
