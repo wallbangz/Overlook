@@ -448,7 +448,17 @@ void Window::BuildControls() {
     link(kAboutPage, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", L"open-meteo.com", kUrl, L"https://open-meteo.com");
     link(kAboutPage, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", L"rsms.me/inter", kUrl, L"https://rsms.me/inter/");
     header(kAboutPage, L"Files");
-    link(kAboutPage, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
+    {
+        const int f = link(kAboutPage, L"Settings and logs", DataDir().c_str(), L"Open folder", kOpenFolder, L"");
+        ctls[f].desc = DataDir();   // the row's path, for UI Automation (the label above it isn't in the tree)
+        if (SettingsMovedToAppData()) {
+            static const wchar_t kMoved[] =
+                L"Overlook\u2019s own folder can\u2019t be written, so its settings and log are here. Change them in this "
+                L"window or in this folder\u2019s Overlook.ini; one beside Overlook.exe is only copied here the first time.";
+            note(kAboutPage, kMoved, kStatic);
+            ctls[f].desc += std::wstring(L". ") + kMoved;   // notes aren't in the UI Automation tree
+        }
+    }
     header(kAboutPage, L"Troubleshooting");
     {
         const int l = add(Kind::Toggle, kAboutPage, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
@@ -516,9 +526,34 @@ void Window::BuildControls() {
 
 std::vector<SettingsBinding> Window::Bindings() {
     BuildControls();
+    // As it would be with a monitor chosen under "Settings for", every toggle on (so no row is greyed
+    // by the toggle it depends on): which controls can be changed there.
+    for (Ctl& c : ctls) if (c.kind == Kind::Toggle) c.value = L"1";
+    for (const Ctl& c : ctls) {   // "!Hour24": wants that toggle off; "Key=value": that choice
+        if (!c.dependsOn.empty() && c.dependsOn[0] == L'!')
+            for (Ctl& t : ctls) if (t.kind == Kind::Toggle && t.key == c.dependsOn.substr(1)) t.value = L"0";
+        const size_t eq = c.dependsOn.find(L'=');
+        if (eq != std::wstring::npos)
+            for (Ctl& t : ctls) if (t.kind == Kind::Combo && t.key == c.dependsOn.substr(0, eq)) t.value = c.dependsOn.substr(eq + 1);
+    }
+    scopes_ = { { L"All monitors", -1, L"Clock", true }, { L"Test monitor", -1, L"Monitor test", false } };
+    scope_ = 1;
+    UpdateEnabled();
     std::vector<SettingsBinding> out;
-    for (const Ctl& c : ctls)
-        if (!c.key.empty()) out.push_back({ c.key, c.defValue, c.appWide, c.kind == Kind::Slider, c.lo, c.hi });
+    for (const Ctl& c : ctls) {
+        if (c.key.empty()) continue;
+        SettingsBinding b{ c.key, c.defValue, c.appWide, c.kind == Kind::Slider, c.lo, c.hi, c.enabled };
+        const std::wstring dep = c.dependsOn.empty() || c.dependsOn[0] != L'!' ? c.dependsOn : c.dependsOn.substr(1);
+        for (const Ctl& t : ctls) if (!dep.empty() && t.kind == Kind::Toggle && t.key == dep) b.sharedDependency = t.appWide;
+        out.push_back(b);
+    }
+    // Then with every toggle off under "All monitors", as with Show the weather line off in [Clock]
+    // (a [Monitor ...] section may still turn it on and use the shared City).
+    for (Ctl& c : ctls) if (c.kind == Kind::Toggle) c.value = L"0";
+    scope_ = 0;
+    UpdateEnabled();
+    size_t k = 0;
+    for (const Ctl& c : ctls) if (!c.key.empty()) out[k++].editableTogglesOff = c.enabled;
     return out;
 }
 
@@ -714,7 +749,10 @@ void Window::UpdateEnabled() {
             c.label = scope_ > 0 ? L"Reset" : L"Use for all";
             continue;
         }
-        if (c.appWide && scope_ > 0) c.enabled = false;
+        // App-wide controls stay editable for a monitor too: they always write [Clock] (Write), and
+        // their subtitle says the value is shared (ShownDesc). One that depends on a per-monitor toggle
+        // (City on Show the weather line) is never greyed by it, in any scope: a monitor may turn it on
+        // ([Clock] off, [Monitor 2] on) and use the shared value.
         if (!c.dependsOn.empty()) {
             // "Key": while the toggle is on; "!Key": while off; "Key=value": while a choice has that value
             const bool invert = c.dependsOn[0] == L'!';
@@ -725,7 +763,11 @@ void Window::UpdateEnabled() {
             for (size_t j = 0; j < ctls.size(); ++j) {
                 if (ctls[j].key != key) continue;
                 if (eq != std::wstring::npos) { if (ctls[j].kind == Kind::Combo && _wcsicmp(ctls[j].value.c_str(), want.c_str()) != 0) c.enabled = false; break; }
-                if (ctls[j].kind == Kind::Toggle) { if (ToggleOn((int)j) == invert) c.enabled = false; break; }
+                if (ctls[j].kind == Kind::Toggle) {
+                    if (c.appWide && !ctls[j].appWide) break;
+                    if (ToggleOn((int)j) == invert) c.enabled = false;
+                    break;
+                }
             }
         }
         if (!c.monitorId.empty())
@@ -862,7 +904,7 @@ void Window::FindOverrides(Ctl& c) const {
 
 std::wstring Window::ShownDesc(int i) const {
     const Ctl& c = ctls[i];
-    if (c.appWide && scope_ > 0) return L"The same on every monitor";
+    if (c.appWide && scope_ > 0 && c.monitorId.empty()) return c.desc.empty() ? L"The same on every monitor" : L"The same on every monitor. " + c.desc;
     return c.desc;
 }
 

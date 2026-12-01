@@ -671,6 +671,19 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         }
         r.Check(!ui.empty() && bad.empty(), "settings window: " + std::to_string(ui.size()) +
                 " controls bound to known keys, with the table's defaults, app-wide flags and ranges" + (bad.empty() ? "" : ":" + bad));
+
+        // With a monitor chosen under "Settings for", app-wide settings (weather city, now-playing apps,
+        // the log...) can still be changed: they are written to [Clock] (#1).
+        std::string locked;
+        size_t app = 0;
+        for (const SettingsBinding& b : ui) {
+            app += b.appWide;
+            if (!b.editableForMonitor) locked += " " + Narrow(b.key) + (b.appWide ? "(app-wide)" : "");
+            // ...and an app-wide one isn't greyed by a per-monitor toggle that is off (a monitor may turn it on).
+            else if (b.appWide && !b.sharedDependency && !b.editableTogglesOff) locked += " " + Narrow(b.key) + "(app-wide, toggle off)";
+        }
+        r.Check(app > 0 && locked.empty(), "settings window: every control, including the " + std::to_string(app) +
+                " app-wide ones, can be changed with a monitor chosen" + (locked.empty() ? "" : ", greyed:" + locked));
     }
 
     // Overlook.scr: made on request, left alone while it matches, refreshed when the exe changes, and a

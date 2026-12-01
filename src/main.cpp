@@ -1269,6 +1269,8 @@ void LogHeader() {
     const DWORD pl = GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
     if (pl && pl < MAX_PATH && _wcsnicmp(exe.c_str(), profile, pl) == 0) exe = L"%USERPROFILE%" + exe.substr(pl);
     Log(L"---- start Overlook %hs, %s", OVERLOOK_VERSION_STR, exe.c_str());
+    if (SettingsMovedToAppData())
+        Log(L"settings: the exe's folder can't be written; using %%APPDATA%%\\Overlook (an Overlook.ini beside the exe is ignored)");
     RTL_OSVERSIONINFOW v{ sizeof(v) };
     using RtlGetVersionFn = LONG(WINAPI*)(RTL_OSVERSIONINFOW*);
     if (auto get = (RtlGetVersionFn)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) get(&v);

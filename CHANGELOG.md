@@ -7,7 +7,13 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ### Added
 - **Screensaver** (first version): a copy of `Overlook.exe` named `Overlook.scr`, in the same folder, is a Windows screensaver. Settings > Screensaver has a **Use as screensaver…** button that makes the copy and opens Screen Saver Settings with Overlook selected (or right-click `Overlook.scr` and choose **Install**). An `Overlook.scr` beside the exe is refreshed from it when the clock starts, so it stays current after an update. It shows the clock on a black screen (or, with `ScreensaverBackground=wallpaper`, on each monitor's own wallpaper, darkened by `ScreensaverWallpaperDim`, default 50%; Settings > Screensaver) with your settings, centred, drifting slowly up and down to spare OLED screens (`ScreensaverDrift`: also sideways, or still; a step every `ScreensaverDriftMinutes`, default 5), with the weather line and now playing. Any key, click or mouse move ends it. Tick **On resume, display logon screen** in Screen Saver Settings to have Windows lock the PC when it ends. While it runs, or any other screensaver, the desktop clock's weather effects pause.
 
+## [0.4.0-beta.4] - 2026-12-01
+
+A beta with fixes for the settings window and the settings file, and no more waiting on a media app that stops responding; settings and the ini work as in beta.3.
+
 ### Fixed
+- **Settings window: the weather city, now-playing apps, the update check and the diagnostic log were greyed out** whenever a monitor was chosen under **Settings for**, which is easy to do with a single monitor. These app-wide settings can now be changed from any monitor; they still apply to every monitor and are saved in `[Clock]`. (#1, thanks @tjsuominen)
+- When Overlook's folder is read-only and its settings live in `%APPDATA%\Overlook`, Settings › About now says so under **Settings and logs**: an `Overlook.ini` beside `Overlook.exe` is only copied there the first time, so later edits to it (such as `UpdateChannel=beta`) aren't read. The log's start header notes it too. (#1, thanks @tjsuominen)
 - A media app that stops responding can no longer freeze the desktop when now playing is turned off or Overlook exits, or stop the now-playing line from updating: Overlook waits at most 2 s for a media app's answer and 1 s for its now-playing thread to stop.
 - Windows before 24H2: the once-a-minute desktop check no longer asks Explorer to split off the wallpaper layer every time, which could hold the desktop up for a few seconds each minute while Explorer was busy. It asks only when that layer is missing.
 - An `Overlook.ini` saved as UTF-8 is now read correctly: accented values such as `WeatherCity=São Paulo` no longer come out garbled, and with a UTF-8 BOM the settings in the first section (normally `[Clock]`) are no longer ignored. The settings window already read these files; the clock now reads them the same way.
@@ -102,7 +108,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.3...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.4...HEAD
+[0.4.0-beta.4]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.3...v0.4.0-beta.4
 [0.4.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.2...v0.4.0-beta.3
 [0.4.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.1...v0.4.0-beta.2
 [0.4.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.3.1...v0.4.0-beta.1
