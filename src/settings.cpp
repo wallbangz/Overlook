@@ -274,6 +274,8 @@ L"ScreensaverWallpaperDim=50\r\n"
 L"; How the screensaver's clock moves to spare OLED screens: vertical (default: centred across,\r\n"
 L"; drifting slowly up and down), both (up, down and sideways), or off (still, in the centre).\r\n"
 L"ScreensaverDrift=vertical\r\n"
+L"; Minutes between its steps (1-60); each step is at most about 1% of the screen.\r\n"
+L"ScreensaverDriftMinutes=5\r\n"
 L"\r\n"
 L"; Crossfade when the time changes, in milliseconds (0 = instant)\r\n"
 L"TransitionMs=500\r\n"
@@ -448,6 +450,7 @@ const KeyDef kKeys[] = {
     X(L"ScreensaverBackground", &St::screensaverWallpaper, L"black", kMon),   // black | wallpaper
     N(L"ScreensaverWallpaperDim", &St::screensaverWallpaperDim, 0, 90),
     S(L"ScreensaverDrift", &St::screensaverDrift),   // vertical | both | off
+    N(L"ScreensaverDriftMinutes", &St::screensaverDriftMinutes, 1, 60),
     B(L"Show", &St::show, kMon, kUnlisted),   // only mentioned in the default ini's comments
     B(L"UV", &St::uv),
     N(L"UVThreshold", &St::uvThreshold, 0, 20),

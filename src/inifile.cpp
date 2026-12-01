@@ -499,7 +499,7 @@ const Range kClampsBefore[] = {
     { L"UVThreshold", 0, 20 }, { L"NowPlayingLinger", 0, 3600 }, { L"NowPlayingPausedOpacity", 0, 100 },
     { L"SecondaryOpacity", 0, 100 }, { L"WeatherSize", 4, 400 }, { L"WeatherGap", -500, 1000 }, { L"RainThreshold", 0, 100 },
     { L"WeatherEffectsOpacity", 0, 100 }, { L"TransitionMs", 0, 5000 }, { L"OpticalCentring", 0, 100 },
-    { L"RainHours", 1, 48 }, { L"DebugWind", -60, 60 }, { L"DebugDensity", 25, 200 }, { L"ScreensaverWallpaperDim", 0, 90 },
+    { L"RainHours", 1, 48 }, { L"DebugWind", -60, 60 }, { L"DebugDensity", 25, 200 }, { L"ScreensaverWallpaperDim", 0, 90 }, { L"ScreensaverDriftMinutes", 1, 60 },
 };
 
 void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defPath) {

@@ -1944,17 +1944,27 @@ struct SaverState {
 };
 SaverState g_saver;
 
+const UINT_PTR kSaverDebugDriftTimer = 3;   // DebugMode: a drift step every few seconds
+const ULONGLONG kSaverDebugStepSec = 5;
+
+// Seconds between drift steps: ScreensaverDriftMinutes, or a few seconds in DebugMode (to watch it).
+ULONGLONG SaverStepSec(const Settings& s) {
+    return g_s.debugMode ? kSaverDebugStepSec : (ULONGLONG)std::max(1L, lround(s.screensaverDriftMinutes)) * 60;
+}
+
 // The drift (ScreensaverDrift): +-6% of the screen up and down, and across with "both"; none with
-// "off". One step a minute (the minute's own transition glides the text there), periods of 37 and 47 minutes.
-POINT SaverDrift(const RECT& mon, const std::wstring& mode) {
-    if (_wcsicmp(mode.c_str(), L"off") == 0) return { 0, 0 };
-    const bool sideways = _wcsicmp(mode.c_str(), L"both") == 0;
+// "off". One step every ScreensaverDriftMinutes, at a minute change (its transition glides the text
+// there), along waves of 37 and 47 steps, so a step is at most about 1% of the screen.
+POINT SaverDrift(const RECT& mon, const Settings& s) {
+    if (_wcsicmp(s.screensaverDrift.c_str(), L"off") == 0) return { 0, 0 };
+    const bool sideways = _wcsicmp(s.screensaverDrift.c_str(), L"both") == 0;
     FILETIME ft; GetSystemTimeAsFileTime(&ft);
-    const double m = double(((ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / (60ULL * 10000000));
+    const ULONGLONG sec = ((ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / 10000000;
+    const double step = double(sec / SaverStepSec(s));
     const double tau = 6.283185307179586;
     const int w = mon.right - mon.left, h = mon.bottom - mon.top;
-    return { sideways ? (LONG)lround(0.06 * w * std::sin(tau * m / 47)) : 0,
-             (LONG)lround(0.06 * h * std::sin(tau * m / 37 + 1.0)) };
+    return { sideways ? (LONG)lround(0.06 * w * std::sin(tau * step / 47)) : 0,
+             (LONG)lround(0.06 * h * std::sin(tau * step / 37 + 1.0)) };
 }
 
 void SaverRender(Clock& c, bool animate) {
@@ -1975,7 +1985,7 @@ void SaverRender(Clock& c, bool animate) {
     const ClockGeometry& g = f.lay.g;
     // The whole block (date to the last line) centred on the screen, plus the drift.
     const int monW = c.mon.rc.right - c.mon.rc.left, monH = c.mon.rc.bottom - c.mon.rc.top;
-    const POINT d = g_saver.preview ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s.screensaverDrift);
+    const POINT d = g_saver.preview ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s);
     const POINT pos{ c.mon.rc.left + monW / 2 - g.anchorX + d.x,
                      c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
     f.color = s.color;   // light text on black
@@ -2060,6 +2070,8 @@ LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(hwnd, kAnimTimer);
             for (auto& c : g_saver.clocks)
                 if (c->hwnd == hwnd) { c->animating = false; ShowSingle(*c); }
+        } else if (wp == kSaverDebugDriftTimer) {
+            SaverRenderAll(true);
         } else if (wp == kSaverMinuteTimer) {
             SaverRenderAll(true);
             SaverScheduleMinute();
@@ -2183,6 +2195,8 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     }
     SaverRenderAll(false);
     SaverScheduleMinute();
+    if (g_s.debugMode && !g_saver.preview)
+        SetTimer(g_saver.windows.front(), kSaverDebugDriftTimer, (UINT)kSaverDebugStepSec * 1000, nullptr);
     // Tell a running clock to look again, so its effects pause underneath (and resume after).
     auto tellClock = [] {
         if (HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, kSaverEventName)) { SetEvent(e); CloseHandle(e); }

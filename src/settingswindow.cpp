@@ -381,6 +381,8 @@ void Window::BuildControls() {
                           L"A slow drift spares OLED screens");
         ctls[m].options = { { L"vertical", L"Up and down" }, { L"both", L"Up, down and sideways" }, { L"off", L"Still" } };
         row({ m });
+        row({ slider(kSaverPage, L"ScreensaverDriftMinutes", L"Move every", L"Each move is at most about 1% of the screen",
+                     1, 60, 1, 5, L" min") });
         // The row's label is its note (never shown on its own); an error from the copy replaces the note.
         Item it;
         const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");

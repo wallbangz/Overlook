@@ -92,6 +92,7 @@ struct Settings {
     bool   screensaverWallpaper = false;   // ScreensaverBackground=wallpaper: the monitor's wallpaper, darkened, instead of black
     double screensaverWallpaperDim = 50.0; // % the wallpaper is darkened (only with the wallpaper background)
     std::wstring screensaverDrift = L"vertical";   // vertical | both (and across) | off (still, centred)
+    double screensaverDriftMinutes = 5.0;          // minutes between drift steps
 
     // Crossfade when the displayed text changes (0 = instant)
     double transitionMs  = 500.0;
