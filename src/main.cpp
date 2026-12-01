@@ -34,7 +34,7 @@ const wchar_t kMutexName[]  = L"Local\\Overlook-7f3c2a1e";
 enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,
                   TIMER_WEATHER, TIMER_MEDIA, TIMER_COVER, TIMER_UPDATE };
 enum : UINT { WM_APP_TRAY = WM_APP + 1, WM_APP_RELOAD, WM_APP_REATTACH, WM_APP_WEATHER, WM_APP_MEDIA, WM_APP_SETTINGS,
-              WM_APP_UPDATE };
+              WM_APP_UPDATE, WM_APP_COVER };
 const UINT kWeatherEveryMs = 30 * 60 * 1000;
 // Update check: the first look a short while after start, then an hourly look at whether a day has passed.
 const UINT kUpdateFirstMs = 2 * 60 * 1000, kUpdateEveryMs = 60 * 60 * 1000;
@@ -965,6 +965,12 @@ HWINEVENTHOOK g_fxFgHook, g_fxMinHook, g_fxLocHook;
 DWORD g_fxLocTid;
 HPOWERNOTIFY g_fxPower[3];
 const UINT kCoverDebounceMs = 250;
+const UINT kScreensaverPollMs = 2000;
+bool g_screensaverSeen;
+// Overlook.scr sets this event as it starts and ends: an idle start comes without a foreground change,
+// and on its own desktop the screensaver can't find the clock's window to post to it.
+const wchar_t kSaverEventName[] = L"Local\\Overlook.Screensaver";
+HANDLE g_saverEvent, g_saverWait;
 
 // w is a visible, maximised or full-screen window of another app: device = the monitor it hides.
 bool CoversMonitor(HWND w, std::wstring& device) {
@@ -1026,9 +1032,17 @@ BOOL CALLBACK CoverEnum(HWND w, LPARAM lp) {
 
 // Re-reads which monitors are covered; true if that changed.
 bool UpdateCoverage() {
+    // A screensaver, any screensaver, hides every monitor. With "On resume, display logon screen" it
+    // runs on its own desktop, where EnumWindows can't see it, and nothing says when it ends: while one
+    // runs, look again every few seconds.
+    BOOL screensaver = FALSE;
+    SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, &screensaver, 0);
+    if (screensaver && g_ctl) SetTimer(g_ctl, TIMER_COVER, kScreensaverPollMs, nullptr);
     QUERY_USER_NOTIFICATION_STATE q{};
-    const bool all = SUCCEEDED(SHQueryUserNotificationState(&q)) &&
-                     (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
+    const bool all = screensaver || (SUCCEEDED(SHQueryUserNotificationState(&q)) &&
+                                     (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE));
+    if (!!screensaver != g_screensaverSeen) Log(L"cover: screensaver %s", screensaver ? L"running" : L"ended");
+    g_screensaverSeen = screensaver;
     std::vector<std::wstring> mons;
     if (!all) EnumWindows(CoverEnum, reinterpret_cast<LPARAM>(&mons));
     std::sort(mons.begin(), mons.end());
@@ -1078,7 +1092,8 @@ void StopFxWatch() {
     for (HPOWERNOTIFY& n : g_fxPower)
         if (n) { UnregisterPowerSettingNotification(n); n = nullptr; }
     if (g_ctl) KillTimer(g_ctl, TIMER_COVER);
-    g_saverLegacy = g_saverNew = g_onBattery = g_allCovered = false;   // unknown again: nothing blocks
+    if (g_saverWait) { UnregisterWaitEx(g_saverWait, INVALID_HANDLE_VALUE); g_saverWait = nullptr; }
+    g_saverLegacy = g_saverNew = g_onBattery = g_allCovered = g_screensaverSeen = false;   // unknown again: nothing blocks
     g_coveredMons.clear();
     Log(L"effects: stopped watching");
 }
@@ -1097,6 +1112,11 @@ void UpdateFxWatch() {
     g_fxMinHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, FxWindowEvent,
                                   0, 0, flags);
     WatchForeground(GetForegroundWindow());
+    if (!g_saverEvent) g_saverEvent = CreateEventW(nullptr, FALSE, FALSE, kSaverEventName);   // auto-reset
+    if (g_saverEvent)
+        RegisterWaitForSingleObject(&g_saverWait, g_saverEvent, [](void*, BOOLEAN) {
+            if (g_ctl) PostMessageW(g_ctl, WM_APP_COVER, 0, 0);
+        }, nullptr, INFINITE, WT_EXECUTEDEFAULT);
     // Read the state now, so effects don't start only to stop when the first notifications
     // (sent on registering) arrive. Before 24H2 the energy-saver registration has nothing to report.
     SYSTEM_POWER_STATUS ps{};
@@ -1399,6 +1419,8 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         switch (wp) {
         case TIMER_MINUTE:
             if (!Attached()) EnsureAttached();
+            // Another app's screensaver, started on idle, comes with no event: look once a minute.
+            if (g_fxWatching && UpdateCoverage()) UpdateEffects();
             RenderAll(true);
             ScheduleMinute();
             break;
@@ -1459,6 +1481,9 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_APP_REATTACH:
         SetTimer(hwnd, TIMER_ATTACH, 500, nullptr);
+        return 0;
+    case WM_APP_COVER:   // the screensaver started or ended: a start on idle comes without a foreground change
+        if (g_fxWatching) SetTimer(hwnd, TIMER_COVER, kCoverDebounceMs, nullptr);
         return 0;
     case WM_APP_RELOAD:
         ApplySettings();
@@ -2100,6 +2125,12 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     }
     SaverRenderAll(false);
     SaverScheduleMinute();
+    // Tell a running clock to look again, so its effects pause underneath (and resume after).
+    auto tellClock = [] {
+        if (HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, kSaverEventName)) { SetEvent(e); CloseHandle(e); }
+        else Log(L"screensaver: no clock watching for it (%lu)", GetLastError());   // none running, or no effects
+    };
+    if (!g_saver.preview) tellClock();
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
@@ -2110,6 +2141,7 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     for (auto& c : g_saver.clocks) g_r.ReleaseTarget(c->hwnd);
     for (HWND h : g_saver.windows) if (IsWindow(h)) DestroyWindow(h);
     g_saver.clocks.clear();
+    if (!g_saver.preview) tellClock();
     return 0;   // (COM stays up: g_r is released at exit, as with --demo)
 }
 
