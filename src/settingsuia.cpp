@@ -40,7 +40,7 @@ public:
     int Index() const {
         if (!link_->w) return -1;
         const int i = link_->w->CtlIndex(id_);
-        return i >= 0 && link_->w->ctls[i].visible ? i : -1;
+        return i >= 0 && link_->w->Shown(link_->w->ctls[i]) ? i : -1;
     }
     Kind KindOf() const { const int i = Index(); return i >= 0 ? link_->w->ctls[i].kind : Kind::Button; }
     bool Has(PATTERNID p) const {
@@ -51,7 +51,7 @@ public:
         case Kind::Toggle: return p == UIA_TogglePatternId;
         case Kind::Slider: return p == UIA_RangeValuePatternId;
         case Kind::Edit: return p == UIA_ValuePatternId;
-        case Kind::Color: case Kind::Button: case Kind::Link: case Kind::Reset: return p == UIA_InvokePatternId;
+        case Kind::Color: case Kind::Button: case Kind::Link: case Kind::Reset: case Kind::Chevron: return p == UIA_InvokePatternId;
         case Kind::Static: return false;
         }
         return false;
@@ -303,6 +303,7 @@ IFACEMETHODIMP Element::GetPropertyValue(PROPERTYID p, VARIANT* v) {
     }
     case UIA_AutomationIdPropertyId:
         str(!c.monitorId.empty() ? L"Show:" + c.monitorId : c.kind == Kind::Reset ? L"Reset:" + w.ctls[c.owner].key
+            : c.kind == Kind::Chevron ? (c.subPage >= 0 ? L"Open:" : L"Expand:") + c.label
             : !c.key.empty() ? c.key + (c.kind == Kind::Edit && c.key == L"Color" ? L"Hex" : L"") : c.label);
         break;
     case UIA_ControlTypePropertyId: {

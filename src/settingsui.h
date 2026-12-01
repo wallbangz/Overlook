@@ -31,18 +31,20 @@ enum class Kind {
     Link,
     Reset,      // "Reset": removes a monitor's override
     Static,     // text only (the DEBUG MODE footer): never focused or clicked
+    Chevron,    // a card's expand/collapse button, or (with subPage) the one that opens a sub-page
 };
 
 enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, kOpenLog, kCopyReport,
               kUpdateStatus, kCheckUpdates, kGetUpdate, kWhatsNew,   // the update check (About page)
               kZipDigest, kCopyDigest,                               // the offered zip's SHA-256: its row, and Copy
-              kUseSaver, kSaverNote };                               // Screensaver page: the button, and the line under it
+              kUseSaver, kSaverNote,                                 // Screensaver page: the button, and the line under it
+              kBack };                                               // the breadcrumb's parent: back from a sub-page
 
 struct Option { std::wstring value, label; };
 
 // How a Link is drawn: text with a glyph at the end of a row, a whole clickable card (title, line
 // under it, open-in-new or chevron glyph), or the page footer's help link.
-enum class LinkLook { Inline, Card, Footer };
+enum class LinkLook { Inline, Card, Footer, Crumb };   // Crumb: the parent's name in a sub-page's title
 
 struct Ctl {
     int id = 0;                   // stable while the window is open (UI Automation runtime id)
@@ -69,6 +71,12 @@ struct Ctl {
     wchar_t icon = 0;             // a link card's glyph (Segoe Fluent Icons)
     int owner = -1;               // Reset: index of the setting it resets
     std::wstring monitorId;       // Monitors page: a clock's on/off (HiddenMonitors)
+    int exp = 0;                  // Chevron: the expander it opens and closes (Item::expId); 0 with subPage
+    int subPage = -1;             // Chevron: the sub-page it opens (index into subs_)
+    bool cardHit = false;         // Chevron: a click anywhere on its card (a header with nothing else) toggles it
+    int inExp = 0;                // the expander this control sits inside (Item::expId), 0 = none
+    bool collapsed = false;       // inside a closed expander: skipped by layout, focus and UI Automation
+                                  // (enabled and visible stay as they are: --ini-test reads them)
 
     // State
     std::wstring value;           // effective value, as ini text
@@ -83,7 +91,7 @@ struct Ctl {
 };
 
 // One line of a page: a section header or a row of controls (left to right; the first one owns the label).
-enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity };
+enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity, kPreview };
 
 struct Item {
     std::wstring header, note;    // header text, or a note line
@@ -92,6 +100,14 @@ struct Item {
     wchar_t icon = 0;             // the glyph in the card's left column (0: none, the text starts at the card's edge)
     D2D1_RECT_F rc{};             // content coordinates; empty = not shown
     float extraH = 0;             // a row's bottom strip ("Only on Monitor 2..." / "... keeps its own"), DIPs
+    // Expanders. A header row (expId > 0, its ctls end with a Chevron) is followed by its children: rows or
+    // paragraphs with inExp == its expId, drawn inside the same rounded card. In memory only.
+    int expId = 0, inExp = 0;
+    bool expanded = false;        // header: open now
+    bool expUser = false;         // header: the user chose, so it no longer follows the setting
+    std::wstring openWhen;        // header, until the user chooses: "" the settings it controls are on, "*" always,
+                                  // "!off" the combo is not "off"
+    D2D1_RECT_F grp{};            // header and children: the whole card, when open with children
 };
 
 struct Page {
@@ -125,6 +141,7 @@ public:
     std::vector<Ctl> ctls;
     std::vector<int> UiaOrder() const;                 // shown controls, in focus order
     int CtlIndex(int id) const;                        // -1 if gone
+    bool Shown(const Ctl& c) const { return c.visible && !c.collapsed; }   // in the tree: not inside a closed expander
     RECT ScreenRect(int i) const;                      // physical px
     bool Offscreen(int i) const;
     int FocusIndex() const { return focus_; }
@@ -142,7 +159,7 @@ public:
     void UiaInvoke(int i);
     void UiaSetRange(int i, double v);
     bool UiaSetValue(int i, const std::wstring& v);
-    void UiaExpand(int i, bool open);
+    void UiaExpand(int i, bool open);                  // a drop-down list, or an expander's chevron
     int CtlAtScreen(POINT pt) const;
     UiaLink* uia = nullptr;
 
@@ -161,6 +178,15 @@ public:
 private:
     LRESULT Handle(UINT msg, WPARAM wp, LPARAM lp);
     // model
+    Page& Cur() { return sub_ >= 0 ? subs_[sub_] : pages_[page_]; }          // the page (or sub-page) shown
+    const Page& Cur() const { return sub_ >= 0 ? subs_[sub_] : pages_[page_]; }
+    int ActivePage() const;                            // Ctl::page of what is shown
+    void UpdateExpanders();                            // open or close the headers the user hasn't touched
+    bool ApplyCollapse();                              // Ctl::collapsed from the headers; true if focus moved
+    bool IsExpanded(int expId) const;
+    void SetExpanded(int expId, bool open);            // the user's choice (chevron, keys, UI Automation)
+    void OpenSub(int k, int opener);
+    void CloseSub(bool focusOpener);
     void BuildControls();
     void BuildMonitorRows();
     void BuildScopes();
@@ -180,6 +206,9 @@ private:
     void Paint();
     void DrawFrame();                                  // one frame into rt_ (the window's target or a WIC bitmap's)
     void DrawLinkCard(int i);
+    int RowOwner(const Item& it) const;                // the control whose label the row shows
+    bool RowHot(int lc) const;
+    void DrawGroup(const Page& p, const Item& header, float dy);   // an open expander's card
     bool HasFocus() const { return shot_ || GetFocus() == hwnd; }
     std::wstring StripText(const Item& it) const;      // a row's bottom strip, "" = none
     void ResetTarget() { rt_.Reset(); hwndRt_.Reset(); brush_.Reset(); }
@@ -245,6 +274,11 @@ private:
     std::vector<Scope> scopes_;
     int scope_ = 0;
     std::vector<Page> pages_;
+    std::vector<Page> subs_;       // sub-pages (Weather > Effects): not in the nav, so PageCount and Ctrl+Tab ignore them
+    int sub_ = -1;                 // the sub-page shown (index into subs_), -1 = none
+    int subOpener_ = -1;           // the chevron that opened it: focus returns there
+    int crumb_ = -1;               // the title's parent link (visible in a sub-page)
+    float savedScroll_ = 0;        // the parent page's scroll position
     int page_ = 0;
     int focus_ = -1;
     bool kbdCues_ = false;         // focus rings only after the keyboard was used

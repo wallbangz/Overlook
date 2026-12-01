@@ -38,6 +38,8 @@ const float kIconCol = 52;      // a card's text column when it has an icon: 16 
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
 const int kSaverPage = 5, kAboutPage = 6;
 const int kDebugPage = 7;       // the last page, listed only in debug mode
+const int kSubBase = 100;        // Ctl::page of a sub-page's controls is kSubBase + its index in subs_
+const int kSubWeatherEffects = 0;   // Weather > Effects
 const wchar_t kCopyText[] = L"Copy";
 
 std::unique_ptr<Window> g_win;
@@ -140,6 +142,9 @@ bool AppsLight() {
     return v != 0;
 }
 
+// What a Copy control says until it has copied (the Debug page's card keeps its title).
+const wchar_t* RestLabel(const Ctl& c) { return c.action == kCopyReport ? L"Copy report" : kCopyText; }
+
 }   // namespace
 
 // ================================================================== model
@@ -154,6 +159,11 @@ Window::~Window() {
 void Window::BuildControls() {
     ctls.clear();
     pages_.clear();
+    subs_.clear();
+    sub_ = -1;
+    crumb_ = -1;
+    int expSeq = 0, curExp = 0;   // expanders: the last id given, and the one whose children are being added
+    auto PG = [&](int page) -> Page& { return page >= kSubBase ? subs_[page - kSubBase] : pages_[page]; };
     // A control bound to an ini key takes its default and app-wide flag from the key table
     // (settings.h); def is only for controls without a key.
     auto add = [&](Kind k, int page, const wchar_t* key, const wchar_t* label, const wchar_t* desc,
@@ -181,28 +191,71 @@ void Window::BuildControls() {
         ctls[i].owner = owner;
         return i;
     };
-    auto header = [&](int page, const wchar_t* text) { Item it; it.header = text; pages_[page].items.push_back(it); };
+    // Items added while an expander is open (between expander() and endExp()) become its children.
+    auto place = [&](int page, Item it) {
+        it.inExp = curExp;
+        for (int i : it.ctls) ctls[i].inExp = curExp;
+        PG(page).items.push_back(it);
+    };
+    auto header = [&](int page, const wchar_t* text) { curExp = 0; Item it; it.header = text; PG(page).items.push_back(it); };
     auto note = [&](int page, const wchar_t* text, Note kind) {
-        Item it; it.note = text; it.noteKind = kind; pages_[page].items.push_back(it);
+        Item it; it.note = text; it.noteKind = kind; place(page, it);
     };
     // A row: its controls, then (for per-monitor settings) its Reset, which is drawn in the card's
-    // bottom strip: after the setting in the focus order. `icon` is the glyph in the card's left column.
+    // bottom strip: after the setting in the focus order. `icon` is the glyph in the card's left column
+    // (children of an expander have none).
     auto row = [&](std::initializer_list<int> ids, wchar_t icon = 0) {
         Item it;
         const Ctl first = ctls[*ids.begin()];   // (a copy: reset() grows ctls)
         for (int i : ids) it.ctls.push_back(i);
         if (!first.appWide && !first.key.empty() && first.monitorId.empty()) it.ctls.push_back(reset(*ids.begin()));
-        it.icon = icon;
-        pages_[first.page].items.push_back(it);
+        it.icon = curExp ? 0 : icon;
+        place(first.page, it);
     };
+    // An expander: a header row (the main control, then its chevron) and, until the next header() or a
+    // card outside it (endExp), the rows added after it inside the same card. With no main control the
+    // header is just a title and a line (`title`, `sub`). `openWhen`: see Item.
+    auto expander = [&](int page, std::initializer_list<int> ids, wchar_t icon, const wchar_t* openWhen,
+                        const wchar_t* title = L"", const wchar_t* sub = L"") {
+        curExp = 0;
+        const int first = ids.size() ? *ids.begin() : -1;
+        const int ch = add(Kind::Chevron, page, L"", first >= 0 ? ctls[first].label.c_str() : title, sub, L"");
+        ctls[ch].exp = ++expSeq;
+        std::vector<int> all(ids);
+        all.push_back(ch);
+        if (first < 0) ctls[ch].cardHit = true;
+        const Ctl f = ctls[all[0]];
+        Item it;
+        for (int i : all) it.ctls.push_back(i);
+        if (f.kind != Kind::Chevron && !f.appWide && !f.key.empty() && f.monitorId.empty()) it.ctls.push_back(reset(all[0]));
+        it.icon = icon;
+        it.expId = expSeq;
+        it.openWhen = openWhen;
+        PG(page).items.push_back(it);
+        curExp = expSeq;
+    };
+    auto endExp = [&]() { curExp = 0; };
+    // A paragraph inside an expander.
+    auto para = [&](int page, const wchar_t* text) { Item it; it.note = text; place(page, it); };
     // A card that opens something outside the window (a Windows settings page, a web page).
     auto linkCard = [&](int page, const wchar_t* title, const wchar_t* desc, wchar_t icon, const std::wstring& url,
                         const wchar_t* args = L"") {
+        curExp = 0;
         const int i = add(Kind::Link, page, L"", title, desc, L"");
         Ctl& c = ctls[i];
         c.action = kUrl; c.url = url; c.args = args; c.look = LinkLook::Card; c.icon = icon;
         Item it; it.ctls = { i };
-        pages_[page].items.push_back(it);
+        PG(page).items.push_back(it);
+        return i;
+    };
+    // A card that does something (Copy report, Open log folder), drawn like a link card.
+    auto actionCard = [&](int page, const wchar_t* title, const wchar_t* desc, wchar_t icon, Action a) {
+        curExp = 0;
+        const int i = add(Kind::Link, page, L"", title, desc, L"");
+        Ctl& c = ctls[i];
+        c.action = a; c.look = LinkLook::Card; c.icon = icon;
+        Item it; it.ctls = { i };
+        PG(page).items.push_back(it);
         return i;
     };
     // "Related settings": Windows' own pages for what an Overlook setting depends on.
@@ -210,11 +263,12 @@ void Window::BuildControls() {
     // The page footer: the reference for every setting.
     const std::wstring repo = L"https://github.com/wallbangz/Overlook";
     auto footer = [&](int page) {
+        curExp = 0;
         const int i = add(Kind::Link, page, L"", L"Every setting explained", L"Opens docs/DETAILS.md on GitHub", L"");
         Ctl& c = ctls[i];
         c.action = kUrl; c.url = repo + L"/blob/main/docs/DETAILS.md"; c.look = LinkLook::Footer; c.icon = 0xE897;
         Item it; it.ctls = { i };
-        pages_[page].items.push_back(it);
+        PG(page).items.push_back(it);
     };
 
     // Left pane
@@ -241,6 +295,13 @@ void Window::BuildControls() {
         // The DEBUG MODE footer: drawn under the content on every page, exposed as text.
         debugLabel_ = add(Kind::Static, -1, L"", L"Debug mode is on", L"Ctrl+Shift+D turns it off", L"");
         ctls[debugLabel_].visible = false;
+        // A sub-page's title is "<page> > <sub-page>": the page's name is this link, back one level.
+        crumb_ = add(Kind::Link, -1, L"", L"Weather", L"Back to the page", L"");
+        ctls[crumb_].action = kBack;
+        ctls[crumb_].look = LinkLook::Crumb;
+        ctls[crumb_].visible = false;
+        Page eff; eff.name = L"Effects";   // kSubWeatherEffects
+        subs_.push_back(eff);
     }
 
     // Clock: what it says, then startup
@@ -259,13 +320,15 @@ void Window::BuildControls() {
                                   L"dddd, MMMM d, yyyy", L"dddd, d MMMM yyyy", L"d MMMM yyyy", L"yyyy-MM-dd" })
             ctls[i].options.push_back({ f, L"" });   // labels: samples, filled in by LoadValues
         ctls[i].boxWidth = 260;
-        row({ i }, 0xE787);
+        expander(0, { i }, 0xE787, L"*");
         const int l = add(Kind::EditCombo, 0, L"DateLocale", L"Date language", L"");
         for (const wchar_t* loc : { L"en-US", L"en-GB", L"pt-PT", L"pt-BR", L"es-ES", L"fr-FR", L"de-DE", L"it-IT",
                                     L"nl-NL", L"sv-SE", L"pl-PL", L"ja-JP" })
             ctls[l].options.push_back({ loc, LocaleName(loc) });
         ctls[l].boxWidth = 260;
-        row({ l }, 0xE775);
+        row({ l });
+        para(0, L"d 1 \u00B7 dd 01 \u00B7 ddd Tue \u00B7 dddd Tuesday \u00B7 M 12 \u00B7 MMM Dec \u00B7 MMMM December \u00B7 yy 26 \u00B7 yyyy 2026. "
+                L"Text in 'quotes' stays as written.");
     }
     header(0, L"Startup");
     {
@@ -274,7 +337,8 @@ void Window::BuildControls() {
     }
     footer(0);
 
-    // Look: where and how big, colour, opacity, motion
+    // Look: where and how big, colour, opacity, motion. The preview (Stage C) comes first.
+    { Item it; it.noteKind = kPreview; PG(1).items.push_back(it); }
     header(1, L"Position and size");
     row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height, from the top",
                  0, 100, 0.1, 1, L" %", 1) }, 0xE8CB);
@@ -308,9 +372,9 @@ void Window::BuildControls() {
     linkCard(1, L"Colours", L"Light or dark mode for Windows and apps", 0xE790, L"ms-settings:colors");
     footer(1);
 
-    // Weather: the on/off switch first, then where, then what it shows
+    // Weather: where, then what the line shows; the effects have a page of their own (subs_[0])
     note(2, L"", kCityEmpty);
-    row({ add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line", L"") }, 0xE753);
+    header(2, L"Location");
     {
         const int c = add(Kind::Edit, 2, L"WeatherCity", L"City",
                           L"A city, \"Porto, PT\" or a postcode; empty turns the weather off. Only the city (once) and its "
@@ -323,31 +387,49 @@ void Window::BuildControls() {
         ctls[u].dependsOn = L"ShowWeather";
         row({ u }, 0xE9E9);
     }
-    header(2, L"Extras, each shown only when it matters");
+    header(2, L"Weather line");
     {
+        const int s = add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line",
+                          L"Temperature and today's high and low, under the clock");
+        expander(2, { s }, 0xE753, L"");
         const int r = slider(2, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
                              0, 100, 5, 10, L" %");
         ctls[r].dependsOn = L"ShowWeather";
-        row({ r }, 0xEB42);
-        const struct { const wchar_t *key, *label, *desc; wchar_t icon; } kExtras[] = {
-            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off", 0xE9CA },
-            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from", 0xE8AB },
-            { L"UV", L"UV index", L"When it is high", 0xE706 },
-            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D", 0xE8BE },
-            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away", 0xE793 },
+        row({ r });
+        para(2, L"Extras, each shown only when it matters");
+        const struct { const wchar_t *key, *label, *desc; } kExtras[] = {
+            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off" },
+            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from" },
+            { L"UV", L"UV index", L"When it is high" },
+            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D" },
+            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away" },
         };
         for (auto& e : kExtras) {
             const int i = add(Kind::Toggle, 2, e.key, e.label, e.desc);
             ctls[i].dependsOn = L"ShowWeather";
-            row({ i }, e.icon);
+            row({ i });
         }
     }
     header(2, L"Weather effects");
-    note(2, L"", kEffectsCity);
-    row({ add(Kind::Toggle, 2, L"WeatherEffects", L"Weather effects",
-              L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, 0xE9A9);
     {
-        const int f = add(Kind::Combo, 2, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
+        const int e = add(Kind::Toggle, 2, L"WeatherEffects", L"Weather effects",
+                          L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons");
+        const int ch = add(Kind::Chevron, 2, L"", L"Weather effects", L"", L"");
+        ctls[ch].subPage = kSubWeatherEffects;
+        row({ e, ch }, 0xE9A9);
+    }
+    related(2);
+    linkCard(2, L"Time and language", L"Region format, for the default date and units", 0xE775, L"ms-settings:regionformatting");
+    footer(2);
+
+    // Weather > Effects
+    {
+        const int P = kSubBase + kSubWeatherEffects;
+        note(P, L"", kEffectsCity);
+        row({ add(Kind::Toggle, P, L"WeatherEffects", L"Weather effects",
+                  L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, 0xE9A9);
+        header(P, L"Effect");
+        const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
         ctls[f].options = { { L"", L"The real weather" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
                             { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
                             { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
@@ -355,27 +437,36 @@ void Window::BuildControls() {
                             { L"snow-heavy", L"Heavy snow" } };
         ctls[f].dependsOn = L"WeatherEffects";
         row({ f }, 0xE794);
-        const int o = slider(2, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the clouds, rain, snow and fog are", 0, 100, 1, 10, L" %");
+        const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the clouds, rain, snow and fog are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
         row({ o }, 0xE793);
-        const int l = add(Kind::Toggle, 2, L"WeatherEffectsLightning", L"Lightning",
+        const int l = add(Kind::Toggle, P, L"WeatherEffectsLightning", L"Lightning",
                           L"Soft glows in the sky during thunderstorms");
         ctls[l].dependsOn = L"WeatherEffects";
         row({ l }, 0xE945);
-        const int b = add(Kind::Toggle, 2, L"WeatherEffectsOnBattery", L"Run on battery",
+        header(P, L"Pausing");
+        expander(P, {}, 0xE769, L"*", L"When effects pause", L"They resume on their own when the cause goes away");
+        para(P, L"Effects pause while any of these is true: a maximised or full-screen app on that monitor; a screensaver; "
+                L"on battery; Energy Saver or battery saver; Windows animations turned off; a Remote Desktop session; "
+                L"displays off or the PC locked.");
+        endExp();
+        const int b = add(Kind::Toggle, P, L"WeatherEffectsOnBattery", L"Run on battery",
                           L"Effects pause on battery unless this is on");
         row({ b }, 0xEBA7);
-        const int r = add(Kind::Toggle, 2, L"WeatherEffectsOverRemote", L"Run over Remote Desktop",
+        const int r = add(Kind::Toggle, P, L"WeatherEffectsOverRemote", L"Run over Remote Desktop",
                           L"Effects pause in a remote session unless this is on; every frame crosses the network");
         row({ r }, 0xE975);
+        related(P);
+        linkCard(P, L"Animation effects", L"Windows' own switch, under Accessibility \u203A Visual effects", 0xE7F8,
+                 L"ms-settings:easeofaccess-visualeffects");
+        linkCard(P, L"Power and battery", L"Energy Saver and battery saver", 0xE83F, L"ms-settings:powersleep");
+        footer(P);
     }
-    related(2);
-    linkCard(2, L"Time and language", L"Region format, for the default date and units", 0xE775, L"ms-settings:regionformatting");
-    footer(2);
 
     // Now playing
-    row({ add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls") }, 0xE8D6);
     {
+        const int np = add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls");
+        expander(3, { np }, 0xE8D6, L"");
         const int a = add(Kind::Edit, 3, L"NowPlayingApps", L"Apps",
                           L"Part of each app's name, comma separated. Add chrome, msedge or firefox for browsers, or "
                           L"\u201Call\u201D for every app.");
@@ -385,11 +476,11 @@ void Window::BuildControls() {
         ctls[d].action = kAppsDefault;
         ctls[d].appWide = true;
         ctls[d].dependsOn = L"NowPlaying";
-        row({ a, d }, 0xE71D);
+        row({ a, d });
         const int l = slider(3, L"NowPlayingLinger", L"Stays after pausing", L"Dimmed while paused, then it fades out",
                              0, 600, 5, 60, L" s");
         ctls[l].dependsOn = L"NowPlaying";
-        row({ l }, 0xE769);
+        row({ l });
     }
     footer(3);
 
@@ -398,23 +489,26 @@ void Window::BuildControls() {
     note(4, L"", kMonitorSpec);
     header(4, L"OLED care");
     row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") }, 0xE7C2);
-    row({ add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise") }, 0xE708);
     {
+        const int nd = add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise");
+        expander(4, { nd }, 0xE708, L"");
         const int n = slider(4, L"NightOpacity", L"Night opacity", L"Used instead of Opacity at night", 0, 100, 1, 10, L" %");
         ctls[n].dependsOn = L"NightDim";
-        row({ n }, 0xE793);
+        row({ n });
     }
     related(4);
     linkCard(4, L"Display", L"Resolution, scale and arrangement", 0xE7F4, L"ms-settings:display");
     footer(4);
     // Screensaver: Overlook.scr shows the clock like the desktop one, per monitor
     {
+        { Item it; it.noteKind = kPreview; PG(kSaverPage).items.push_back(it); }
         const int b = add(Kind::Combo, kSaverPage, L"ScreensaverBackground", L"Background", L"What the screensaver shows behind the clock");
         ctls[b].options = { { L"black", L"Black" }, { L"wallpaper", L"Wallpaper" } };
-        row({ b }, 0xE8B9);
+        expander(kSaverPage, { b }, 0xE8B9, L"");
         const int d = slider(kSaverPage, L"ScreensaverWallpaperDim", L"Wallpaper dimming", L"How much the wallpaper is darkened", 0, 90, 1, 10, L" %");
         ctls[d].dependsOn = L"ScreensaverBackground=wallpaper";
-        row({ d }, 0xE793);
+        row({ d });
+        endExp();
         const int p = add(Kind::Combo, kSaverPage, L"ScreensaverPosition", L"Position",
                           L"Where the clock sits on the screensaver");
         ctls[p].options = { { L"centre", L"Centred" }, { L"desktop", L"As on the desktop" } };
@@ -422,19 +516,20 @@ void Window::BuildControls() {
         const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
                           L"A slow drift spares OLED screens");
         ctls[m].options = { { L"vertical", L"Up and down" }, { L"both", L"Up, down and sideways" }, { L"off", L"Still" } };
-        row({ m }, 0xE7C2);
+        expander(kSaverPage, { m }, 0xE7C2, L"!off");
         row({ slider(kSaverPage, L"ScreensaverDriftMinutes", L"Move every", L"Each move is at most about 1% of the screen",
-                     1, 60, 1, 5, L" min") }, 0xE916);
+                     1, 60, 1, 5, L" min") });
+        header(kSaverPage, L"Windows screensaver");
         // The row's label is its note (never shown on its own); an error from the copy replaces the note.
         Item it;
         const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");
         ctls[t].visible = false;
         ctls[t].action = kSaverNote;
-        const int u = add(Kind::Button, kSaverPage, L"", L"Use as screensaver…", L"", L"");
+        const int u = add(Kind::Button, kSaverPage, L"", L"Use as screensaver\u2026", L"", L"");
         ctls[u].action = kUseSaver;
         it.ctls = { t, u };
         it.icon = 0xE786;
-        pages_[kSaverPage].items.push_back(it);
+        place(kSaverPage, it);
     }
     related(kSaverPage);
     linkCard(kSaverPage, L"Screen saver settings", L"Wait time, and showing the sign-in screen on resume", 0xE786, L"control.exe", L"desk.cpl,,@screensaver");
@@ -454,7 +549,7 @@ void Window::BuildControls() {
         ctls[t].visible = false;
         it.ctls = { t, i };
         it.icon = icon;
-        pages_[page].items.push_back(it);
+        place(page, it);
         return i;
     };
     linkCard(kAboutPage, L"Source code", L"Free and open source, MIT licence", 0xE943, repo);
@@ -464,7 +559,7 @@ void Window::BuildControls() {
         const int a = add(Kind::Toggle, kAboutPage, L"CheckForUpdates", L"Check for updates automatically",
                           L"Once a day, asks GitHub (api.github.com) for the latest release. Nothing about you or this PC "
                           L"is sent, and nothing is installed.");
-        row({ a }, 0xE895);
+        expander(kAboutPage, { a }, 0xE895, L"");
         Item it;
         const int s = add(Kind::Link, -3, L"", L"Updates", L"", L"");   // the row's label; its line is the status
         ctls[s].visible = false;
@@ -476,8 +571,7 @@ void Window::BuildControls() {
         const int c = add(Kind::Button, kAboutPage, L"", L"Check for updates", L"", L"");
         ctls[c].action = kCheckUpdates;
         it.ctls = { s, n, g, c };
-        it.icon = 0xE72C;
-        pages_[kAboutPage].items.push_back(it);
+        place(kAboutPage, it);
     }
     {
         // The offered zip's SHA-256 as GitHub reports it, to check the download (Get-FileHash). The row
@@ -490,8 +584,7 @@ void Window::BuildControls() {
         ctls[k].action = kCopyDigest;
         ctls[k].visible = false;
         it.ctls = { d, k };
-        it.icon = 0xE8D7;
-        pages_[kAboutPage].items.push_back(it);
+        place(kAboutPage, it);
     }
     g_updateText.clear();
     header(kAboutPage, L"Credits");
@@ -513,12 +606,13 @@ void Window::BuildControls() {
     header(kAboutPage, L"Troubleshooting");
     {
         const int l = add(Kind::Toggle, kAboutPage, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
-        row({ l }, 0xE9F9);
+        expander(kAboutPage, { l }, 0xE9F9, L"");
         const int p = add(Kind::Toggle, kAboutPage, L"LogPrivate", L"Include private details",
                           L"Wallpaper names, track titles and the weather place; off: masked in the log");
         ctls[p].dependsOn = L"Log";
-        row({ p }, 0xE72E);
+        row({ p });
     }
+    endExp();
 
     // Debug (kDebugPage): hidden test settings for the weather effects. Every key is app-wide and
     // only read while DebugMode=1, so leftovers do nothing once debug mode is off.
@@ -550,28 +644,29 @@ void Window::BuildControls() {
         };
         for (auto& k : kCodes) ctls[w].options.push_back({ k.code, std::wstring(k.code) + L" " + k.name });
         row({ w }, 0xE753);
-        toggle(L"DebugWindOn", L"Override wind", L"Uses the wind below instead of the real one", 0xE8AB);
         {
+            const int on = add(Kind::Toggle, d, L"DebugWindOn", L"Override wind", L"Uses the wind below instead of the real one");
+            expander(d, { on }, 0xE8AB, L"");
             const int s = slider(d, L"DebugWind", L"Wind", L"Positive blows toward the right of the screen",
                                  -60, 60, 5, 20, L" km/h");
             ctls[s].dependsOn = L"DebugWindOn";
-            row({ s }, 0xE8AB);
+            row({ s });
         }
-        toggle(L"DebugDensityOn", L"Override amount", L"Scales how much of the effect there is", 0xE9E9);
         {
+            const int on = add(Kind::Toggle, d, L"DebugDensityOn", L"Override amount", L"Scales how much of the effect there is");
+            expander(d, { on }, 0xE9E9, L"");
             const int s = slider(d, L"DebugDensity", L"Amount", L"% of the usual amount for the weather",
                                  25, 200, 5, 25, L" %");
             ctls[s].dependsOn = L"DebugDensityOn";
-            row({ s }, 0xE9E9);
+            row({ s });
         }
+        endExp();
         toggle(L"DebugNight", L"Pretend it's night", L"Draws the effects as they look at night", 0xE708);
         toggle(L"DebugIgnorePauses", L"Ignore pauses",
                L"Keep running when covered, on battery or with animations off", 0xE7BA);
         header(d, L"Feedback");
-        copyLink_ = link(d, L"Copy report", L"Copies what the effects are doing, for a GitHub issue", kCopyText,
-                         kCopyReport, L"", 0xE8C8);
-        link(d, L"Log file", L"Turn on Diagnostic log on the About page, then attach Overlook.log", L"Open log folder",
-             kOpenLog, L"", 0xE8A5);
+        copyLink_ = actionCard(d, L"Copy report", L"Copies what the effects are doing, for a GitHub issue", 0xE8C8, kCopyReport);
+        actionCard(d, L"Log file", L"Turn on Diagnostic log on the About page, then attach Overlook.log", 0xE8A5, kOpenLog);
     }
 }
 
@@ -722,7 +817,7 @@ void Window::LoadValues() {
         page_ = 0;
         scroll_ = 0;
         hot_ = pressed_ = -1;
-        if (copyLink_ >= 0) ctls[copyLink_].label = kCopyText;
+        if (copyLink_ >= 0) ctls[copyLink_].label = RestLabel(ctls[copyLink_]);
         if (moveFocus) {
             for (size_t i = 0; i < ctls.size(); ++i)
                 if (ctls[i].kind == Kind::NavItem && ctls[i].owner == 0) focus_ = (int)i;
@@ -789,12 +884,12 @@ void Window::LoadValues() {
             c.desc = saverError_.empty() ? L"Opens Screen Saver Settings with Overlook selected. Press OK there to confirm." : saverError_;
         if (c.action == kZipDigest) c.desc = digest ? u.latest.zipSha256 : L"";
         if (c.action == kCopyDigest) {
-            if (c.visible != digest || c.desc != u.latest.zipSha256) c.label = kCopyText;   // a new hash: not "Copied"
+            if (c.visible != digest || c.desc != u.latest.zipSha256) c.label = RestLabel(c);   // a new hash: not "Copied"
             c.visible = digest;
             c.desc = u.latest.zipSha256;
         }
     }
-    if (focus_ >= 0 && !ctls[focus_].visible) {   // its row went away (a monitor unplugged...): the page's nav item
+    if (focus_ >= 0 && !ctls[focus_].visible && !ctls[focus_].collapsed) {   // its row went away (a monitor unplugged...): the page's nav item
         focus_ = -1;
         for (size_t i = 0; i < ctls.size(); ++i)
             if (ctls[i].kind == Kind::NavItem && ctls[i].owner == page_) focus_ = (int)i;
@@ -803,8 +898,11 @@ void Window::LoadValues() {
     const bool announce = !g_updateText.empty() && g_updateText != status;
     g_updateText = status;
     UpdateEnabled();
+    UpdateExpanders();
+    const bool focusMoved = ApplyCollapse();
     Layout();
     Invalidate();
+    if (focusMoved) NotifyFocus();
     if (announce) UiaRaiseNotice(*this, checkBtn, status);
 }
 
@@ -865,6 +963,137 @@ void Window::UpdateEnabled() {
             for (auto& m : monitors_) if (m.id == c.monitorId && m.showOff) c.enabled = false;
         if (c.action == kUndo) c.enabled = changed_;
     }
+}
+
+int Window::ActivePage() const { return sub_ >= 0 ? kSubBase + sub_ : page_; }
+
+// Headers the user hasn't touched follow the settings: open while what they control is on (or, for the
+// ones that don't depend on anything, by their own rule: Item::openWhen). Once the user clicks a chevron the
+// choice stays for as long as the window is open.
+void Window::UpdateExpanders() {
+    auto doPage = [&](Page& p) {
+        for (auto& it : p.items) {
+            if (!it.expId || it.expUser) continue;
+            int main = -1;
+            for (int i : it.ctls) if (ctls[i].kind != Kind::Reset && ctls[i].kind != Kind::Chevron) { main = i; break; }
+            bool open = true;
+            if (it.openWhen == L"*") open = true;
+            else if (it.openWhen == L"!off") open = main < 0 || _wcsicmp(ctls[main].value.c_str(), L"off") != 0;
+            else if (main >= 0) {
+                // Open while any row inside that depends on the main control is editable; with none, while a switch is on.
+                bool any = false;
+                open = false;
+                for (auto& ch : p.items) {
+                    if (ch.inExp != it.expId) continue;
+                    for (int i : ch.ctls) {
+                        const Ctl& c = ctls[i];
+                        std::wstring dep = !c.dependsOn.empty() && c.dependsOn[0] == L'!' ? c.dependsOn.substr(1) : c.dependsOn;
+                        const size_t eq = dep.find(L'=');
+                        if (eq != std::wstring::npos) dep.erase(eq);
+                        if (dep.empty() || dep != ctls[main].key) continue;
+                        any = true;
+                        open |= c.enabled;
+                    }
+                }
+                if (!any) open = ctls[main].kind != Kind::Toggle || ToggleOn(main);
+            }
+            it.expanded = open;
+        }
+    };
+    for (auto& p : pages_) doPage(p);
+    for (auto& p : subs_) doPage(p);
+}
+
+bool Window::IsExpanded(int expId) const {
+    for (auto* v : { &pages_, &subs_ })
+        for (auto& p : *v)
+            for (auto& it : p.items) if (it.expId == expId) return it.expanded;
+    return true;
+}
+
+// Rows inside a closed expander are skipped by layout, focus and UI Automation (Ctl::collapsed; their
+// enabled and visible stay as they are). Focus that was on one moves to the header's chevron.
+bool Window::ApplyCollapse() {
+    auto doPage = [&](Page& p) {
+        for (auto& it : p.items) {
+            if (!it.inExp) continue;
+            const bool coll = !IsExpanded(it.inExp);
+            for (int i : it.ctls) ctls[i].collapsed = coll;
+        }
+    };
+    for (auto& p : pages_) doPage(p);
+    for (auto& p : subs_) doPage(p);
+    bool moved = false;
+    if (popup_.ctl >= 0 && ctls[popup_.ctl].collapsed) popup_.ctl = -1;
+    if (editing_ >= 0 && ctls[editing_].collapsed) { editing_ = -1; if (edit_) ShowWindow(edit_, SW_HIDE); }
+    if (hot_ >= 0 && hot_ < (int)ctls.size() && ctls[hot_].collapsed) hot_ = -1;
+    if (focus_ >= 0 && ctls[focus_].collapsed) {
+        const int group = ctls[focus_].inExp;
+        for (size_t i = 0; i < ctls.size(); ++i)
+            if (ctls[i].kind == Kind::Chevron && ctls[i].exp == group) { focus_ = (int)i; moved = true; }
+    }
+    return moved;
+}
+
+// The user opens or closes an expander (chevron, Left/Right, UI Automation).
+void Window::SetExpanded(int expId, bool open) {
+    bool found = false;
+    auto doPage = [&](Page& p) {
+        for (auto& it : p.items)
+            if (it.expId == expId) { found = true; it.expanded = open; it.expUser = true; }
+    };
+    for (auto& p : pages_) doPage(p);
+    for (auto& p : subs_) doPage(p);
+    if (!found) return;
+    const bool moved = ApplyCollapse();
+    Layout();
+    Invalidate();
+    if (moved) NotifyFocus();
+    if (focus_ >= 0) EnsureVisible(focus_);
+}
+
+// Weather > Effects and the like: a page inside a page. The nav keeps the parent selected.
+void Window::OpenSub(int k, int opener) {
+    if (k < 0 || k >= (int)subs_.size() || sub_ == k) return;
+    EndEdit(true);
+    ClosePopup(false);
+    if (sliderPending_) CommitSlider();
+    subOpener_ = opener;
+    savedScroll_ = scroll_;
+    sub_ = k;
+    scroll_ = 0;
+    hot_ = pressed_ = -1;
+    ctls[crumb_].label = pages_[page_].name;
+    ctls[crumb_].visible = true;
+    Layout();
+    int first = -1;   // the first control to land on in the new page
+    for (int i : FocusOrder()) if (ctls[i].page >= 0) { first = i; break; }
+    if (first >= 0) SetFocusCtl(first, false);
+    Invalidate();
+    UiaRaiseFocus(*this, focus_);
+}
+
+// Back: the breadcrumb, Alt+Left, Backspace, the mouse's Back button and Esc. Focus returns to the card that
+// opened the sub-page.
+void Window::CloseSub(bool focusOpener) {
+    if (sub_ < 0) return;
+    EndEdit(true);
+    ClosePopup(false);
+    if (sliderPending_) CommitSlider();
+    sub_ = -1;
+    ctls[crumb_].visible = false;
+    ctls[crumb_].box = {};
+    hot_ = pressed_ = -1;
+    scroll_ = savedScroll_;
+    Layout();
+    const bool onSub = focus_ >= 0 && (ctls[focus_].page >= kSubBase || focus_ == crumb_);
+    if (focusOpener && subOpener_ >= 0 && Shown(ctls[subOpener_])) SetFocusCtl(subOpener_, false);
+    else if (onSub)   // the page's nav item
+        for (size_t i = 0; i < ctls.size(); ++i)
+            if (ctls[i].kind == Kind::NavItem && ctls[i].owner == page_) focus_ = (int)i;
+    subOpener_ = -1;
+    Invalidate();
+    if (hwnd) UiaRaiseFocus(*this, focus_);
 }
 
 void Window::Write(int i, const std::wstring& v) {
@@ -1050,6 +1279,8 @@ std::wstring Window::UiaName(int i) const {
         return scope_ > 0 ? L"Reset " + ctls[c.owner].label + L" to the value for all monitors"
                           : L"Use the value for all monitors for " + ctls[c.owner].label;
     if (c.kind == Kind::Color) return c.label + L", " + c.value;
+    if (c.kind == Kind::Chevron)   // (the expander's title, or the sub-page's)
+        return c.subPage >= 0 ? L"Open " + c.label + L" settings" : (IsExpanded(c.exp) ? L"Collapse " : L"Expand ") + c.label;
     return c.label;
 }
 
@@ -1060,11 +1291,13 @@ int Window::CtlIndex(int id) const {
 
 std::vector<int> Window::UiaOrder() const {
     std::vector<int> out;
-    auto paneEnd = [&](const Ctl& c) { return c.kind == Kind::Button || c.kind == Kind::Link || c.kind == Kind::Static; };
+    auto paneEnd = [&](const Ctl& c) {   // (the breadcrumb comes with the page, not at the end)
+        return (c.kind == Kind::Button || c.kind == Kind::Link || c.kind == Kind::Static) && c.look != LinkLook::Crumb;
+    };
     for (size_t i = 0; i < ctls.size(); ++i)
         if (ctls[i].page == -1 && ctls[i].visible && !paneEnd(ctls[i])) out.push_back((int)i);
-    for (auto& it : pages_[page_].items)
-        for (int i : it.ctls) if (ctls[i].visible) out.push_back(i);
+    for (auto& it : Cur().items)
+        for (int i : it.ctls) if (Shown(ctls[i])) out.push_back(i);
     for (size_t i = 0; i < ctls.size(); ++i)
         if (ctls[i].page == -1 && ctls[i].visible && paneEnd(ctls[i])) out.push_back((int)i);   // the footer last
     return out;
@@ -1101,7 +1334,7 @@ int Window::CtlAtScreen(POINT pt) const {
 }
 
 void Window::UiaFocus(int i) {
-    if (i < 0 || !ctls[i].visible) return;
+    if (i < 0 || !Shown(ctls[i])) return;
     if (ctls[i].kind == Kind::NavItem && ctls[i].owner != page_) SetPage(ctls[i].owner);
     SetFocusCtl(i, true);
 }
@@ -1110,6 +1343,11 @@ void Window::UiaInvoke(int i) { if (ctls[i].enabled) Activate(i); }
 void Window::UiaSetRange(int i, double v) { if (ctls[i].enabled && ctls[i].kind == Kind::Slider) SetSlider(i, v, true); }
 void Window::UiaExpand(int i, bool open) {
     if (!ctls[i].enabled) return;
+    if (ctls[i].kind == Kind::Chevron) {
+        if (ctls[i].subPage >= 0) { if (open) OpenSub(ctls[i].subPage, i); else CloseSub(true); }
+        else SetExpanded(ctls[i].exp, open);
+        return;
+    }
     if (open && popup_.ctl != i) OpenPopup(i);
     if (!open && popup_.ctl == i) ClosePopup(false);
 }
@@ -1346,31 +1584,58 @@ void Window::Layout() {
             c.box = { kPaneW + 6, h_ - kFooterH + 5, kPaneW + 6 + TextWidth(L"DEBUG MODE", badge_.Get()) + 40, h_ - 5 };
             break;
         case Kind::Button: c.box = { kPad, h_ - 96, kPad + TextWidth(c.label, body_.Get()) + 52, h_ - 96 + kCtlH }; break;
-        case Kind::Link: c.box = { kPad, h_ - 50, kPad + TextWidth(c.label, body_.Get()) + 26, h_ - 22 }; break;
+        case Kind::Link:
+            if (c.look == LinkLook::Crumb) {   // the parent's name at the start of a sub-page's title
+                c.box = c.visible ? D2D1_RECT_F{ kPaneW + 6, 14, kPaneW + 6 + TextWidth(c.label, title_.Get()) + 4, kTitleH - 14 } : D2D1_RECT_F{};
+                break;
+            }
+            c.box = { kPad, h_ - 50, kPad + TextWidth(c.label, body_.Get()) + 26, h_ - 22 };
+            break;
         default: break;
         }
     }
+    ApplyCollapse();
     for (auto& p : pages_) LayoutPage(p);
+    for (auto& p : subs_) LayoutPage(p);
     const D2D1_RECT_F cr = ContentRect();
-    scrollMax_ = std::max(0.f, pages_[page_].height - (cr.bottom - cr.top));
+    scrollMax_ = std::max(0.f, Cur().height - (cr.bottom - cr.top));
     scroll_ = std::clamp(scroll_, 0.f, scrollMax_);
 }
 
 void Window::LayoutPage(Page& p) {
     const float x0 = kPaneW + 4, x1 = std::min(w_ - 24, x0 + kMaxCardW);
     float y = 0;
-    bool first = true;
+    bool first = true, afterPreview = false;
+    int curGroup = 0;   // the expander whose card is open: its header and rows share one rounded card
+    auto isOpen = [&](int id) { for (auto& h : p.items) if (h.expId == id) return h.expanded; return true; };
+    auto hasKids = [&](int id) { for (auto& h : p.items) if (h.inExp == id) return true; return false; };
     for (auto& it : p.items) {
         it.rc = {};
+        it.grp = {};
         it.extraH = 0;
+        const bool gapAfterPreview = afterPreview;
+        afterPreview = false;
+        if (curGroup && it.inExp != curGroup) { y += kCardGap; curGroup = 0; }   // the card ended
+        if (it.inExp && !isOpen(it.inExp)) {   // inside a closed expander: nothing to lay out
+            for (int i : it.ctls) ctls[i].box = ctls[i].card = {};
+            continue;
+        }
+        const bool child = it.inExp != 0;
         if (!it.header.empty()) {
-            y += first ? 0 : 22;
+            y += first || gapAfterPreview ? 0 : 22;
             it.rc = { x0 + 2, y, x1, y + 24 };
             y += 30;
             first = false;
             continue;
         }
         if (it.ctls.empty()) {   // note
+            if (child) {   // a paragraph inside an expander: the text column, padded
+                const float th = TextHeight(dw_.Get(), it.note, caption_.Get(), x1 - x0 - kIconCol - kPad);
+                it.rc = { x0, y, x1, y + th + 24 };
+                y += th + 24;
+                first = false;
+                continue;
+            }
             std::wstring text = it.note;
             if (it.noteKind == kCityEmpty) {
                 std::wstring city;
@@ -1384,7 +1649,8 @@ void Window::LayoutPage(Page& p) {
                     else if (c.key == L"WeatherEffectsForce") force = Trim(c.value);
                     else if (c.key == L"WeatherEffects") on = ParseBool(c.value, ParseBool(c.defValue, false));
                 }
-                text = on && city.empty() && force.empty() ? L"Effects follow the city's weather: set a city above, or pick an effect under Show." : L"";
+                text = on && city.empty() && force.empty()
+                    ? L"Effects follow the city's weather: set a city on the Weather page, or pick an effect under Effect." : L"";
             } else if (it.noteKind == kMonitorSpec) {
                 std::wstring spec;
                 doc_.Get(L"Clock", L"Monitor", spec);
@@ -1396,6 +1662,13 @@ void Window::LayoutPage(Page& p) {
                 it.rc = { x0 + 2, y, x1, y + 64 };
                 y += 64 + 22;
                 first = false;
+                continue;
+            }
+            if (it.noteKind == kPreview) {   // the live preview's frame (Stage C draws into it)
+                it.rc = { x0, y, x1, y + 262 };
+                y += 262 + 26;
+                first = false;
+                afterPreview = true;
                 continue;
             }
             it.note = it.noteKind == kStatic ? it.note : text;
@@ -1432,14 +1705,19 @@ void Window::LayoutPage(Page& p) {
             first = false;
             continue;
         }
-        // A row: controls right-aligned, label and description on the left, a Reset in a strip below.
-        int labelOwner = -1, mainCtl = -1, resetCtl = -1;
+        // A row: controls right-aligned, label and description on the left, a Reset in a strip below. An
+        // expander's header ends with its chevron; a row inside an expander has no icon and lines up with
+        // the header's controls (the chevron's column stays empty).
+        int labelOwner = -1, mainCtl = -1, resetCtl = -1, chevCtl = -1;
         for (int i : it.ctls) {
             if (ctls[i].kind == Kind::Reset) { resetCtl = i; continue; }
+            if (ctls[i].kind == Kind::Chevron) { chevCtl = i; continue; }
             if (labelOwner < 0) labelOwner = i;
             mainCtl = i;
         }
-        float xr = x1 - kPad;
+        if (labelOwner < 0) labelOwner = mainCtl = chevCtl;   // a header with only a title and a chevron
+        const float rightPad = kPad + (child ? 40.f : 0.f);
+        float xr = x1 - rightPad;
         float ctlsW = 0;
         std::vector<float> widths(it.ctls.size(), 0);
         for (size_t k = 0; k < it.ctls.size(); ++k) {
@@ -1454,6 +1732,7 @@ void Window::LayoutPage(Page& p) {
                 case Kind::Color: w = kCtlH; break;
                 case Kind::Button: w = TextWidth(c.label, body_.Get()) + 24; break;
                 case Kind::Link: w = TextWidth(c.label, body_.Get()) + 30; break;
+                case Kind::Chevron: w = kCtlH; break;
                 default: break;
                 }
             }
@@ -1464,17 +1743,17 @@ void Window::LayoutPage(Page& p) {
         const Ctl& main = ctls[mainCtl];
         if (main.kind == Kind::Toggle) ctlsW += 40;
         if (main.kind == Kind::Slider) ctlsW += 80;
-        const float textL = x0 + (it.icon ? kIconCol : kPad);
+        const float textL = x0 + (it.icon || child ? kIconCol : kPad);
         // At the window's minimum width the icon column leaves the title little room: narrow the row's
         // slider or box (not below 120 DIPs) until the text column has about 150.
-        float room = x1 - textL - kPad - ctlsW - 16 - 150;
+        float room = x1 - textL - rightPad - ctlsW - 16 - 150;
         for (size_t k = 0; k < it.ctls.size() && room < 0; ++k) {
             const Kind kd = ctls[it.ctls[k]].kind;
             if (widths[k] <= 0 || (kd != Kind::Slider && kd != Kind::Combo && kd != Kind::Edit && kd != Kind::EditCombo)) continue;
             const float cut = std::min(-room, std::max(0.f, widths[k] - 120));
             widths[k] -= cut; ctlsW -= cut; room += cut;
         }
-        const float textW = x1 - textL - kPad - ctlsW - 16;
+        const float textW = x1 - textL - rightPad - ctlsW - 16;
         const std::wstring shown = ShownDesc(labelOwner);
         const float descH = TextHeight(dw_.Get(), shown, caption_.Get(), textW);
         const float topH = std::max(shown.empty() ? 48.f : 62.f, 22 + 20 + descH);
@@ -1509,8 +1788,21 @@ void Window::LayoutPage(Page& p) {
             if (it.ctls[k] == mainCtl && c.kind == Kind::Slider) xr -= 80;
         }
         it.rc = card;
-        y += topH + stripH + kCardGap;
+        y += topH + stripH;
+        if (it.expId && it.expanded && hasKids(it.expId)) curGroup = it.expId;   // its rows follow in the same card
+        else if (!child) y += kCardGap;
         first = false;
+    }
+    if (curGroup) y += kCardGap;
+    // An open expander: one rounded card from its header to its last row.
+    for (auto& h : p.items) {
+        if (!h.expId || Empty(h.rc)) continue;
+        D2D1_RECT_F g = h.rc;
+        bool any = false;
+        for (auto& c : p.items) if (c.inExp == h.expId && !Empty(c.rc)) { g.bottom = std::max(g.bottom, c.rc.bottom); any = true; }
+        if (!any) continue;
+        h.grp = g;
+        for (auto& c : p.items) if (c.inExp == h.expId && !Empty(c.rc)) c.grp = g;
     }
     p.height = y + 24;
 }
@@ -1570,16 +1862,72 @@ void Window::DrawPane() {
     for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].page == -1) DrawCtl((int)i, false);
 }
 
+// The row's title owner: its first control that isn't a Reset or a chevron (a header with only a title: the chevron).
+int Window::RowOwner(const Item& it) const {
+    for (int i : it.ctls) if (ctls[i].kind != Kind::Reset && ctls[i].kind != Kind::Chevron) return i;
+    for (int i : it.ctls) if (ctls[i].kind == Kind::Chevron) return i;
+    return it.ctls[0];
+}
+
+// A card that lights up under the mouse: a switch's, or a header that is only a title and a chevron.
+bool Window::RowHot(int lc) const {
+    const Ctl& c = ctls[lc];
+    return hot_ == lc && c.enabled && (c.kind == Kind::Toggle || (c.kind == Kind::Chevron && c.cardHit));
+}
+
+// An open expander is one rounded card: the header, then its rows on a slightly different fill with a
+// divider above each, then the outline over all of it.
+void Window::DrawGroup(const Page& p, const Item& h, float dy) {
+    D2D1_RECT_F g = h.grp; g.top += dy; g.bottom += dy;
+    D2D1_RECT_F hr = h.rc; hr.top += dy; hr.bottom += dy;
+    D2D1_COLOR_F ov = t_.cardHover;   // the hover lightening, on top of the card (translucent with Mica)
+    if (mica_) ov.a = std::max(0.f, t_.cardHover.a - t_.card.a);
+    FillRound(g, 6, t_.card);
+    if (RowHot(RowOwner(h))) {
+        rt_->PushAxisAlignedClip(hr, D2D1_ANTIALIAS_MODE_ALIASED);
+        FillRound({ hr.left, hr.top, hr.right, hr.bottom + 8 }, 6, ov);
+        rt_->PopAxisAlignedClip();
+    }
+    ComPtr<ID2D1RoundedRectangleGeometry> geo;
+    const D2D1_RECT_F s{ Snap(g.left), Snap(g.top), Snap(g.right), Snap(g.bottom) };
+    const bool layer = d2d_ && SUCCEEDED(d2d_->CreateRoundedRectangleGeometry(D2D1::RoundedRect(s, 6, 6), &geo));
+    if (layer) rt_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geo.Get()), nullptr);
+    for (auto& c : p.items) {
+        if (c.inExp != h.expId || Empty(c.rc)) continue;
+        D2D1_RECT_F r = c.rc; r.top += dy; r.bottom += dy;
+        brush_->SetColor(t_.subRow);
+        rt_->FillRectangle({ Snap(r.left), Snap(r.top), Snap(r.right), Snap(r.bottom) }, brush_.Get());
+        if (!c.ctls.empty() && RowHot(RowOwner(c))) {
+            brush_->SetColor(ov);
+            rt_->FillRectangle({ Snap(r.left), Snap(r.top), Snap(r.right), Snap(r.bottom - c.extraH) }, brush_.Get());
+        }
+        brush_->SetColor(t_.divider);
+        const float ly = Snap(r.top) + 0.5f / scale_;
+        rt_->DrawLine({ r.left, ly }, { r.right, ly }, brush_.Get(), 1 / scale_);
+    }
+    if (layer) rt_->PopLayer();
+    StrokeRound(g, 6, t_.cardStroke);
+}
+
 void Window::DrawContent() {
-    const Page& p = pages_[page_];
+    const Page& p = Cur();
     const D2D1_RECT_F cr = ContentRect();
-    DrawText(p.name, title_.Get(), { kPaneW + 6, 14, w_ - 24, kTitleH - 14 }, t_.text);
+    if (sub_ < 0) {
+        DrawText(p.name, title_.Get(), { kPaneW + 6, 14, w_ - 24, kTitleH - 14 }, t_.text);
+    } else {   // "Weather > Effects": the parent's name is the breadcrumb control, drawn with the pane
+        const float sx = ctls[crumb_].box.right + 10;
+        const wchar_t sep[2] = { 0xE76C, 0 };
+        DrawText(sep, icon_.Get(), { sx, 14, sx + 20, kTitleH - 14 }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+        DrawText(p.name, title_.Get(), { sx + 30, 14, w_ - 24, kTitleH - 14 }, t_.text);
+    }
     rt_->PushAxisAlignedClip(cr, D2D1_ANTIALIAS_MODE_ALIASED);
     const float dy = cr.top - scroll_;
     for (auto& it : p.items) {
         if (Empty(it.rc)) continue;
         D2D1_RECT_F r = it.rc; r.top += dy; r.bottom += dy;
-        if (r.bottom < cr.top || r.top > cr.bottom) continue;
+        D2D1_RECT_F seen = r;   // (an open expander's header stands for the whole card)
+        if (it.expId && !Empty(it.grp)) { seen.top = it.grp.top + dy; seen.bottom = it.grp.bottom + dy; }
+        if (seen.bottom < cr.top || seen.top > cr.bottom) continue;
         if (!it.header.empty()) { DrawText(it.header, strong_.Get(), r, t_.text); continue; }
         if (it.noteKind == kAbout) {
             const D2D1_RECT_F tile{ r.left, r.top + 8, r.left + 48, r.top + 56 };
@@ -1595,17 +1943,34 @@ void Window::DrawContent() {
                      { tx, r.top + 44, r.right, r.top + 64 }, t_.text);
             continue;
         }
-        if (it.ctls.empty()) { DrawText(it.note, caption_.Get(), r, t_.text2, DWRITE_TEXT_ALIGNMENT_LEADING, false); continue; }
+        if (it.noteKind == kPreview) {   // placeholder: the live preview's bezel (drawn by a later stage)
+            const D2D1_RECT_F bz{ r.left, r.top, r.left + 440, r.top + 262 };
+            FillRound(bz, 12, Rgb(10, 10, 11));
+            FillRound(Inflate(bz, -7, -7), 6, Rgb(28, 28, 38));
+            DrawText(L"Live preview", body_.Get(), { bz.right + 22, bz.bottom - 40, r.right, bz.bottom - 8 }, t_.text2,
+                     DWRITE_TEXT_ALIGNMENT_LEADING, false);
+            continue;
+        }
+        if (it.ctls.empty()) {
+            if (it.inExp)   // a paragraph inside an expander
+                DrawText(it.note, caption_.Get(), { r.left + kIconCol, r.top + 12, r.right - kPad, r.bottom - 12 }, t_.text2,
+                         DWRITE_TEXT_ALIGNMENT_LEADING, false);
+            else DrawText(it.note, caption_.Get(), r, t_.text2, DWRITE_TEXT_ALIGNMENT_LEADING, false);
+            continue;
+        }
         if (ctls[it.ctls[0]].kind == Kind::Link && ctls[it.ctls[0]].look != LinkLook::Inline) {   // link card, footer link
             DrawCtl(it.ctls[0], true);
             continue;
         }
-        int lc = it.ctls[0];
-        for (int i : it.ctls) if (ctls[i].kind != Kind::Reset) { lc = i; break; }
+        const int lc = RowOwner(it);
         const Ctl& c = ctls[lc];
-        const bool rowHot = c.kind == Kind::Toggle && hot_ == lc && c.enabled;
-        FillRound(r, 6, rowHot ? t_.cardHover : t_.card);
-        StrokeRound(r, 6, t_.cardStroke);
+        const bool rowHot = RowHot(lc);
+        const bool child = it.inExp != 0;
+        if (it.expId && !Empty(it.grp)) DrawGroup(p, it, dy);   // the whole open card: fills, dividers, outline
+        else if (!child) {
+            FillRound(r, 6, rowHot ? t_.cardHover : t_.card);
+            StrokeRound(r, 6, t_.cardStroke);
+        }
         // The card above its strip.
         const D2D1_RECT_F top{ r.left, r.top, r.right, r.bottom - it.extraH };
         float boxL = r.right - kPad;   // the leftmost control in the row
@@ -1613,11 +1978,11 @@ void Window::DrawContent() {
             if (ctls[i].visible && ctls[i].kind != Kind::Reset && !Empty(ctls[i].box)) boxL = std::min(boxL, ctls[i].box.left);
         Kind mainKind = c.kind;   // the last control that isn't the Reset: what sits at the right
         int resetCtl = -1;
-        for (int i : it.ctls) { if (ctls[i].kind != Kind::Reset) mainKind = ctls[i].kind; else resetCtl = i; }
+        for (int i : it.ctls) { if (ctls[i].kind == Kind::Reset) resetCtl = i; else if (ctls[i].kind != Kind::Chevron) mainKind = ctls[i].kind; }
         const float textR = boxL - (mainKind == Kind::Toggle ? 48 : mainKind == Kind::Slider ? 88 : 16);
         const D2D1_COLOR_F tc = c.enabled ? t_.text : t_.disabled, dc = c.enabled ? t_.text2 : t_.disabled;
         const std::wstring desc = ShownDesc(lc);
-        const float textL = r.left + (it.icon ? kIconCol : kPad);
+        const float textL = r.left + (it.icon || child ? kIconCol : kPad);
         if (it.icon) {
             const wchar_t g[2] = { it.icon, 0 };
             DrawText(g, iconRow_.Get(), { r.left + kPad, top.top, r.left + kPad + 20, top.bottom }, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -1681,7 +2046,7 @@ void Window::DrawLinkCard(int i) {
         DrawText(c.label, body_.Get(), { textL, top, textR, top + 20 }, t_.text);
         DrawText(c.desc, caption_.Get(), { textL, top + 20, textR, top + 20 + descH + 2 }, t_.text2, DWRITE_TEXT_ALIGNMENT_LEADING, false);
     }
-    const wchar_t end[2] = { 0xE8A7, 0 };   // open in new window (a chevron, E76C, for a page inside the window)
+    const wchar_t end[2] = { c.action == kCopyReport ? (wchar_t)0xE8C8 : (wchar_t)0xE8A7, 0 };   // copy, or open in new window
     DrawText(end, icon_.Get(), { r.right - kPad - 16, r.top, r.right - kPad, r.bottom }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
     if (focused) FocusRing(r, 6);
 }
@@ -1822,6 +2187,11 @@ void Window::DrawCtl(int i, bool inContent) {
     }
     case Kind::Link: {
         if (c.look == LinkLook::Card) { DrawLinkCard(i); break; }
+        if (c.look == LinkLook::Crumb) {   // the parent's name in a sub-page's title: grey, the link colour under the mouse
+            DrawText(c.label, title_.Get(), r, hot ? t_.link : t_.text2);
+            if (focused) FocusRing(r, 4);
+            break;
+        }
         D2D1_COLOR_F col = c.enabled ? t_.link : t_.disabled;
         if (c.look == LinkLook::Footer) {   // "Every setting explained": a help glyph and a link
             if (hot && !t_.contrast) col.a = 0.8f;
@@ -1852,6 +2222,15 @@ void Window::DrawCtl(int i, bool inContent) {
             const float rr = c.kind == Kind::Link ? r.left + 2 + TextWidth(c.label, body_.Get()) : r.right - 8;
             rt_->DrawLine({ l, uy }, { rr, uy }, brush_.Get(), 1 / scale_);
         }
+        if (focused) FocusRing(r, 4);
+        break;
+    }
+    case Kind::Chevron: {   // an expander's open/close button, or the way into a sub-page
+        const bool open = c.subPage < 0 && IsExpanded(c.exp);
+        if (hot) FillRound(r, 4, t_.selFill);
+        if (t_.contrast && hot) StrokeRound(r, 4, t_.text);
+        const wchar_t g[2] = { c.subPage >= 0 ? (wchar_t)0xE76C : open ? (wchar_t)0xE70E : (wchar_t)0xE70D, 0 };
+        DrawText(g, iconSmall_.Get(), r, c.enabled ? t_.text2 : t_.disabled, DWRITE_TEXT_ALIGNMENT_CENTER);
         if (focused) FocusRing(r, 4);
         break;
     }
@@ -1922,13 +2301,13 @@ int Window::HitTest(float x, float y) const {
     int card = -1;
     for (size_t i = 0; i < ctls.size(); ++i) {
         const Ctl& c = ctls[i];
-        if (!c.visible || c.page == -2 || (c.page >= 0 && c.page != page_) || c.kind == Kind::Static) continue;
+        if (!c.visible || c.collapsed || c.page == -2 || (c.page >= 0 && c.page != ActivePage()) || c.kind == Kind::Static) continue;
         if (c.page >= 0 && !Inside(cr, x, y)) continue;
         D2D1_RECT_F r = ViewRect((int)i);
         if (c.kind == Kind::Slider) r = Inflate(r, 4, 6);
         if (c.kind == Kind::Toggle) r = { r.left - 48, r.top - 6, r.right, r.bottom + 6 };
         if (Inside(r, x, y)) return (int)i;
-        if (c.kind == Kind::Toggle && c.page >= 0) {
+        if ((c.kind == Kind::Toggle || (c.kind == Kind::Chevron && c.cardHit)) && c.page >= 0) {
             D2D1_RECT_F k = c.card;
             const float dy = cr.top - scroll_;
             k.top += dy; k.bottom += dy;
@@ -1973,8 +2352,13 @@ void Window::Activate(int i) {
     case Kind::Edit: case Kind::EditCombo: StartEdit(i); break;
     case Kind::Color: PickColor(i); break;
     case Kind::Reset: ResetOverride(i); break;
+    case Kind::Chevron:
+        if (c.subPage >= 0) OpenSub(c.subPage, i);
+        else SetExpanded(c.exp, !IsExpanded(c.exp));
+        break;
     case Kind::Button: case Kind::Link:
-        if (c.action == kUndo) Undo();
+        if (c.action == kBack) CloseSub(true);
+        else if (c.action == kUndo) Undo();
         else if (c.action == kOpenIni) ShellExecuteW(hwnd, L"open", iniPath_.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         else if (c.action == kUrl) ShellExecuteW(hwnd, L"open", c.url.c_str(), c.args.empty() ? nullptr : c.args.c_str(), nullptr, SW_SHOWNORMAL);
         else if (c.action == kOpenFolder) ShellExecuteW(hwnd, L"open", DataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -2242,14 +2626,16 @@ int Window::PageCount() const { return (int)pages_.size() - (debug_ ? 0 : 1); }
 
 void Window::SetPage(int p) {
     p = (p + PageCount()) % PageCount();
+    if (sub_ >= 0 && p == page_) { CloseSub(false); return; }   // its own nav item: up to the page
     if (p == page_) return;
+    if (sub_ >= 0) { sub_ = -1; ctls[crumb_].visible = false; ctls[crumb_].box = {}; subOpener_ = -1; }
     for (auto& c : ctls)   // "Copied" until the page changes
-        if (c.action == kCopyReport || c.action == kCopyDigest) c.label = kCopyText;
+        if (c.action == kCopyReport || c.action == kCopyDigest) c.label = RestLabel(c);
     EndEdit(true);
     ClosePopup(false);
     if (sliderPending_) CommitSlider();
     const bool navFocused = focus_ >= 0 && ctls[focus_].kind == Kind::NavItem;
-    const bool pageFocused = focus_ >= 0 && ctls[focus_].page >= 0;
+    const bool pageFocused = focus_ >= 0 && (ctls[focus_].page >= 0 || focus_ == crumb_);
     page_ = p;
     scroll_ = 0;
     Layout();
@@ -2315,7 +2701,9 @@ void Window::OnKey(UINT vk) {
         return;
     }
     if (ctrl && (vk == VK_PRIOR || vk == VK_NEXT)) { SetPage(page_ + (vk == VK_PRIOR ? -1 : 1)); return; }
-    if (vk == VK_ESCAPE) { DestroyWindow(hwnd); return; }
+    if (vk == VK_ESCAPE) { if (sub_ >= 0) CloseSub(true); else DestroyWindow(hwnd); return; }
+    if (alt && vk == VK_LEFT) { if (sub_ >= 0) CloseSub(true); return; }   // Back
+    if (vk == VK_BACK && sub_ >= 0 && !ctrl && !alt) { CloseSub(true); return; }
     const int f = focus_;
     const float viewH = ContentRect().bottom - ContentRect().top;
     if (f < 0) {
@@ -2339,6 +2727,13 @@ void Window::OnKey(UINT vk) {
         else if (vk == VK_NEXT) StepSlider(f, -1, true);
         else if (vk == VK_HOME) SetSlider(f, SliderMin(f), false);
         else if (vk == VK_END) SetSlider(f, SliderMax(f), false);
+        break;
+    case Kind::Chevron:   // Enter and Space toggle it; Left closes, Right opens (an expander), Right opens a sub-page
+        if (vk == VK_SPACE || vk == VK_RETURN) Activate(f);
+        else if (vk == VK_LEFT && c.subPage < 0) SetExpanded(c.exp, false);
+        else if (vk == VK_RIGHT) { if (c.subPage >= 0) OpenSub(c.subPage, f); else SetExpanded(c.exp, true); }
+        else if (vk == VK_UP || vk == VK_DOWN) MoveFocus(vk == VK_DOWN ? 1 : -1);
+        else if (vk == VK_PRIOR || vk == VK_NEXT) ScrollTo(scroll_ + (vk == VK_PRIOR ? -1 : 1) * (viewH - 48));
         break;
     case Kind::Combo:
         if ((alt && vk == VK_DOWN) || vk == VK_F4 || vk == VK_RETURN || vk == VK_SPACE) OpenPopup(f);
@@ -2635,7 +3030,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == TIMER_SLIDER && drag_ < 0) CommitSlider();
         return 0;
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
-        if (msg == WM_SYSKEYDOWN && wp != VK_DOWN) break;   // Alt+F4 etc.
+        if (msg == WM_SYSKEYDOWN && wp != VK_DOWN && wp != VK_LEFT) break;   // Alt+F4 etc. (Alt+Left: back)
         OnKey((UINT)wp);
         return 0;
     case WM_SYSCHAR:
@@ -2649,6 +3044,9 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP: OnMouseUp(GET_X_LPARAM(lp) / scale_, GET_Y_LPARAM(lp) / scale_); return 0;
     case WM_MOUSELEAVE: if (hot_ != -1 && !thumbDrag_) { hot_ = -1; Invalidate(); } return 0;
     case WM_MOUSEWHEEL: OnWheel(GET_WHEEL_DELTA_WPARAM(wp)); return 0;
+    case WM_XBUTTONUP:   // the mouse's Back button leaves a sub-page
+        if (GET_XBUTTON_WPARAM(wp) == XBUTTON1 && sub_ >= 0) CloseSub(true);
+        return TRUE;
     case WM_CAPTURECHANGED:
         if (drag_ >= 0) { drag_ = -1; CommitSlider(); }
         thumbDrag_ = false;
@@ -2788,12 +3186,22 @@ int Window::Shot(const std::wstring& dir, bool light) {
     w_ = 1000; h_ = 720;
     BuildControls();
     allMons_ = ShotMons();
-    static const struct { const wchar_t* name; int page; bool monitor2, debug, hoverCards; } kJobs[] = {
-        { L"clock", 0, false, false, false },       { L"look", 1, false, false, false },
-        { L"weather", 2, false, false, false },     { L"nowplaying", 3, false, false, false },
-        { L"monitors", 4, false, false, false },    { L"screensaver", 5, false, false, false },
-        { L"about", 6, false, false, true },        { L"debug", 7, false, true, false },
-        { L"clock-monitor2", 0, true, false, false }, { L"look-monitor2", 1, true, false, false },
+    // expand: -1 as the settings say, 0 every expander closed, 1 every expander open. sub: a sub-page of that page.
+    // chevrons: keyboard focus on the first chevron and the mouse over the second (focus ring, hover).
+    static const struct { const wchar_t* name; int page; bool monitor2, debug, hoverCards; int expand; int sub; bool chevrons; } kJobs[] = {
+        { L"clock", 0, false, false, false, -1, -1, false },       { L"look", 1, false, false, false, -1, -1, false },
+        { L"weather", 2, false, false, false, -1, -1, true },      { L"nowplaying", 3, false, false, false, -1, -1, false },
+        { L"monitors", 4, false, false, false, -1, -1, false },    { L"screensaver", 5, false, false, false, -1, -1, false },
+        { L"about", 6, false, false, true, -1, -1, false },        { L"debug", 7, false, true, false, -1, -1, false },
+        { L"clock-monitor2", 0, true, false, false, -1, -1, false }, { L"look-monitor2", 1, true, false, false, -1, -1, false },
+        { L"weather-effects", 2, false, false, false, -1, kSubWeatherEffects, false },
+        { L"weather-collapsed", 2, false, false, false, 0, -1, false },
+        { L"weather-expanded", 2, false, false, false, 1, -1, false },
+        { L"weather-monitor2", 2, true, false, false, -1, -1, false },
+        { L"about-expanded", 6, false, false, false, 1, -1, false },
+        { L"screensaver-collapsed", 5, false, false, false, 0, -1, false },
+        { L"clock-collapsed", 0, false, false, false, 0, -1, false },
+        { L"monitors-expanded", 4, false, false, false, 1, -1, false },
     };
     int failed = 0;
     for (auto& job : kJobs) {
@@ -2807,19 +3215,39 @@ int Window::Shot(const std::wstring& dir, bool light) {
         d.Set(L"Monitor 2", L"Opacity", L"60");
         d.Set(L"Monitor 2", L"Tint", L"30");
         d.Set(L"Monitor 2", L"NightDim", L"1");
+        d.Set(L"Monitor 2", L"RainThreshold", L"40");
         doc_ = d;
         scope_ = 0;
         focus_ = hot_ = -1;
         kbdCues_ = false;
         page_ = job.page;
         scroll_ = 0;
+        sub_ = job.sub;
+        ctls[crumb_].visible = sub_ >= 0;
+        if (sub_ >= 0) ctls[crumb_].label = pages_[page_].name;
+        for (auto* v : { &pages_, &subs_ })   // (the window keeps these for its life: start each job fresh)
+            for (auto& pg : *v) for (auto& it : pg.items) it.expUser = false;
         LoadValues();
         if (job.monitor2) { scope_ = 2; LoadValues(); }
+        if (job.expand >= 0) {
+            for (auto* v : { &pages_, &subs_ })
+                for (auto& pg : *v) for (auto& it : pg.items) if (it.expId) { it.expanded = job.expand == 1; it.expUser = true; }
+        }
+        if (job.chevrons) {
+            kbdCues_ = true;
+            int n = 0;
+            for (size_t i = 0; i < ctls.size(); ++i)
+                if (ctls[i].page == ActivePage() && ctls[i].kind == Kind::Chevron) {
+                    if (n == 0) focus_ = (int)i;
+                    if (n == 1) hot_ = (int)i;
+                    ++n;
+                }
+        }
         if (job.hoverCards) {   // a focused card and a hovered one
             kbdCues_ = true;
             int n = 0;
             for (size_t i = 0; i < ctls.size(); ++i)
-                if (ctls[i].page == page_ && ctls[i].kind == Kind::Link && ctls[i].look == LinkLook::Card) {
+                if (ctls[i].page == ActivePage() && ctls[i].kind == Kind::Link && ctls[i].look == LinkLook::Card) {
                     if (n == 0) focus_ = (int)i;
                     if (n == 1) hot_ = (int)i;
                     ++n;
@@ -2827,7 +3255,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         }
         h_ = 720;
         Layout();
-        h_ = std::max(720.f, kTitleH + pages_[page_].height + (debug_ ? kFooterH : 0));
+        h_ = std::max(720.f, kTitleH + Cur().height + (debug_ ? kFooterH : 0));
         Layout();
         const UINT pw = (UINT)std::lround(w_ * scale_), ph = (UINT)std::lround(h_ * scale_);
         ComPtr<IWICBitmap> bmp;
