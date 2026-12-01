@@ -1465,6 +1465,15 @@ void Window::LayoutPage(Page& p) {
         if (main.kind == Kind::Toggle) ctlsW += 40;
         if (main.kind == Kind::Slider) ctlsW += 80;
         const float textL = x0 + (it.icon ? kIconCol : kPad);
+        // At the window's minimum width the icon column leaves the title little room: narrow the row's
+        // slider or box (not below 120 DIPs) until the text column has about 150.
+        float room = x1 - textL - kPad - ctlsW - 16 - 150;
+        for (size_t k = 0; k < it.ctls.size() && room < 0; ++k) {
+            const Kind kd = ctls[it.ctls[k]].kind;
+            if (widths[k] <= 0 || (kd != Kind::Slider && kd != Kind::Combo && kd != Kind::Edit && kd != Kind::EditCombo)) continue;
+            const float cut = std::min(-room, std::max(0.f, widths[k] - 120));
+            widths[k] -= cut; ctlsW -= cut; room += cut;
+        }
         const float textW = x1 - textL - kPad - ctlsW - 16;
         const std::wstring shown = ShownDesc(labelOwner);
         const float descH = TextHeight(dw_.Get(), shown, caption_.Get(), textW);
