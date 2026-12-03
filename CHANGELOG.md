@@ -4,6 +4,38 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+Weather effects, Remote Desktop support, a diagnostic log, and security and settings fixes. Existing `Overlook.ini` files keep working; everything new is off by default. The beta sections below list each step in detail.
+
+### Added
+- **Weather effects** (`WeatherEffects`, off by default; Settings › Weather): soft clouds, fog, rain, freezing rain and sleet, thunderstorms with lightning glows, and snow drift over the wallpaper, below the clock and icons. They follow the current weather and wind, are fainter and bluer at night, and are animated by Windows, so Overlook uses almost no CPU while they run. Choose the real weather or one effect, the opacity, and whether lightning shows. They need a weather city. A clear sky has no effect.
+- Effects pause behind maximised or full-screen windows, on battery (unless **Run on battery** is on), in Energy Saver, with Windows animations turned off, while the screen is off or locked, and in Remote Desktop sessions (unless **Run over Remote Desktop**, `WeatherEffectsOverRemote`, is on).
+- **Troubleshooting** on the About page: a diagnostic log, with place names, wallpaper names and track titles masked unless **Include private details** is on. **Ctrl+Shift+D** in the settings window opens a hidden **Debug** page for simulating any weather and copying a report for an issue.
+
+### Changed
+- The log carries the full date on each line, starts with the version, Windows build and monitors, and rolls over to `Overlook.log.1` at 1 MB.
+- Settings window: Time size, Date size, Opacity and Night opacity have subtitles, like the other sliders.
+
+### Security
+- When an update is offered, the About page shows the SHA-256 of its `Overlook.zip` as GitHub reports it, with **Copy**, so a download can be checked with `Get-FileHash`.
+- The update check only opens links into the project's own GitHub pages, and ignores release tags with a pre-release part over 32 characters (one could close Overlook when the update notification showed).
+- Windows DLLs that Overlook needs at start-up load only from System32, and the exe is built with the compiler's extra security checks and marked compatible with CET shadow stacks.
+- Weather and update-check replies are read more defensively: out-of-range numbers are clamped, and oversized replies are rejected. `nan` or `inf` in `Overlook.ini` counts as missing, and `HorizontalOffset` is limited to ±10000.
+
+### Fixed
+- **The clock didn't show over Remote Desktop** when the computer's own screen was off.
+- **Settings window: app-wide settings (weather city, now-playing apps, update check, diagnostic log) were greyed out** whenever a monitor was chosen under **Settings for**. They can now be changed in any scope and still apply to every monitor. (#1, thanks @tjsuominen)
+- When the settings live in `%APPDATA%\Overlook` because Overlook's folder is read-only, Settings › About says so: an `Overlook.ini` beside the exe is only copied there once, so later edits to it aren't read. (#1, thanks @tjsuominen)
+- A media app that stops responding can no longer freeze the desktop when now playing is turned off or Overlook exits.
+- Windows before 24H2: the once-a-minute desktop check no longer asks Explorer to split off the wallpaper layer every time, which could hold the desktop up for a few seconds.
+- An `Overlook.ini` saved as UTF-8 is read correctly (accented city names, and the first section after a BOM), and the tray menu saves into it the way the settings window does.
+- A new `Overlook.ini` lists every key with its comment, including the new ones.
+- Settings window, for a monitor chosen under **Settings for**: closing a list on the item already chosen, or picking the same colour, no longer saves that value for the monitor, and an empty value in its `[Monitor ...]` section shows the value the clock uses.
+- Settings window, under **All monitors**: rows that depend on a switch (Show AM/PM, Night opacity, the weather extras) are no longer greyed out when a monitor turns that switch on for itself.
+- Settings window: a slider change made just before switching **Settings for** is saved for the scope it was made in, **Undo changes** right after moving a slider no longer writes it back, and a value in `Overlook.ini` past a slider's end is shown as it is.
+- `Overlook.exe --settings` brings an open settings window to the monitor with the mouse, and `--exit` waits until the clock has closed, so a launch right after it isn't lost.
+
 ## [0.4.0-beta.5] - 2026-12-01
 
 A beta with fixes from a review of the settings window; settings and the ini work as in beta.4.
@@ -119,7 +151,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.5...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/wallbangz/Overlook/compare/v0.3.2...v0.4.0
 [0.4.0-beta.5]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.4...v0.4.0-beta.5
 [0.4.0-beta.4]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.3...v0.4.0-beta.4
 [0.4.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.2...v0.4.0-beta.3
