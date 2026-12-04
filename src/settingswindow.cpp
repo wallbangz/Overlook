@@ -203,14 +203,15 @@ void Window::BuildControls() {
         Item it; it.note = text; it.noteKind = kind; place(page, it);
     };
     // A row: its controls, then (for per-monitor settings) its Reset, which is drawn in the card's
-    // bottom strip: after the setting in the focus order. `icon` is the glyph in the card's left column
-    // (children of an expander have none).
-    auto row = [&](std::initializer_list<int> ids, wchar_t icon = 0) {
+    // bottom strip: after the setting in the focus order. `icon` is the glyph in the card's left column,
+    // or `iconText` a text icon in its place (children of an expander have neither).
+    auto row = [&](std::initializer_list<int> ids, wchar_t icon = 0, const wchar_t* iconText = nullptr) {
         Item it;
         const Ctl first = ctls[*ids.begin()];   // (a copy: reset() grows ctls)
         for (int i : ids) it.ctls.push_back(i);
         if (!first.appWide && !first.key.empty() && first.monitorId.empty()) it.ctls.push_back(reset(*ids.begin()));
         it.icon = curExp ? 0 : icon;
+        it.iconText = curExp ? nullptr : iconText;
         place(first.page, it);
     };
     // An expander: a header row (the main control, then its chevron) and, until the next header() or a
@@ -307,13 +308,13 @@ void Window::BuildControls() {
 
     // Clock: what it says, then startup
     header(0, L"Time");
-    row({ add(Kind::Toggle, 0, L"Hour24", L"24-hour clock", L"") }, 0xE823);
+    row({ add(Kind::Toggle, 0, L"Hour24", L"24-hour clock", L"") }, 0, L"24");
     {
         const int i = add(Kind::Toggle, 0, L"ShowAmPm", L"Show AM/PM", L"In 12-hour mode");
         ctls[i].dependsOn = L"!Hour24";
-        row({ i }, 0xE706);
+        row({ i }, 0, L"AM");
     }
-    row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") }, 0xE8EF);
+    row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") }, 0, L"07");
     header(0, L"Date");
     {
         const int i = add(Kind::EditCombo, 0, L"DateFormat", L"Date format", L"");
@@ -352,12 +353,12 @@ void Window::BuildControls() {
         row({ sw, hex }, 0xE790);
     }
     row({ add(Kind::Toggle, 1, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers") }, 0xE7A1);
-    row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") }, 0xE8B9);
+    row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") }, kIcoTint);
     header(1, L"Opacity and shadow");
-    row({ slider(1, L"Opacity", L"Opacity", L"How solid the clock is", 0, 100, 1, 10, L" %") }, 0xE793);
+    row({ slider(1, L"Opacity", L"Opacity", L"How solid the clock is", 0, 100, 1, 10, L" %") }, kIcoOpacity);
     row({ slider(1, L"SecondaryOpacity", L"Weather and now-playing opacity", L"% of the clock's opacity, so the time stands out",
-                 0, 100, 1, 10, L" %") }, 0xE7B3);
-    row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") }, 0xE81E);
+                 0, 100, 1, 10, L" %") }, kIcoSecondaryOpacity);
+    row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") }, kIcoShadow);
     row({ add(Kind::Toggle, 1, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
               L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") }, 0xE8BA);
     header(1, L"Motion");
@@ -384,7 +385,7 @@ void Window::BuildControls() {
         const int u = add(Kind::Combo, 2, L"WeatherUnits", L"Units", L"");
         ctls[u].options = { { L"C", L"Celsius, km/h" }, { L"F", L"Fahrenheit, mph" } };
         ctls[u].dependsOn = L"ShowWeather";
-        row({ u }, 0xE9E9);
+        row({ u }, kIcoUnits);
     }
     header(2, L"Weather line");
     {
@@ -415,7 +416,7 @@ void Window::BuildControls() {
                           L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons");
         const int ch = add(Kind::Chevron, 2, L"", L"Weather effects", L"", L"");
         ctls[ch].subPage = kSubWeatherEffects;
-        row({ e, ch }, 0xE9A9);
+        row({ e, ch }, kIcoWeatherFx);
     }
     related(2);
     linkCard(2, L"Time and language", L"Region format, for the default date and units", 0xE775, L"ms-settings:regionformatting");
@@ -425,7 +426,7 @@ void Window::BuildControls() {
         const int P = kSubBase + kSubWeatherEffects;
         note(P, L"", kEffectsCity);
         row({ add(Kind::Toggle, P, L"WeatherEffects", L"Weather effects",
-                  L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, 0xE9A9);
+                  L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, kIcoWeatherFx);
         header(P, L"Effect");
         const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
         ctls[f].options = { { L"", L"The real weather" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
@@ -437,7 +438,7 @@ void Window::BuildControls() {
         row({ f }, 0xE794);
         const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the clouds, rain, snow and fog are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
-        row({ o }, 0xE793);
+        row({ o }, kIcoOpacity);
         const int l = add(Kind::Toggle, P, L"WeatherEffectsLightning", L"Lightning",
                           L"Soft glows in the sky during thunderstorms");
         ctls[l].dependsOn = L"WeatherEffects";
@@ -507,7 +508,7 @@ void Window::BuildControls() {
         const int p = add(Kind::Combo, kSaverPage, L"ScreensaverPosition", L"Position",
                           L"Where the clock sits on the screensaver");
         ctls[p].options = { { L"centre", L"Centred" }, { L"desktop", L"As on the desktop" } };
-        row({ p }, 0xE81D);
+        row({ p }, kIcoPosition);
         const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
                           L"A slow drift spares OLED screens");
         ctls[m].options = { { L"vertical", L"Up and down" }, { L"both", L"Up, down and sideways" }, { L"off", L"Still" } };
@@ -1765,6 +1766,7 @@ void Window::CreateFonts() {
     make(iconFamily_, 16, DWRITE_FONT_WEIGHT_NORMAL, false, icon_);
     make(iconFamily_, 12, DWRITE_FONT_WEIGHT_NORMAL, false, iconSmall_);
     make(iconFamily_, 20, DWRITE_FONT_WEIGHT_NORMAL, false, iconRow_);
+    make(display, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, iconText_);   // text icons: about a glyph's size
     make(display, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, name_);
     make(family_, 11, DWRITE_FONT_WEIGHT_BOLD, false, badge_);
 
@@ -2004,7 +2006,7 @@ void Window::LayoutPage(Page& p) {
         const Ctl& main = ctls[mainCtl];
         if (main.kind == Kind::Toggle) ctlsW += 40;
         if (main.kind == Kind::Slider) ctlsW += 80;
-        const float textL = x0 + (it.icon || child ? kIconCol : kPad);
+        const float textL = x0 + (it.icon || it.iconText || child ? kIconCol : kPad);
         // At the window's minimum width the icon column leaves the title little room: narrow the row's
         // slider or box (not below 120 DIPs) until the text column has about 150.
         float room = x1 - textL - rightPad - ctlsW - 16 - 150;
@@ -2093,6 +2095,112 @@ void Window::StrokeRound(const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F&
     const float w = px / scale_, h = w / 2;
     const D2D1_RECT_F s{ Snap(r.left) + h, Snap(r.top) + h, Snap(r.right) - h, Snap(r.bottom) - h };
     rt_->DrawRoundedRectangle(D2D1::RoundedRect(s, std::max(0.f, radius - h), std::max(0.f, radius - h)), brush_.Get(), w);
+}
+
+// The drawn card icons, in the style of Segoe Fluent Icons at 20 DIPs: 1-DIP round-ended lines, a second tone as the
+// colour at lower alpha. Shapes are laid out within about 2.5 to 17.5 and scaled by k about the centre, so their ink is
+// as big as the glyphs' (the lines stay 1 DIP).
+void Window::DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c) {
+    if (!d2d_ || !rt_) return;
+    ComPtr<ID2D1StrokeStyle> round;
+    d2d_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                        D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
+    const float w = 1, k = 1.2f;
+    auto P = [&](float px, float py) { return D2D1::Point2F(x + 10 + (px - 10) * k, y + 10 + (py - 10) * k); };
+    auto R = [&](float l, float t, float r, float b) { const auto a = P(l, t), z = P(r, b); return D2D1::RectF(a.x, a.y, z.x, z.y); };
+    auto tone = [&](float a) { D2D1_COLOR_F k = c; k.a *= a; brush_->SetColor(k); };
+    auto line = [&](float x0, float y0, float x1, float y1, float width = 1, float a = 1) {
+        tone(a);
+        rt_->DrawLine(P(x0, y0), P(x1, y1), brush_.Get(), width, round.Get());
+    };
+    auto ellipse = [&](float cx, float cy, float rad) {
+        ComPtr<ID2D1EllipseGeometry> g;
+        d2d_->CreateEllipseGeometry(D2D1::Ellipse(P(cx, cy), rad * k, rad * k), &g);
+        return g;
+    };
+    auto rect = [&](float l, float t, float r, float b, float rad) {
+        ComPtr<ID2D1RoundedRectangleGeometry> g;
+        d2d_->CreateRoundedRectangleGeometry(D2D1::RoundedRect(R(l, t, r, b), rad * k, rad * k), &g);
+        return g;
+    };
+    // Two shapes as one outline (union) or one minus the other (exclude).
+    auto combine = [&](ID2D1Geometry* a, ID2D1Geometry* b, D2D1_COMBINE_MODE mode) {
+        ComPtr<ID2D1PathGeometry> out;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (!a || !b || FAILED(d2d_->CreatePathGeometry(&out)) || FAILED(out->Open(&sink))) return ComPtr<ID2D1PathGeometry>();
+        a->CombineWithGeometry(b, mode, nullptr, D2D1_DEFAULT_FLATTENING_TOLERANCE / 4, sink.Get());
+        sink->Close();
+        return out;
+    };
+    auto stroke = [&](ID2D1Geometry* g, float a = 1) { if (g) { tone(a); rt_->DrawGeometry(g, brush_.Get(), w, round.Get()); } };
+    auto fill = [&](ID2D1Geometry* g, float a = 1) { if (g) { tone(a); rt_->FillGeometry(g, brush_.Get()); } };
+
+    switch (kind) {
+    case kIcoOpacity: {   // a square whose checkerboard fades to the right: what shows through
+        const float cell = 3.5f;
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                if ((i + j) % 2 == 0) {
+                    tone(1 - i * 0.25f);
+                    rt_->FillRectangle(R(3 + i * cell, 3 + j * cell, 3 + (i + 1) * cell, 3 + (j + 1) * cell), brush_.Get());
+                }
+        stroke(rect(3, 3, 17, 17, 1.5f).Get());
+        break;
+    }
+    case kIcoSecondaryOpacity: {   // the time as a solid bar, the lines under it fainter
+        tone(1);
+        rt_->FillRoundedRectangle(D2D1::RoundedRect(R(3, 4, 17, 8.5f), 1.5f * k, 1.5f * k), brush_.Get());
+        line(5, 12, 15, 12, 1.5f, 0.45f);
+        line(6.5f, 15.5f, 13.5f, 15.5f, 1.5f, 0.45f);
+        break;
+    }
+    case kIcoShadow: {   // a circle, and the crescent of its shadow down and to the right
+        fill(combine(ellipse(11.5f, 11.5f, 5.5f).Get(), ellipse(8.5f, 8.5f, 6.25f).Get(), D2D1_COMBINE_MODE_EXCLUDE).Get(), 0.45f);
+        stroke(ellipse(8.5f, 8.5f, 5.5f).Get());
+        break;
+    }
+    case kIcoWeatherFx: {   // a cloud with rain falling from it
+        auto top = combine(ellipse(7, 10.5f, 2.5f).Get(), ellipse(10.5f, 8, 3.5f).Get(), D2D1_COMBINE_MODE_UNION);
+        auto right = combine(top.Get(), ellipse(14, 10.5f, 2.5f).Get(), D2D1_COMBINE_MODE_UNION);
+        stroke(combine(right.Get(), rect(7, 10.5f, 14, 13, 0).Get(), D2D1_COMBINE_MODE_UNION).Get());
+        line(8, 15.5f, 7, 17.5f);
+        line(11, 15.5f, 10, 17.5f);
+        line(14, 15.5f, 13, 17.5f);
+        break;
+    }
+    case kIcoPosition: {   // a screen with the clock on it, and its stand
+        stroke(rect(2.5f, 3.5f, 17.5f, 14.5f, 1.5f).Get());
+        line(7.5f, 17, 12.5f, 17);
+        tone(1);
+        rt_->FillRoundedRectangle(D2D1::RoundedRect(R(7, 7, 13, 9.5f), k, k), brush_.Get());
+        break;
+    }
+    case kIcoTint: {   // a drop, half full of colour
+        ComPtr<ID2D1PathGeometry> drop;
+        ComPtr<ID2D1GeometrySink> s;
+        if (SUCCEEDED(d2d_->CreatePathGeometry(&drop)) && SUCCEEDED(drop->Open(&s))) {
+            s->BeginFigure(P(10, 2.5f), D2D1_FIGURE_BEGIN_FILLED);
+            s->AddBezier(D2D1::BezierSegment(P(12, 5.5f), P(15, 8.5f), P(15, 12.5f)));
+            s->AddArc(D2D1::ArcSegment(P(10, 17.5f), D2D1::SizeF(5 * k, 5 * k), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            s->AddArc(D2D1::ArcSegment(P(5, 12.5f), D2D1::SizeF(5 * k, 5 * k), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            s->AddBezier(D2D1::BezierSegment(P(5, 8.5f), P(8, 5.5f), P(10, 2.5f)));
+            s->EndFigure(D2D1_FIGURE_END_CLOSED);
+            s->Close();
+            fill(combine(drop.Get(), rect(0, 11, 20, 20, 0).Get(), D2D1_COMBINE_MODE_INTERSECT).Get(), 0.45f);
+            stroke(drop.Get());
+        }
+        break;
+    }
+    case kIcoUnits: {   // a thermometer with a scale
+        stroke(combine(rect(8, 2.5f, 12, 13, 2).Get(), ellipse(10, 14.5f, 3.5f).Get(), D2D1_COMBINE_MODE_UNION).Get());
+        fill(ellipse(10, 14.5f, 1.75f).Get());
+        line(10, 6, 10, 14, 1.5f);
+        line(14.5f, 5, 16.5f, 5);
+        line(14.5f, 8, 16.5f, 8);
+        break;
+    }
+    default: break;
+    }
 }
 
 void Window::FocusRing(const D2D1_RECT_F& r, float radius) {
@@ -2236,10 +2344,15 @@ void Window::DrawContent() {
         const float textR = boxL - (mainKind == Kind::Toggle ? 48 : mainKind == Kind::Slider ? 88 : 16);
         const D2D1_COLOR_F tc = c.enabled ? t_.text : t_.disabled, dc = c.enabled ? t_.text2 : t_.disabled;
         const std::wstring desc = ShownDesc(lc);
-        const float textL = r.left + (it.icon || child ? kIconCol : kPad);
-        if (it.icon) {
+        const float textL = r.left + (it.icon || it.iconText || child ? kIconCol : kPad);
+        if (it.icon && it.icon < kIcoEnd) {
+            DrawIcon(it.icon, r.left + kPad, (top.top + top.bottom) / 2 - 10, tc);
+        } else if (it.icon) {
             const wchar_t g[2] = { it.icon, 0 };
             DrawText(g, iconRow_.Get(), { r.left + kPad, top.top, r.left + kPad + 20, top.bottom }, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
+        } else if (it.iconText) {   // centred on the glyph column, with room for "AM" (a little wider than 20 DIPs)
+            const float cx = r.left + kPad + 10;
+            DrawText(it.iconText, iconText_.Get(), { cx - 14, top.top, cx + 14, top.bottom }, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         if (it.extraH > 0) {   // a divider, then "Only on <monitor>. All monitors: <value>" and the Reset button
             const float ly = Snap(top.bottom);

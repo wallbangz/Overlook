@@ -91,13 +91,21 @@ struct Ctl {
 };
 
 // One line of a page: a section header or a row of controls (left to right; the first one owns the label).
+// Card icons Segoe Fluent Icons has no good glyph for, drawn by Window::DrawIcon. They share Item::icon with the
+// glyphs: a value below kIcoEnd is one of these, anything else a Segoe Fluent Icons code point.
+enum DrawnIcon : wchar_t { kIcoNone, kIcoOpacity, kIcoSecondaryOpacity, kIcoShadow, kIcoWeatherFx, kIcoPosition, kIcoTint,
+                           kIcoUnits, kIcoEnd };
+
 enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity, kPreview };
 
 struct Item {
     std::wstring header, note;    // header text, or a note line
     Note noteKind = kStatic;      // notes whose text depends on the current values
     std::vector<int> ctls;        // a row: the setting's controls, then its Reset (shown in the bottom strip)
-    wchar_t icon = 0;             // the glyph in the card's left column (0: none, the text starts at the card's edge)
+    wchar_t icon = 0;             // the glyph in the card's left column (0: none, the text starts at the card's edge),
+                                  // or below kIcoEnd a drawn icon (DrawnIcon)
+    const wchar_t* iconText = nullptr;   // instead of a glyph: a few characters in the UI font ("24", "AM", "07"),
+                                  // for the time settings, where a symbol says less than a sample of the clock
     D2D1_RECT_F rc{};             // content coordinates; empty = not shown
     float extraH = 0;             // a row's bottom strip ("Only on Monitor 2..." / "... keeps its own"), DIPs
     // Expanders. A header row (expId > 0, its ctls end with a Chevron) is followed by its children: rows or
@@ -258,6 +266,7 @@ private:
     float TextWidth(const std::wstring& s, IDWriteTextFormat* f);
     void FillRound(const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& c);
     void StrokeRound(const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& c, float px = 1);
+    void DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c);   // a DrawnIcon in the 20-DIP square at x, y
     void FocusRing(const D2D1_RECT_F& r, float radius);
     D2D1_RECT_F ViewRect(int i) const;                 // the control on screen (DIPs, client)
     D2D1_RECT_F ContentRect() const;
@@ -369,7 +378,7 @@ private:
     ComPtr<ID2D1HwndRenderTarget> hwndRt_;   // rt_ when it is the window's (for Resize)
     ComPtr<ID2D1SolidColorBrush> brush_;
     ComPtr<IDWriteFactory> dw_;
-    ComPtr<IDWriteTextFormat> body_, caption_, strong_, title_, name_, icon_, iconSmall_, iconRow_, bodyRight_, badge_;
+    ComPtr<IDWriteTextFormat> body_, caption_, strong_, title_, name_, icon_, iconSmall_, iconRow_, iconText_, bodyRight_, badge_;
     std::wstring family_, iconFamily_;
 };
 
