@@ -22,6 +22,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - With weather effects on, Overlook watches windows and power only while the sky has an effect: on a clear day it no longer wakes for every window change. Now playing updates as soon as the app answers (it used to wait up to 50 ms more), and the update check wakes when a check falls due instead of every hour.
 - Screensaver: about 33 MB less memory per 4K monitor (no GDI copy of each full-screen window), and a wallpaper backdrop that needs no resizing is drawn as a plain copy.
 - **The settings window animates its pages** like Windows' own Settings: a new page's content slides in and fades in (up from below for a page in the left list, from the right into a sub-page such as **Weather › Effects**, from the left going back). It follows Windows' **Animation effects** switch.
+- Settings: clicking the **Show the weather line** or **Weather effects** card opens its sub-page, as in Windows' own Settings; only the switch itself turns it on or off (a click beside the switch used to toggle it).
 
 ### Fixed
 - On a portrait monitor the clock sits as far from the top as on a landscape one of the same size. `VerticalPosition` is now a percentage of the monitor's shorter side (its width on a portrait monitor) rather than always its height, which put the clock almost twice as far down. Landscape monitors are unchanged; a portrait monitor with its own `VerticalPosition` may need it raised.

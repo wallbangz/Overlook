@@ -2396,6 +2396,7 @@ int Window::RowOwner(const Item& it) const {
 // A card that lights up under the mouse: a switch's, or a header that is only a title and a chevron.
 bool Window::RowHot(int lc) const {
     const Ctl& c = ctls[lc];
+    if (hot_ >= 0 && hot_ != lc && ctls[hot_].kind == Kind::Chevron && ctls[hot_].subPage >= 0) return SubChevron(lc) == hot_;
     return hot_ == lc && c.enabled && (c.kind == Kind::Toggle || (c.kind == Kind::Chevron && c.cardHit));
 }
 
@@ -2845,7 +2846,7 @@ void Window::DrawPopup() {
 int Window::HitTest(float x, float y) const {
     if (popup_.ctl >= 0) return -1;
     const D2D1_RECT_F cr = ContentRect();
-    int card = -1;
+    int card = -1, subCard = -1;
     for (size_t i = 0; i < ctls.size(); ++i) {
         const Ctl& c = ctls[i];
         if (!c.visible || c.collapsed || c.page == -2 || (c.page >= 0 && c.page != ActivePage()) || c.kind == Kind::Static) continue;
@@ -2854,14 +2855,28 @@ int Window::HitTest(float x, float y) const {
         if (c.kind == Kind::Slider) r = Inflate(r, 4, 6);
         if (c.kind == Kind::Toggle) r = { r.left - 48, r.top - 6, r.right, r.bottom + 6 };
         if (Inside(r, x, y)) return (int)i;
-        if ((c.kind == Kind::Toggle || (c.kind == Kind::Chevron && c.cardHit)) && c.page >= 0) {
+        const bool opensSub = c.kind == Kind::Chevron && c.subPage >= 0;
+        if ((c.kind == Kind::Toggle || (c.kind == Kind::Chevron && c.cardHit) || opensSub) && c.page >= 0) {
             D2D1_RECT_F k = c.card;
             const float dy = cr.top - scroll_;
             k.top += dy; k.bottom += dy;
-            if (Inside(k, x, y)) card = (int)i;
+            if (Inside(k, x, y)) (opensSub ? subCard : card) = (int)i;
         }
     }
-    return card;
+    // A card that opens a sub-page opens it from anywhere on it, as in Windows' own Settings; its switch
+    // toggles only from the switch itself.
+    return subCard >= 0 ? subCard : card;
+}
+
+// The chevron that opens a sub-page from the same card as `lc`, or -1.
+int Window::SubChevron(int lc) const {
+    const D2D1_RECT_F& k = ctls[lc].card;
+    for (size_t i = 0; i < ctls.size(); ++i) {
+        const Ctl& c = ctls[i];
+        if (c.kind == Kind::Chevron && c.subPage >= 0 && c.page == ctls[lc].page && c.card.left == k.left &&
+            c.card.top == k.top && c.card.right == k.right && c.card.bottom == k.bottom) return (int)i;
+    }
+    return -1;
 }
 
 void Window::SetFocusCtl(int i, bool keyboard) {

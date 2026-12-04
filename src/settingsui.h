@@ -235,6 +235,7 @@ private:
     void SetExpanded(int expId, bool open);            // the user's choice (chevron, keys, UI Automation)
     void OpenSub(int k, int opener);
     void CloseSub(bool focusOpener);
+    int SubChevron(int lc) const;                      // the chevron opening a sub-page from lc's card, or -1
     void StartPageAnim(float dx, float dy);           // the new page's content slides in from (dx, dy) and fades in
     bool PageAnim(float& dx, float& dy, float& opacity) const;   // false when no page animation runs
     void BuildControls();
