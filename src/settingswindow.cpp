@@ -511,10 +511,13 @@ void Window::BuildControls() {
         row({ p }, kIcoPosition);
         const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
                           L"A slow drift spares OLED screens");
-        ctls[m].options = { { L"vertical", L"Up and down" }, { L"both", L"Up, down and sideways" }, { L"off", L"Still" } };
+        ctls[m].options = { { L"both", L"Up, down and sideways" }, { L"vertical", L"Up and down" }, { L"off", L"Still" } };
         expander(kSaverPage, { m }, 0xE7C2, L"!off");
         row({ slider(kSaverPage, L"ScreensaverDriftMinutes", L"Move every", L"Each move is at most about 1% of the screen",
                      1, 60, 1, 5, L" min") });
+        endExp();
+        row({ add(Kind::Toggle, kSaverPage, L"ScreensaverHiddenMonitors", L"Clock on hidden monitors",
+                  L"Monitors whose desktop clock is hidden show it here too; off leaves them black") }, 0xE7F4);
         header(kSaverPage, L"Install");   // (not "Windows screensaver": that is the card's own title)
         // The row's label is its note (never shown on its own); an error from the copy replaces the note.
         Item it;

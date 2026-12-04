@@ -17,7 +17,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **Now playing**: the artist and track from Spotify and other music apps, dimmed while paused.
 - **Several monitors**: a clock on each, with its own settings, sharp at any display scaling.
 - **OLED care**: an optional slow pixel shift and night dimming.
-- **Screensaver**: the same clock on a black screen or your darkened wallpaper, centred and drifting slowly up and down (or still). Windows can lock the PC when it ends.
+- **Screensaver**: the same clock on a black screen or your darkened wallpaper, centred and drifting slowly up, down and sideways (or only up and down, or still). Windows can lock the PC when it ends.
 - **Update notices**: once a day it asks GitHub whether a newer release is out, and offers it in the tray menu and on the About page. It never downloads or installs anything by itself.
 - **Light**: one small exe with no installer. Over an hour it averages about 0.2 s of CPU per minute (under 0.4% of one core) and sleeps in between. It hands its memory back after each minute change, so Task Manager usually shows under 2 MB. The animation runs in Windows' compositor, and the clock pauses while the screen is off or locked.
 
@@ -51,7 +51,7 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 | **Weather** | The weather line on or off, your city, °C or °F, and the extras: chance of rain, feels like, wind, UV, air quality, sunrise and sunset. **Weather effects** opens its own page (**Weather › Effects**): on or off, the real weather or one effect of your choice, opacity, lightning, running on battery or over Remote Desktop |
 | **Now playing** | The now-playing line on or off, which apps it listens to, how long it stays after you pause |
 | **Monitors** | Which monitors show a clock, OLED care (pixel shift, night dimming and its opacity) |
-| **Screensaver** | A preview, the background (black, or the wallpaper darkened, and how much), where the clock sits (centred, or as on the desktop), how it moves (up and down, also sideways, or still) and how often, and a **Use as screensaver…** button that installs it |
+| **Screensaver** | A preview, the background (black, or the wallpaper darkened, and how much), where the clock sits (centred, or as on the desktop), how it moves (up, down and sideways, only up and down, or still) and how often, whether monitors with a hidden desktop clock show it, and a **Use as screensaver…** button that installs it |
 | **About** | Version, checking for updates (once a day, or now) a button to get the latest release and its SHA-256 to check the download, links to the source and issues, credits, and a diagnostic log for bug reports |
 
 - **One monitor at a time:** pick a monitor under **Settings for** to give it its own values (app-wide settings, such as the weather city, stay shared and can be changed from any monitor). A setting a monitor overrides gets a dot, and a line under its card with **Reset**; under *All monitors* the window tells you which monitor keeps its own value (**Use for all** removes those).

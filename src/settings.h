@@ -91,9 +91,10 @@ struct Settings {
     // Screensaver (Overlook.scr)
     bool   screensaverWallpaper = false;   // ScreensaverBackground=wallpaper: the monitor's wallpaper, darkened, instead of black
     double screensaverWallpaperDim = 50.0; // % the wallpaper is darkened (only with the wallpaper background)
-    std::wstring screensaverDrift = L"vertical";   // vertical | both (and across) | off (still, centred)
+    std::wstring screensaverDrift = L"both";       // both (up, down and across) | vertical | off (still, centred)
     double screensaverDriftMinutes = 5.0;          // minutes between drift steps
     std::wstring screensaverPosition = L"centre";  // centre | desktop (where the desktop clock sits)
+    bool   screensaverHiddenMonitors = true;       // app-wide: a monitor whose desktop clock is hidden still shows it in the screensaver
 
     // Crossfade when the displayed text changes (0 = instant)
     double transitionMs  = 500.0;

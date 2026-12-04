@@ -2556,8 +2556,14 @@ int RunScreensaver(wchar_t mode, HWND parent) {
             if (!hwnd) continue;
             ShowWindow(hwnd, SW_SHOW);
             g_saver.windows.push_back(hwnd);
-            for (const Wanted& w : wanted)
-                if (w.mon.handle == m.handle) { addClock(hwnd, m, w.s); SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0); break; }
+            for (const Wanted& w : wanted) {
+                if (w.mon.handle != m.handle) continue;
+                // A monitor whose desktop clock is hidden (HideClocks, the tray menu, Show=0) stays black
+                // unless ScreensaverHiddenMonitors (the default) shows its clock here too.
+                const bool hidden = g_s.hideClocks || w.trayHidden || !w.s.show;
+                if (!hidden || g_s.screensaverHiddenMonitors) { addClock(hwnd, m, w.s); SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0); }
+                break;
+            }
         }
         if (g_saver.windows.empty()) return 1;
         SetForegroundWindow(g_saver.windows.front());
