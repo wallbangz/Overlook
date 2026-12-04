@@ -12,13 +12,13 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **Matches your wallpaper**: light or dark text chosen automatically, tinted toward the wallpaper's colour, and updated when the wallpaper or slideshow changes. On a busy wallpaper, such as bright sky through leaves, the shadow and the smaller lines get stronger so everything stays readable.
 - **Smooth minute changes**: digits that stay slide into place and new ones fade in, at your display's refresh rate.
 - **Weather**: temperature and high/low, plus extras only when they matter (feels-like, wind, rain, UV, air quality, sunrise or sunset). No account or API key.
-- **Weather effects** (optional): soft clouds, fog, rain, sleet, thunderstorms and snow drift over the wallpaper, below the clock and icons, following the current weather and the wind. Windows animates them, so Overlook itself uses almost no CPU while they run (rain's streaks are drawn by Overlook on the GPU, a few percent of one core), and they pause behind maximised or full-screen windows, on battery and in Energy Saver.
+- **Weather effects** (new in 0.4, off by default): soft clouds, fog, rain, sleet, thunderstorms with lightning and snow drift over the wallpaper, below the clock and icons, following the current weather and the wind, fainter and bluer at night. Or pick one effect to keep. Windows animates them, so Overlook itself uses almost no CPU while they run (rain's streaks are drawn by Overlook on the GPU, a few percent of one core), and they pause behind maximised or full-screen windows and in Energy Saver, and on battery or over Remote Desktop unless you let them run there.
 - **A settings window that fits Windows 11**: Mica backdrop, light and dark, page transitions like Windows' own Settings, a live preview of the clock over your wallpaper, and links to Windows' own related settings.
 - **Now playing**: the artist and track from Spotify and other music apps, dimmed while paused.
 - **Several monitors**: a clock on each, with its own settings, sharp at any display scaling.
 - **OLED care**: an optional slow pixel shift and night dimming.
 - **Screensaver**: the same clock on a black screen or your darkened wallpaper, centred and drifting slowly up, down and sideways (or only up and down, or still). Windows can lock the PC when it ends.
-- **Update notices**: once a day it asks GitHub whether a newer release is out, and offers it in the tray menu and on the About page. It never downloads or installs anything by itself.
+- **Update notices**: once a day it asks GitHub whether a newer release is out, and offers it in the tray menu and on the About page, with the download's SHA-256 so you can check it. It never downloads or installs anything by itself.
 - **Light**: one small exe with no installer. Over an hour it averages about 0.2 s of CPU per minute (under 0.4% of one core) and sleeps in between. It hands its memory back after each minute change, so Task Manager usually shows under 2 MB. The animation runs in Windows' compositor, and the clock pauses while the screen is off or locked.
 
 | The minute changes | The wallpaper changes |
@@ -28,6 +28,17 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 **The weather through a day**: extras appear only when they matter (UV and air quality on a hot day, the hour rain is likely, wind and feels-like, the coming sunset, the moon's phase at night).
 
 ![The weather line changing through a day: clear; hot with UV 9 and poor air; 70% rain at 16:00; windy with feels-like; sunset at 21:05; a clear night with the moon](docs/demo-weather.gif)
+
+**Weather effects**: turn them on under Settings › Weather. They follow the real weather, or show one effect of your choice.
+
+<table>
+<tr><th>Rain</th><th>Snow</th><th>Thunderstorm</th></tr>
+<tr>
+<td><img src="docs/demo-rain.gif" width="280" alt="Rain streaks slanting with the wind under darker clouds, behind the clock"></td>
+<td><img src="docs/demo-snow.gif" width="280" alt="Soft snowflakes in three layers swaying down behind the clock"></td>
+<td><img src="docs/demo-thunder.gif" width="280" alt="Storm clouds over a light wallpaper, lit up by a lightning glow"></td>
+</tr>
+</table>
 
 ## Install
 
@@ -52,7 +63,7 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 | **Now playing** | The now-playing line on or off, which apps it listens to, how long it stays after you pause |
 | **Monitors** | Which monitors show a clock, OLED care (pixel shift, night dimming and its opacity) |
 | **Screensaver** | A preview, the background (black, or the wallpaper darkened, and how much), where the clock sits (centred, or as on the desktop), how it moves (up, down and sideways, only up and down, or still) and how often, whether monitors with a hidden desktop clock show it, and a **Use as screensaver…** button that installs it |
-| **About** | Version, checking for updates (once a day, or now) a button to get the latest release and its SHA-256 to check the download, links to the source and issues, credits, and a diagnostic log for bug reports |
+| **About** | Version, checking for updates (once a day, or now), a button to get the latest release and its SHA-256 to check the download, links to the source and issues, credits, and a diagnostic log for bug reports |
 
 - **One monitor at a time:** pick a monitor under **Settings for** to give it its own values (app-wide settings, such as the weather city, stay shared and can be changed from any monitor). A setting a monitor overrides gets a dot, and a line under its card with **Reset**; under *All monitors* the window tells you which monitor keeps its own value (**Use for all** removes those).
 - **Undo changes** puts everything back as it was when you opened the window.
@@ -73,7 +84,7 @@ Every setting is explained in the file itself and in [docs/DETAILS.md](docs/DETA
 
 Overlook has only been tested on a few setups so far, so reports from yours are very welcome:
 
-- **Something looks wrong?** [Open an issue](../../issues/new) with a screenshot, your Windows version and your display scaling. For problems that come and go, turn on **Diagnostic log** under Settings › About and attach `Overlook.log`; place names, wallpaper names and track titles in it are masked.
+- **Something looks wrong?** [Open an issue](../../issues/new) with a screenshot, your Windows version and your display scaling. For problems that come and go, turn on **Diagnostic log** under Settings › About and attach `Overlook.log`; place names, wallpaper names and track titles in it are masked. For weather effects, press **Ctrl+Shift+D** in the settings window and use **Copy report** on the Debug page.
 - **Missing something?** Feature requests are welcome too, from small tweaks to new lines of information.
 - **Want to help?** Pull requests are welcome. For bigger changes, open an issue first so we can agree on the approach.
 
