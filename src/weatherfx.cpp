@@ -119,10 +119,11 @@ void Reset(IDCompositionVisual* layer, Keep* keep) {
 // Like real cumulus: each cloud is a body with smaller lobes and a flattish base, brighter on top
 // and greyer below, with sky between clouds; the ones higher up (overhead) are bigger. The whole
 // set drifts sideways, periodic in X so the loop never shows a seam, and each cloud slowly swells
-// and settles. No per-disc effect groups: the shades are baked into three surfaces, so DWM only
-// moves and scales bitmaps.
-constexpr int kDisc = 512;                       // surface side, px; scaled up, so it stays soft
+// and settles. No per-disc effect groups: each cloud's lobes are baked into one surface, so DWM
+// only moves and scales a few bitmaps.
+constexpr int kDisc = 512;                       // fog's blob surface side, px; scaled up, so it stays soft
 constexpr float kDiscR = 255, kDiscC = 256;
+constexpr double kCloudR0 = 192;                 // a cloud's body radius in its baked surface, px (at most 1:1)
 constexpr double kShade[3] = { 1.0, 0.8, 0.55 }; // top, middle, base lobes: share of the cloud's opacity
 
 bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
@@ -131,30 +132,6 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
     const double lobeOp = std::min(0.13 * gain * (0.85 + 0.15 * p.density), 0.8);
     // ... and hangs lower: bases down to 29 % of the height when light, 40 % when overcast.
     const double baseMax = 0.21 + 0.12 * std::clamp((double)p.density, 0.5, 1.6);
-
-    // A disc with a dense core and a feathered rim, one per shade.
-    ComPtr<IDCompositionSurface> disc[3];
-    for (int s = 0; s < 3; ++s) {
-        disc[s] = NewSurface(dcomp, kDisc, kDisc);
-        if (!disc[s]) return false;
-        ComPtr<ID2D1DeviceContext> dc;
-        if (!Begin(disc[s].Get(), kDisc, kDisc, dc)) return false;
-        const float a = (float)(lobeOp * kShade[s]);
-        const D2D1_GRADIENT_STOP stops[] = {
-            { 0.00f, Color(p.color, a) }, { 0.50f, Color(p.color, a) },
-            { 0.78f, Color(p.color, a * 0.6f) }, { 1.00f, Color(p.color, 0.f) },
-        };
-        ComPtr<ID2D1GradientStopCollection> coll;
-        ComPtr<ID2D1RadialGradientBrush> brush;
-        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, ARRAYSIZE(stops), &coll)) &&
-            SUCCEEDED(dc->CreateRadialGradientBrush(
-                D2D1::RadialGradientBrushProperties(D2D1::Point2F(kDiscC, kDiscC), D2D1::Point2F(0, 0), kDiscR, kDiscR),
-                coll.Get(), &brush)))
-            dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(kDiscC, kDiscC), kDiscR, kDiscR), brush.Get());
-        if (!End(disc[s].Get(), dc.Get()) || !brush) return false;
-        keep.push_back(disc[s]);
-        bytes += size_t(kDisc) * kDisc * 4;
-    }
 
     // Drift: the clouds repeat every P px in X, P wider than the screen plus the widest cloud,
     // and the drift container slides one period and starts over (an identical picture).
@@ -216,47 +193,91 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
         return a.ceiling != b.ceiling ? a.ceiling : a.r0 < b.r0;
     });
 
-    int visuals = 0;
+    // Each cloud's lobes are drawn once, at reduced scale q, into one surface of their own, and
+    // the compositor enlarges it by 1/q: the lobes never move relative to each other, so this is
+    // the same picture as one visual per lobe, at a fraction of DWM's per-frame work (a handful of
+    // large visuals instead of hundreds of overlapping translucent discs). Their profile is soft
+    // (a flat core, then a fade over the outer half), so the reduced scale doesn't show.
+    // The lobes' colours: a dense core and a feathered rim, one shade each.
+    const D2D1_COLOR_F shadeColor[3] = { Color(p.color, (float)(lobeOp * kShade[0])), Color(p.color, (float)(lobeOp * kShade[1])),
+                                         Color(p.color, (float)(lobeOp * kShade[2])) };
+    int visuals = 0, copies = 0;
+    size_t cloudBytes = 0;
     IDCompositionVisual* belowCloud = nullptr;
     for (const Cloud& c : clouds) {
-        // Each cloud at x - P, x and x + P, so every position of the drift is covered.
         const double swell = rng.Range(0.025, 0.045), period = rng.Range(22, 38), phase = rng.Range(0, period);
+        // The lobes' extent around (cx, 0), screen px, and the surface that holds them.
+        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (const Lobe& l : c.lobes) {
+            x0 = std::min(x0, l.x - l.r); x1 = std::max(x1, l.x + l.r);
+            y0 = std::min(y0, l.y - l.r); y1 = std::max(y1, l.y + l.r);
+        }
+        const double q = std::min(1.0, kCloudR0 / std::max(c.r0, 1.0));
+        const int sw = std::max(4, (int)std::ceil((x1 - x0) * q) + 2), sh = std::max(4, (int)std::ceil((y1 - y0) * q) + 2);
+        auto surface = NewSurface(dcomp, sw, sh);
+        if (!surface) return false;
+        {
+            ComPtr<ID2D1DeviceContext> dc;
+            if (!Begin(surface.Get(), sw, sh, dc)) return false;
+            bool drawn = true;
+            for (const Lobe& l : c.lobes) {   // in order: the base lobes behind, the bright tops in front
+                const D2D1_COLOR_F col = shadeColor[l.shade];
+                const D2D1_GRADIENT_STOP stops[] = {
+                    { 0.00f, col }, { 0.50f, col },
+                    { 0.78f, D2D1::ColorF(col.r, col.g, col.b, col.a * 0.6f) }, { 1.00f, D2D1::ColorF(col.r, col.g, col.b, 0.f) },
+                };
+                const D2D1_POINT_2F at = D2D1::Point2F((float)((l.x - x0) * q + 1), (float)((l.y - y0) * q + 1));
+                const float r = (float)(l.r * q);
+                ComPtr<ID2D1GradientStopCollection> coll;
+                ComPtr<ID2D1RadialGradientBrush> brush;
+                if (FAILED(dc->CreateGradientStopCollection(stops, ARRAYSIZE(stops), &coll)) ||
+                    FAILED(dc->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(at, D2D1::Point2F(0, 0), r, r),
+                                                         coll.Get(), &brush))) { drawn = false; break; }
+                dc->FillEllipse(D2D1::Ellipse(at, r, r), brush.Get());
+            }
+            if (!End(surface.Get(), dc.Get()) || !drawn) return false;
+        }
+        keep.push_back(surface);
+        cloudBytes += size_t(sw) * sh * 4;
+
+        // Each cloud at x - P, x and x + P, so every position of the drift is covered. The drift
+        // offset runs over [-P, 0], so the x - P copy is on screen only for a cloud near the end
+        // of the period (its right edge, swollen, past P); the others never need it.
         for (int copy = -1; copy <= 1; ++copy) {
+            if (copy < 0 && c.cx + x1 * (1 + swell) + 2 < P) continue;
             const double cx = c.cx + copy * P;
-            ComPtr<IDCompositionVisual> cv;
-            ComPtr<IDCompositionScaleTransform> st;
-            if (FAILED(dcomp->CreateVisual(&cv)) || FAILED(dcomp->CreateScaleTransform(&st))) return false;
-            // The cloud slowly swells and settles about its base, as cumulus build and fade.
-            auto sx = Breathe(dcomp, 1 - swell, 1 + swell, period, phase);
-            auto sy = Breathe(dcomp, 1 - swell, 1 + swell, period, phase);
-            if (!sx || !sy) return false;
+            ComPtr<IDCompositionVisual> cv, v;
+            ComPtr<IDCompositionScaleTransform> st, ls;
+            if (FAILED(dcomp->CreateVisual(&cv)) || FAILED(dcomp->CreateScaleTransform(&st)) ||
+                FAILED(dcomp->CreateVisual(&v)) || FAILED(dcomp->CreateScaleTransform(&ls)))
+                return false;
+            // The cloud slowly swells and settles about its base, as cumulus build and fade (one
+            // curve drives both axes).
+            auto breathe = Breathe(dcomp, 1 - swell, 1 + swell, period, phase);
+            if (!breathe) return false;
             st->SetCenterX((float)cx); st->SetCenterY((float)c.base);
-            st->SetScaleX(sx.Get()); st->SetScaleY(sy.Get());
+            st->SetScaleX(breathe.Get()); st->SetScaleY(breathe.Get());
             cv->SetTransform(st.Get());
             if (FAILED(drift->AddVisual(cv.Get(), TRUE, belowCloud))) return false;
             belowCloud = cv.Get();
-            keep.push_back(cv); keep.push_back(st); keep.push_back(sx); keep.push_back(sy);
+            keep.push_back(cv); keep.push_back(st); keep.push_back(breathe);
 
-            IDCompositionVisual* belowLobe = nullptr;
-            for (const Lobe& l : c.lobes) {
-                ComPtr<IDCompositionVisual> v;
-                ComPtr<IDCompositionScaleTransform> ls;
-                if (FAILED(dcomp->CreateVisual(&v)) || FAILED(dcomp->CreateScaleTransform(&ls))) return false;
-                const float s = (float)(l.r / kDiscR);
-                ls->SetCenterX(kDiscC); ls->SetCenterY(kDiscC);
-                ls->SetScaleX(s); ls->SetScaleY(s);
-                v->SetContent(disc[l.shade].Get());
-                v->SetTransform(ls.Get());
-                v->SetOffsetX((float)(cx + l.x - kDiscC));
-                v->SetOffsetY((float)(l.y - kDiscC));
-                if (FAILED(cv->AddVisual(v.Get(), TRUE, belowLobe))) return false;
-                belowLobe = v.Get();
-                keep.push_back(v); keep.push_back(ls);
-                ++visuals;
-            }
+            // The baked lobes, enlarged back to screen size, their (1, 1) at (cx + x0, y0).
+            ls->SetCenterX(0.f); ls->SetCenterY(0.f);
+            ls->SetScaleX((float)(1 / q)); ls->SetScaleY((float)(1 / q));
+            v->SetContent(surface.Get());
+            v->SetTransform(ls.Get());
+            v->SetOffsetX((float)(cx + x0 - 1 / q));
+            v->SetOffsetY((float)(y0 - 1 / q));
+            if (FAILED(cv->AddVisual(v.Get(), TRUE, nullptr))) return false;
+            keep.push_back(v); keep.push_back(ls);
+            visuals += 2;
+            ++copies;
         }
     }
-    Log(L"weatherfx: clouds: %d clouds, %d disc visuals, drift %.0f DIP/s over %.0f s", n, visuals, sign * driftDip, T);
+    bytes += cloudBytes;
+    Log(L"weatherfx: clouds: %d clouds, %d copies, %d visuals, %.1f MB baked, drift %.0f DIP/s over %.0f s", n, copies, visuals,
+        cloudBytes / 1048576.0, sign * driftDip, T);
     return true;
 }
 

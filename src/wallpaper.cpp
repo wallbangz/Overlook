@@ -173,8 +173,9 @@ bool Resolve(const RECT& monitorRect, ResolvedWallpaper& out) {
 }
 
 bool Decode(const std::wstring& path, Cache& c) {
-    ComPtr<IWICImagingFactory> wic;
-    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+    static ComPtr<IWICImagingFactory> wic;   // one for the process (the UI thread decodes; ExitProcess ends it)
+    HRESULT hr = S_OK;
+    if (!wic) hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
     if (FAILED(hr)) return false;
 
     ComPtr<IWICBitmapDecoder> dec;
@@ -325,11 +326,39 @@ void InvalidateWallpaperCache() {
 
 namespace {
 bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSample& out, double dim);
+
+// What Resolve said for each monitor, so a sample doesn't ask Explorer again (a new
+// IDesktopWallpaper and several calls into Explorer each time). Dropped on the wallpaper signals
+// (InvalidateWallpaperInfo) and after a few minutes in case one was missed; the file's stamp is
+// still checked on every use, so a picture rewritten in place is decoded again at once.
+struct Resolved { RECT rect{}; ResolvedWallpaper rw; ULONGLONG at = 0; };
+std::vector<Resolved> g_resolved;
+constexpr ULONGLONG kResolveMaxAgeMs = 5 * 60 * 1000;
+
+bool ResolveCached(const RECT& monitorRect, ResolvedWallpaper& out) {
+    const ULONGLONG now = GetTickCount64();
+    for (auto it = g_resolved.begin(); it != g_resolved.end(); ++it) {
+        if (!SameRect(it->rect, monitorRect)) continue;
+        if (now - it->at < kResolveMaxAgeMs) {
+            out = it->rw;
+            if (out.path.empty() || FileInfo(out.path, out.mtime, out.size)) return true;
+        }
+        g_resolved.erase(it);   // too old, or the file went away: ask again
+        break;
+    }
+    if (!Resolve(monitorRect, out)) return false;
+    g_resolved.push_back({ monitorRect, out, now });
+    return true;
+}
+}
+
+void InvalidateWallpaperInfo() {
+    g_resolved.clear();
 }
 
 bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim) {
     ResolvedWallpaper rw;
-    if (!Resolve(monitorRect, rw)) return false;
+    if (!ResolveCached(monitorRect, rw)) return false;
     return SampleResolved(rw, region, out, dim);
 }
 
@@ -349,8 +378,10 @@ bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSa
     auto it = std::find_if(g_caches.begin(), g_caches.end(), [&](const Cache& k) { return SameRect(k.monitor, rw.monitor); });
     if (it == g_caches.end()) { g_caches.emplace_back(); it = g_caches.end() - 1; }
     Cache& c = *it;
-    bool keyMatch = c.valid && c.path == rw.path && c.size == rw.size &&
-                    CompareFileTime(&c.mtime, &rw.mtime) == 0 && c.pos == rw.pos &&
+    // A scene (size 0: no stamp) matches whatever stamp the cached copy of its file has: otherwise
+    // the settings preview and the clock, sampling the same file in turn, would decode it each time.
+    bool keyMatch = c.valid && c.path == rw.path &&
+                    (rw.size == 0 || (c.size == rw.size && CompareFileTime(&c.mtime, &rw.mtime) == 0)) && c.pos == rw.pos &&
                     SameRect(c.monitor, rw.monitor) && c.bg == rw.bg;
 
     if (!keyMatch) {
@@ -415,7 +446,7 @@ void SetLightSpread(std::vector<double>& l, WallpaperSample& out) {
 
 bool WallpaperScene(const RECT& monitorRect, WallpaperInfo& out) {
     ResolvedWallpaper rw;
-    if (!Resolve(monitorRect, rw)) return false;
+    if (!ResolveCached(monitorRect, rw)) return false;
     out.path = rw.path;
     out.position = (int)rw.pos;
     out.bg = rw.bg;

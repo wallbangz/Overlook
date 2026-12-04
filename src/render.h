@@ -99,6 +99,9 @@ public:
     // if the image can't be read.
     bool ShowBackdrop(HWND hwnd, const std::wstring& path, int position, COLORREF bg, const RECT& mon, const RECT& virt,
                       SIZE size, double k, POINT shift, double dim);
+    // The same layer filled with one colour (a 1 x 1 surface stretched to size): the screensaver's
+    // black, for windows with no redirection bitmap. ShowBackdrop later replaces it. Commits.
+    bool ShowSolid(HWND hwnd, SIZE size, COLORREF color);
 
     // Transition run by the compositor (DWM): each layer becomes a visual whose offset and
     // opacity are DirectComposition animations, so it is sampled at the display's refresh rate
@@ -118,6 +121,9 @@ public:
     // the same window, with the same devices. keep: objects the effect must hold while it runs
     // (cleared with the layer). Changes show at the next Commit().
     IDCompositionVisual* FxLayer(HWND hwnd, std::vector<ComPtr<IUnknown>>** keep);
+    // Takes the effect layer out of the window's tree (DWM stops drawing and animating it) or puts
+    // it back, fading it in over fadeSeconds; what it holds is kept. Commits when it changes.
+    void SetFxShown(HWND hwnd, bool shown, double fadeSeconds);
     // A small pill with `text` (e.g. "DEBUG MODE") centred on x, its top at y (px in the window),
     // above the clock text; "" removes it. Redrawn only when the text or DPI changes. Commits.
     void ShowBadge(HWND hwnd, const std::wstring& text, int x, int y, float dpi);
@@ -208,6 +214,8 @@ private:
         ComPtr<IDCompositionVisual> root;       // holds fx (bottom) and visual (top)
         ComPtr<IDCompositionVisual> fx;         // weather effects
         std::vector<ComPtr<IUnknown>> fxKeep;
+        bool fxShown = true;                    // fx is in the tree (SetFxShown)
+        ComPtr<IUnknown> fxRevealGroup, fxRevealFade;   // the fade-in of the last SetFxShown(true)
         ComPtr<IDCompositionVisual> visual;     // the text: static frame or transition layers
         ComPtr<IDCompositionVisual> backdrop;   // below the effects: the screensaver's wallpaper (ShowBackdrop), else unused
         ComPtr<IDCompositionSurface> backdropSurface;

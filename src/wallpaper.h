@@ -24,8 +24,14 @@ void SetLightSpread(std::vector<double>& l, WallpaperSample& out);
 // screensaver shows it.
 bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim = 0);
 
-// Drops the cache (e.g. after WM_SETTINGCHANGE / SPI_SETDESKWALLPAPER).
+// Drops the decoded images. Not needed for a new wallpaper: each sample compares the file, its
+// stamp, position and colour with what was decoded.
 void InvalidateWallpaperCache();
+// Drops what Explorer said each monitor shows (file, position, colour), so the next sample asks
+// again. Call on every sign the wallpaper may have changed (SPI_SETDESKWALLPAPER, a new
+// wallpaper layer, the Themes folder, a display or settings change); it is also re-asked every
+// few minutes.
+void InvalidateWallpaperInfo();
 
 // The image the desktop shows on that monitor (empty = solid colour only), its position mode
 // (DESKTOP_WALLPAPER_POSITION) and the colour around it. Needs COM. For --preview.

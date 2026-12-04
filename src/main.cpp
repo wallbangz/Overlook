@@ -423,6 +423,7 @@ struct Clock {
     int wallShiftY = 0;
     RECT wallRc{};
     std::wstring fxKey;      // weatherfx::Describe of the effect shown ("" = none built yet)
+    bool fxHidden = false;   // its effect layer is out of the tree while a window covers the monitor
     std::wstring fxBlocked;   // why its effect is paused ("" = it may run), for the log
 };
 const double kContrastHysteresis = 4.0;   // L*: switch light <-> dark only this far past BrightThreshold
@@ -466,8 +467,32 @@ bool TrayHidden(const std::wstring& id) {
 }
 
 struct Wanted { MonitorInfo mon; Settings s; std::wstring id; bool trayHidden = false; };
+std::vector<Wanted> ComputeWantedClocks(bool includeHidden);
+// While a WantedBatch is alive (ApplySettings, Refresh), WantedClocks is worked out once and
+// reused: within one of those nothing changes the ini or the monitors, and each answer costs a
+// monitor enumeration (driver calls) and an ini read. One settings change used to do ~8 of each.
+int g_wantedBatch = 0;
+std::vector<Wanted> g_wantedMemo[2];
+bool g_wantedHave[2] = {};
+struct WantedBatch {
+    WantedBatch() { ++g_wantedBatch; }
+    ~WantedBatch() {
+        if (--g_wantedBatch == 0)
+            for (int i = 0; i < 2; ++i) { g_wantedHave[i] = false; g_wantedMemo[i].clear(); }
+    }
+    WantedBatch(const WantedBatch&) = delete;
+    WantedBatch& operator=(const WantedBatch&) = delete;
+};
+
 // includeHidden: also the monitors whose clock is switched off (for the tray menu).
 std::vector<Wanted> WantedClocks(bool includeHidden = false) {
+    if (g_wantedBatch == 0) return ComputeWantedClocks(includeHidden);
+    const int i = includeHidden ? 1 : 0;
+    if (!g_wantedHave[i]) { g_wantedMemo[i] = ComputeWantedClocks(includeHidden); g_wantedHave[i] = true; }
+    return g_wantedMemo[i];
+}
+
+std::vector<Wanted> ComputeWantedClocks(bool includeHidden) {
     const auto mons = EnumMonitors();
     IniDoc ini;
     ini.Load(IniPath());   // once, not once per [Monitor ...] section per monitor
@@ -923,7 +948,9 @@ const GUID kEnergySaverStatus = { 0x550e8400, 0xe29b, 0x41d4, { 0xa7, 0x16, 0x44
 const GUID kAcDcPowerSource   = { 0x5d3e9a59, 0xe9d5, 0x4b00, { 0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48 } };
 
 // nullptr when c's effect may run, else a short reason for the log. The one place that decides.
-const wchar_t* FxBlockedReason(const Clock& c) {
+const wchar_t* const kCovered = L"covered";   // FxBlockedReason's answer for a covered monitor (compared by address)
+// ignoreCover: as if no window covered the monitor (UpdateEffects keeps a covered effect, hidden).
+const wchar_t* FxBlockedReason(const Clock& c, bool ignoreCover = false) {
     if (Paused()) return L"display off/locked";
     if (g_s.debugMode && g_s.debugIgnorePauses) return nullptr;   // debug menu: watch them behind a maximised window
     if (GetSystemMetrics(SM_REMOTESESSION) && !g_s.weatherEffectsOverRemote)
@@ -932,15 +959,16 @@ const wchar_t* FxBlockedReason(const Clock& c) {
     if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) && !anim) return L"animations off";
     if (g_saverLegacy || g_saverNew) return L"energy saver";
     if (g_onBattery && g_hasBattery && !g_s.weatherEffectsOnBattery) return L"on battery";
-    if (g_allCovered || std::find(g_coveredMons.begin(), g_coveredMons.end(), c.mon.device) != g_coveredMons.end())
-        return L"covered";
+    if (!ignoreCover &&
+        (g_allCovered || std::find(g_coveredMons.begin(), g_coveredMons.end(), c.mon.device) != g_coveredMons.end()))
+        return kCovered;
     return nullptr;
 }
 
-weatherfx::Params FxParamsFor(const Clock& c) {
+weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false) {
     weatherfx::Params p;
     const Settings& s = c.s;
-    if (!s.weatherEffects || FxBlockedReason(c)) return p;
+    if (!s.weatherEffects || FxBlockedReason(c, ignoreCover)) return p;
     WeatherReading wr;
     bool have = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     if (have) {   // a reading older than 2 hours no longer says what the sky is doing
@@ -1072,10 +1100,22 @@ void UpdateEffects() {
             else Log(L"effects %s: resumed (was %s)", c->mon.device.c_str(), c->fxBlocked.c_str());
             c->fxBlocked = why ? why : L"";
         }
-        const weatherfx::Params p = FxParamsFor(*c);
+        // Merely covered (a maximised window, say): the effect is taken out of the window's tree,
+        // so DWM stops drawing it, but kept, instead of freeing it and building it again (over a
+        // thousand objects and its tiles redrawn) at every maximise and restore.
+        const bool coverOnly = why == kCovered;
+        const weatherfx::Params p = FxParamsFor(*c, coverOnly);
         // (Describe leaves out day/night: added here so a change at dusk, or Pretend it's night, rebuilds)
         const std::wstring key = p.kind == weatherfx::Kind::None ? L"none" : weatherfx::Describe(p) + (p.isDay ? L"" : L" night");
+        if (coverOnly != c->fxHidden) {
+            g_r.SetFxShown(c->hwnd, !coverOnly, key == c->fxKey ? 0.6 : 0);
+            c->fxHidden = coverOnly;
+        }
         if (key == c->fxKey) continue;
+        if (coverOnly) {   // something else changed meanwhile: free it, and build afresh when uncovered
+            if (!c->fxKey.empty()) { weatherfx::Clear(g_r, c->hwnd); c->fxKey.clear(); changed = true; }
+            continue;
+        }
         if (!why) Log(L"effects %s: %s", c->mon.device.c_str(), key.c_str());
         if (p.kind == weatherfx::Kind::None) weatherfx::Clear(g_r, c->hwnd);
         else if (!weatherfx::Show(g_r, c->hwnd, p)) Log(L"effects %s: failed", c->mon.device.c_str());
@@ -1180,7 +1220,8 @@ bool UpdateCoverage() {
     // runs, look again every few seconds.
     BOOL screensaver = FALSE;
     SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, &screensaver, 0);
-    if (screensaver && g_ctl) SetTimer(g_ctl, TIMER_COVER, kScreensaverPollMs, nullptr);
+    // (Not while the displays are off or the session locked: Refresh looks again when they come back.)
+    if (screensaver && g_ctl && !Paused()) SetTimer(g_ctl, TIMER_COVER, kScreensaverPollMs, nullptr);
     QUERY_USER_NOTIFICATION_STATE q{};
     const bool all = screensaver || (SUCCEEDED(SHQueryUserNotificationState(&q)) &&
                                      (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE));
@@ -1523,6 +1564,7 @@ LRESULT CALLBACK ClockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 void ApplySettings() {
     const Settings old = g_s;
     g_s = LoadSettings();
+    WantedBatch batch;   // (after g_s: the clocks follow the new settings)
     ++g_styleGen;   // fonts, sizes, shadow... may have changed: redraw even if the text didn't
     g_logEnabled = g_s.log;
     g_logPrivate = g_s.logPrivate;
@@ -1530,9 +1572,10 @@ void ApplySettings() {
     if (g_s.debugMode != old.debugMode) Log(L"debug mode %s", g_s.debugMode ? L"on" : L"off");
     g_iniTime = IniWriteTime();
     if (g_s.startWithWindows != IsAutostartEnabled()) SetAutostart(g_s.startWithWindows);
-    UpdateTray();
+    if (g_s.trayIcon != old.trayIcon) UpdateTray();   // (its look follows DPI and theme, handled where they change)
     UpdateMediaWatch();
-    InvalidateWallpaperCache();
+    // (No InvalidateWallpaperCache: no setting changes how the wallpaper is decoded, and decoding
+    // it again cost 40-100 ms per monitor on every settings change.)
     for (auto& c : g_clocks) c->darkState = -1;   // BrightThreshold etc. may have changed: decide afresh
     // AirQuality newly on (anywhere): fetch now rather than at the next half hour.
     const bool airNow = !g_airWanted && AnyClockWants(&Settings::airQuality);
@@ -1551,6 +1594,7 @@ void ApplySettings() {
 
 // animate: fade if what the clock says or its colour changed (e.g. an edited Color/Tint).
 void Refresh(bool animate) {
+    WantedBatch batch;
     UpdateMediaWatch();   // monitors may have come or gone, with their [Monitor ...] NowPlaying
     UpdateFxWatch();      // ... and their WeatherEffects
     if (!EnsureAttached()) RenderAll(animate);
@@ -1574,7 +1618,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case TIMER_MINUTE:
             if (g_r.DeviceLost()) {   // rebuild the composition from scratch: new devices, frames, effects
                 g_r.ResetDevices();
-                for (auto& c : g_clocks) { StopAnimation(*c); c->cur = Shown(); c->fxKey.clear(); }
+                for (auto& c : g_clocks) { StopAnimation(*c); c->cur = Shown(); c->fxKey.clear(); c->fxHidden = false; }
                 Log(L"composition rebuilt");
                 Refresh();
                 UpdateEffects();
@@ -1616,7 +1660,9 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_wallChangeAt && since < 800 && !WallpaperChanged()) { SetTimer(hwnd, TIMER_WALLPAPER, 50, nullptr); break; }
             if (!g_wallChangeAt) WallpaperChanged();   // (just note what is shown now)
             g_wallChangeAt = 0;
-            InvalidateWallpaperCache();
+            // Ask Explorer again; the image is decoded again only if it is a different one (the
+            // Themes folder also changes for other reasons, and then nothing needs decoding).
+            InvalidateWallpaperInfo();
             for (auto& c : g_clocks) c->darkState = -1;   // a new wallpaper decides afresh
             if (since < kWallpaperFadeMs) g_fadeMs = std::max(250.0, (double)(kWallpaperFadeMs - since));
             RenderAll(true);
@@ -1631,6 +1677,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case TIMER_REFRESH:
             KillTimer(hwnd, TIMER_REFRESH);
+            InvalidateWallpaperInfo();   // a display change, or a background colour set in Settings
             Refresh();
             break;
         case TIMER_ATTACH:
@@ -1723,6 +1770,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
     case WM_TIMECHANGE:
+        if (msg == WM_DPICHANGED) UpdateTray();   // the tray icon is drawn for this window's DPI
         SetTimer(hwnd, TIMER_REFRESH, 500, nullptr);
         return 0;
     case WM_WTSSESSION_CHANGE:
@@ -2493,10 +2541,20 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         g_saver.startedAt = GetTickCount64();
         const auto wanted = WantedClocks(true);
         for (const MonitorInfo& m : EnumMonitors()) {
-            HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook", WS_POPUP | WS_VISIBLE,
-                                        m.rc.left, m.rc.top, m.rc.right - m.rc.left, m.rc.bottom - m.rc.top,
-                                        nullptr, nullptr, g_inst, nullptr);
+            // No redirection bitmap (a full-screen GDI surface per monitor, ~33 MB at 4K, under the
+            // composition one): the black is a composition layer too, shown before the window is.
+            const int mw = m.rc.right - m.rc.left, mh = m.rc.bottom - m.rc.top;
+            HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook",
+                                        WS_POPUP, m.rc.left, m.rc.top, mw, mh, nullptr, nullptr, g_inst, nullptr);
+            if (hwnd && !g_r.ShowSolid(hwnd, SIZE{ mw, mh }, RGB(0, 0, 0))) {   // then GDI's black, as before
+                Log(L"screensaver: no composition black, using a redirected window");
+                g_r.ReleaseTarget(hwnd);
+                DestroyWindow(hwnd);
+                hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook", WS_POPUP,
+                                       m.rc.left, m.rc.top, mw, mh, nullptr, nullptr, g_inst, nullptr);
+            }
             if (!hwnd) continue;
+            ShowWindow(hwnd, SW_SHOW);
             g_saver.windows.push_back(hwnd);
             for (const Wanted& w : wanted)
                 if (w.mon.handle == m.handle) { addClock(hwnd, m, w.s); SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0); break; }

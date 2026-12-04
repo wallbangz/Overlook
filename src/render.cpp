@@ -904,6 +904,25 @@ IDCompositionVisual* ClockRenderer::FxLayer(HWND hwnd, std::vector<ComPtr<IUnkno
     return t->fx.Get();
 }
 
+void ClockRenderer::SetFxShown(HWND hwnd, bool shown, double fadeSeconds) {
+    Target* t = EnsureTarget(hwnd);
+    if (!t || t->fxShown == shown) return;
+    if (!shown) {
+        t->root->RemoveVisual(t->fx.Get());
+    } else {
+        t->root->AddVisual(t->fx.Get(), FALSE, t->visual.Get());   // just below the text, as EnsureTarget put it
+        ComPtr<IDCompositionEffectGroup> group;
+        ComPtr<IDCompositionAnimation> fade = fadeSeconds > 0 ? Ease(fadeSeconds, 0.f, 1.f) : nullptr;
+        if (fade && SUCCEEDED(dcomp_->CreateEffectGroup(&group)) && SUCCEEDED(group->SetOpacity(fade.Get())) &&
+            SUCCEEDED(t->fx->SetEffect(group.Get()))) {
+            t->fxRevealGroup = group;   // (replaces the build's own fade-in group, long finished)
+            t->fxRevealFade = fade;
+        }
+    }
+    t->fxShown = shown;
+    Commit();
+}
+
 void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, int x, int y, float dpi) {
     Target* t = EnsureTarget(hwnd);
     if (!t) return;
@@ -1083,7 +1102,12 @@ void ClockRenderer::PaintBackdrop(ID2D1DeviceContext* dc, const BackdropImage& i
             dc->FillRectangle(all, brush.Get());
     } else if (img.bmp) {
         const D2D1_RECT_F dst = D2D1::RectF((float)img.L, (float)img.T, (float)img.R, (float)img.B);
-        dc->DrawBitmap(img.bmp.Get(), &dst, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
+        // LoadBackdrop already scaled a shrinking image to exactly this size: then it is a plain copy,
+        // and high-quality cubic would only cost time (a 4K wallpaper on the software device).
+        const D2D1_SIZE_U px = img.bmp->GetPixelSize();
+        const bool exact = px.width == (UINT32)(img.R - img.L) && px.height == (UINT32)(img.B - img.T);
+        dc->DrawBitmap(img.bmp.Get(), &dst, 1.f,
+                       exact ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
     }
     if (dim > 0) {   // darkened as a black layer: sRGB values scaled by 1 - dim (what SampleWallpaper's dim assumes)
         ComPtr<ID2D1SolidColorBrush> black;
@@ -1115,6 +1139,31 @@ bool ClockRenderer::ShowBackdrop(HWND hwnd, const std::wstring& path, int positi
         // TRUE puts it below every sibling, FALSE on top of them (it then hid the clock).
         t->root->AddVisual(t->backdrop.Get(), TRUE, nullptr);
     }
+    t->backdropSurface = surface;
+    t->backdrop->SetTransform(D2D1::Matrix3x2F::Identity());   // (ShowSolid stretched it)
+    t->backdrop->SetContent(surface.Get());
+    return Commit();
+}
+
+bool ClockRenderer::ShowSolid(HWND hwnd, SIZE size, COLORREF color) {
+    Target* t = EnsureTarget(hwnd);
+    if (!t || size.cx <= 0 || size.cy <= 0) return false;
+    ComPtr<IDCompositionSurface> surface;
+    if (FAILED(dcomp_->CreateSurface(1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_IGNORE, &surface))) return false;
+    ComPtr<ID2D1DeviceContext> dc;
+    POINT off{};
+    if (FAILED(surface->BeginDraw(nullptr, IID_PPV_ARGS(&dc), &off))) return false;
+    dc->SetTransform(D2D1::Matrix3x2F::Identity());
+    dc->Clear(D2D1::ColorF(GetRValue(color) / 255.f, GetGValue(color) / 255.f, GetBValue(color) / 255.f));
+    if (FAILED(surface->EndDraw())) return false;
+    if (!t->backdrop) {
+        if (FAILED(dcomp_->CreateVisual(&t->backdrop))) return false;
+        t->root->AddVisual(t->backdrop.Get(), TRUE, nullptr);   // at the very back (see ShowBackdrop)
+    }
+    // One pixel, stretched: nearest neighbour and hard borders, so the edges don't fade out.
+    t->backdrop->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    t->backdrop->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD);
+    t->backdrop->SetTransform(D2D1::Matrix3x2F::Scale((float)size.cx, (float)size.cy));
     t->backdropSurface = surface;
     t->backdrop->SetContent(surface.Get());
     return Commit();
