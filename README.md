@@ -29,9 +29,14 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 **Weather effects**: turn them on under Settings › Weather. They follow the real weather, or show one effect of your choice.
 
-| Rain | Snow | Thunderstorm |
-|---|---|---|
-| ![Rain streaks slanting with the wind under darker clouds, behind the clock](docs/demo-rain.gif) | ![Soft snowflakes in three layers swaying down behind the clock](docs/demo-snow.gif) | ![Storm clouds over a light wallpaper, lit up by a lightning glow](docs/demo-thunder.gif) |
+<table>
+<tr><th>Rain</th><th>Snow</th><th>Thunderstorm</th></tr>
+<tr>
+<td><img src="docs/demo-rain.gif" width="280" alt="Rain streaks slanting with the wind under darker clouds, behind the clock"></td>
+<td><img src="docs/demo-snow.gif" width="280" alt="Soft snowflakes in three layers swaying down behind the clock"></td>
+<td><img src="docs/demo-thunder.gif" width="280" alt="Storm clouds over a light wallpaper, lit up by a lightning glow"></td>
+</tr>
+</table>
 
 ## Install
 
