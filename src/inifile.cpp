@@ -1,6 +1,7 @@
 #include "inifile.h"
 #include "settings.h"
 #include "settingswindow.h"
+#include "strutil.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <algorithm>
@@ -15,13 +16,6 @@ enum class Kind { Blank, Comment, Header, Key, Other };
 struct Parsed { Kind kind = Kind::Other; std::wstring name; size_t eq = std::wstring::npos; };
 
 bool IsWs(wchar_t c) { return iswspace(c) != 0; }
-
-std::wstring Trim(const std::wstring& s) {
-    size_t b = 0, e = s.size();
-    while (b < e && IsWs(s[b])) ++b;
-    while (e > b && IsWs(s[e - 1])) --e;
-    return s.substr(b, e - b);
-}
 
 bool SameName(const std::wstring& a, const std::wstring& b) {
     return CompareStringOrdinal(a.c_str(), (int)a.size(), b.c_str(), (int)b.size(), TRUE) == CSTR_EQUAL;
@@ -336,11 +330,6 @@ struct Report {
     }
     void Note(const std::string& what) { log += "      " + what + "\r\n"; }
 };
-
-std::string Narrow(const std::wstring& w) {
-    std::vector<char> b = ToBytes(w, CP_UTF8);
-    return std::string(b.begin(), b.end());
-}
 
 // What Windows reads: GetPrivateProfileStringW plus ReadStr's inline-comment strip and trim. The app
 // read this way before it read through IniDoc, so Get agreeing with it keeps those files read as before.

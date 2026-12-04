@@ -2,6 +2,7 @@
 #include "weather.h"
 #include "settings.h"
 #include "net.h"
+#include "strutil.h"
 
 #include <winhttp.h>
 #include <atomic>
@@ -21,37 +22,12 @@ namespace {
 
 // ---------------------------------------------------------------- small utils
 
-std::wstring Widen(const std::string& s) {
-    if (s.empty()) return {};
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
-    if (n <= 0) return {};
-    std::wstring w((size_t)n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n);
-    return w;
-}
-
-std::string Narrow(const std::wstring& w) {
-    if (w.empty()) return {};
-    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
-    if (n <= 0) return {};
-    std::string s((size_t)n, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr);
-    return s;
-}
-
 // A number from the network as an int, clamped first: casting a double outside int's range (the
 // JSON reader accepts 1e300) is undefined behaviour.
 int ClampInt(double v, int lo, int hi) {
     if (!(v >= lo)) return lo;
     if (v > hi) return hi;
     return (int)v;
-}
-
-std::wstring Trim(const std::wstring& s) {
-    size_t b = 0, e = s.size();
-    while (b < e && iswspace(s[b])) ++b;
-    while (e > b && iswspace(s[e - 1])) --e;
-    return s.substr(b, e - b);
 }
 
 std::wstring Lower(std::wstring s) {

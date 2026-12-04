@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "inifile.h"
+#include "strutil.h"
 #include <cmath>
 #include <shlobj.h>
 #include <cstdio>
@@ -358,9 +359,7 @@ static std::wstring ReadStr(const Src& ini, const wchar_t* key, const std::wstri
     // strip inline comments and whitespace
     size_t sc = s.find(L" ;");
     if (sc != std::wstring::npos) s.resize(sc);
-    while (!s.empty() && iswspace(s.back())) s.pop_back();
-    size_t b = 0; while (b < s.size() && iswspace(s[b])) ++b;
-    return s.substr(b);
+    return Trim(s);
 }
 
 static double ReadNum(const Src& ini, const wchar_t* key, double def) {

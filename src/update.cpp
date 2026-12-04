@@ -2,6 +2,7 @@
 #include "update.h"
 #include "net.h"
 #include "settings.h"
+#include "strutil.h"
 #include "../res/resource.h"
 
 #include <atomic>
@@ -17,24 +18,6 @@ const wchar_t kListPath[] = L"/repos/wallbangz/Overlook/releases?per_page=30";
 const wchar_t kHeaders[] = L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
 const wchar_t kReleasesPage[] = L"https://github.com/wallbangz/Overlook/releases";
 const ULONGLONG kDayTicks = 24ULL * 3600ULL * 10000000ULL;
-
-std::wstring Widen(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
-    if (n <= 0) return {};
-    std::wstring w((size_t)n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n);
-    return w;
-}
-
-std::string Narrow(const std::wstring& w) {
-    if (w.empty()) return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
-    if (n <= 0) return {};
-    std::string s((size_t)n, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr);
-    return s;
-}
 
 bool AllDigits(const std::string& s) {
     if (s.empty()) return false;

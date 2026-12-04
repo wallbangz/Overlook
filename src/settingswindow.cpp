@@ -4,6 +4,7 @@
 // which keeps comments and the user's own values, and applied through the clock's usual reload.
 #include "settingsui.h"
 #include "settings.h"
+#include "strutil.h"
 #include "update.h"
 #include "../res/resource.h"
 #define OVERLOOK_WIDEN2(s) L##s
@@ -55,12 +56,6 @@ COLORREF ToRef(const D2D1_COLOR_F& c) { return RGB((int)(c.r * 255 + 0.5f), (int
 D2D1_RECT_F Inflate(D2D1_RECT_F r, float dx, float dy) { return { r.left - dx, r.top - dy, r.right + dx, r.bottom + dy }; }
 bool Inside(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
 bool Empty(const D2D1_RECT_F& r) { return r.right <= r.left || r.bottom <= r.top; }
-
-std::wstring Trim(std::wstring s) {
-    while (!s.empty() && iswspace(s.back())) s.pop_back();
-    size_t b = 0; while (b < s.size() && iswspace(s[b])) ++b;
-    return s.substr(b);
-}
 
 // The same rules as settings.cpp's ReadBool / ReadNum.
 bool ParseBool(const std::wstring& s, bool def) {
