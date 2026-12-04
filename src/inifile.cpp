@@ -143,6 +143,24 @@ std::vector<char> IniDoc::Bytes() const {
         out.insert(out.end(), p, p + all.size() * sizeof(wchar_t));
         return out;
     }
+    if (enc_ == Enc::Ansi && !all.empty() && GetACP() != CP_UTF8) {
+        // An ANSI file keeps its code page, unless a value was set that the code page can't hold
+        // (say a city name in another script): then the file is saved as UTF-8 with a BOM, which
+        // both the clock and the settings window read, instead of losing those characters as '?'.
+        BOOL lost = FALSE;
+        const int len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, all.c_str(), (int)all.size(),
+                                            nullptr, 0, nullptr, &lost);
+        if (len > 0 && !lost) {
+            out.resize((size_t)len);
+            WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, all.c_str(), (int)all.size(), out.data(), len,
+                                nullptr, nullptr);
+            return out;
+        }
+        out = { '\xEF', '\xBB', '\xBF' };
+        const std::vector<char> u8 = ToBytes(all, CP_UTF8);
+        out.insert(out.end(), u8.begin(), u8.end());
+        return out;
+    }
     if (enc_ == Enc::Utf8 && bom_) out = { '\xEF', '\xBB', '\xBF' };
     const std::vector<char> body = ToBytes(all, enc_ == Enc::Utf8 ? CP_UTF8 : CP_ACP);
     out.insert(out.end(), body.begin(), body.end());
@@ -281,9 +299,17 @@ bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes) 
     ok = ok && FlushFileBuffers(h);
     ok = CloseHandle(h) && ok;
     if (ok) {
-        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
             ok = ReplaceFileW(path.c_str(), tmp.c_str(), nullptr, 0, nullptr, nullptr) != FALSE;
-        else
+            if (!ok) {
+                // ReplaceFileW can fail half way: with these two errors the new file was not moved
+                // into place, and with 1176 the original may already be gone. The temp file still
+                // holds the full new contents, so move it in rather than deleting it.
+                const DWORD e = GetLastError();
+                if (e == ERROR_UNABLE_TO_MOVE_REPLACEMENT || e == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
+                    ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+            }
+        } else
             ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
     }
     if (!ok) DeleteFileW(tmp.c_str());
@@ -783,6 +809,18 @@ int RunIniTest(const std::wstring& dir) {
         std::vector<char> ansi = { '[', 'C', 'l', 'o', 'c', 'k', ']', '\r', '\n', 'W', '=', '\xE9', '\r', '\n' };
         IniDoc a; a.LoadBytes(ansi);
         r.Check(a.Bytes() == ansi, "ansi: invalid UTF-8 falls back to the ANSI code page and round-trips");
+        if (GetACP() != CP_UTF8) {
+            IniDoc a2; a2.LoadBytes(ansi);
+            a2.Set(L"Clock", L"City", L"\x6771\x4EAC \x0391\x03B8\x03AE\x03BD\x03B1");   // CJK + Greek
+            const std::vector<char> ab = a2.Bytes();
+            IniDoc a3; a3.LoadBytes(ab);
+            std::wstring city, w0, w3;
+            a.Get(L"Clock", L"W", w0);
+            r.Check(ab.size() > 3 && (unsigned char)ab[0] == 0xEF && (unsigned char)ab[1] == 0xBB && (unsigned char)ab[2] == 0xBF
+                        && a3.Get(L"Clock", L"City", city) && city == L"\x6771\x4EAC \x0391\x03B8\x03AE\x03BD\x03B1"
+                        && a3.Get(L"Clock", L"W", w3) && w3 == w0,
+                    "ansi: a value the code page can't hold saves as UTF-8 with BOM, nothing lost");
+        }
         std::vector<char> bom8 = { '\xEF', '\xBB', '\xBF' };
         bom8.insert(bom8.end(), u8.begin(), u8.end());
         IniDoc b; b.LoadBytes(bom8);

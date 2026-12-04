@@ -39,8 +39,9 @@ struct UpdateStatus {
     bool newer = false;      // latest is newer than this build (kept when a later check fails)
 };
 
-// Loads the last result from Overlook.update.ini (in the settings folder), when automatic checks are on.
-void UpdateInit(bool enabled);
+// Loads the last result from Overlook.update.ini (in the settings folder), when automatic checks are
+// on and that result is for the same channel (beta or stable).
+void UpdateInit(bool enabled, bool beta);
 // A day since the last successful check, or never checked, or the channel changed.
 bool UpdateDue(bool beta);
 // Starts a check on a worker thread unless one is running; posts msg to notify (wParam 1 = the

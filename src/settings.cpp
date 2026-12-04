@@ -625,9 +625,13 @@ Settings LoadSettingsFrom(const std::wstring& path) {
 }
 
 std::vector<std::wstring> MonitorSections() {
-    std::vector<std::wstring> out;
     IniDoc doc;
     doc.Load(IniPath());
+    return MonitorSections(doc);
+}
+
+std::vector<std::wstring> MonitorSections(const IniDoc& doc) {
+    std::vector<std::wstring> out;
     const size_t prefix = wcslen(kMonitorPrefix);
     for (const std::wstring& p : doc.Sections())
         if (p.size() > prefix && _wcsnicmp(p.c_str(), kMonitorPrefix, prefix) == 0) out.push_back(p.substr(prefix));
@@ -639,9 +643,13 @@ Settings MonitorSettings(const Settings& base, const std::wstring& spec) {
 }
 
 Settings MonitorSettingsFrom(const std::wstring& path, const Settings& base, const std::wstring& spec) {
-    Settings s = base;
     IniDoc doc;
     doc.Load(path);
+    return MonitorSettingsFrom(doc, base, spec);
+}
+
+Settings MonitorSettingsFrom(const IniDoc& doc, const Settings& base, const std::wstring& spec) {
+    Settings s = base;
     ReadClockKeys(Src{ doc, kMonitorPrefix + spec }, base, s);
     if (s.debugMode && s.debugEffectsEverywhere) s.weatherEffects = true;   // also over WeatherEffects=0 here
     return s;

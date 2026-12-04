@@ -167,6 +167,10 @@ std::vector<std::wstring> MonitorSections();
 // base with the keys of [Monitor <spec>] applied (app-wide keys stay as in base).
 Settings MonitorSettings(const Settings& base, const std::wstring& spec);
 Settings MonitorSettingsFrom(const std::wstring& path, const Settings& base, const std::wstring& spec);   // the same from any file
+// The same two from a file already loaded (one read for many monitors).
+class IniDoc;
+std::vector<std::wstring> MonitorSections(const IniDoc& doc);
+Settings MonitorSettingsFrom(const IniDoc& doc, const Settings& base, const std::wstring& spec);
 void SaveBool(const wchar_t* key, bool v);
 void SaveString(const wchar_t* key, const std::wstring& v);   // into [Clock]
 bool SaveStringTo(const std::wstring& path, const wchar_t* key, const std::wstring& v);   // the same into any file, keeping its encoding

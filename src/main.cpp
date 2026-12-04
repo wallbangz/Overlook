@@ -469,14 +469,16 @@ struct Wanted { MonitorInfo mon; Settings s; std::wstring id; bool trayHidden = 
 // includeHidden: also the monitors whose clock is switched off (for the tray menu).
 std::vector<Wanted> WantedClocks(bool includeHidden = false) {
     const auto mons = EnumMonitors();
-    const auto sections = MonitorSections();
+    IniDoc ini;
+    ini.Load(IniPath());   // once, not once per [Monitor ...] section per monitor
+    const auto sections = MonitorSections(ini);
     std::vector<Wanted> out;
     for (auto& m : PickMonitors(g_s.monitor, mons)) {
         Wanted w{ m, g_s, MonitorId(m, mons) };
         w.trayHidden = TrayHidden(w.id);
         for (auto& spec : sections) {   // later sections win
             const int i = FindMonitor(mons, spec);
-            if (i >= 0 && mons[i].handle == m.handle) w.s = MonitorSettings(w.s, spec);
+            if (i >= 0 && mons[i].handle == m.handle) w.s = MonitorSettingsFrom(ini, w.s, spec);
         }
         if (!includeHidden && (g_s.hideClocks || !w.s.show || w.trayHidden)) continue;
         out.push_back(std::move(w));
@@ -1541,7 +1543,7 @@ void ApplySettings() {
         FetchWeather();
     }
     if (g_s.checkForUpdates != old.checkForUpdates || g_s.updateBeta != old.updateBeta) {
-        UpdateInit(g_s.checkForUpdates);
+        UpdateInit(g_s.checkForUpdates, g_s.updateBeta);
         ScheduleUpdates(10 * 1000);   // switched on, or a new channel: look soon
     }
     SettingsWindowReloaded();
@@ -1570,9 +1572,28 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         switch (wp) {
         case TIMER_MINUTE:
+            if (g_r.DeviceLost()) {   // rebuild the composition from scratch: new devices, frames, effects
+                g_r.ResetDevices();
+                for (auto& c : g_clocks) { StopAnimation(*c); c->cur = Shown(); c->fxKey.clear(); }
+                Log(L"composition rebuilt");
+                Refresh();
+                UpdateEffects();
+                break;   // (Refresh schedules the minute)
+            }
             if (!Attached()) EnsureAttached();
             // Another app's screensaver, started on idle, comes with no event: look once a minute.
             if (g_fxWatching && UpdateCoverage()) UpdateEffects();
+            {
+                // A scale change on a monitor other than the one this hidden window counts as its own
+                // sends no WM_DPICHANGED here: notice it at the next minute and lay the clock out again.
+                bool dpiMoved = false;
+                for (auto& c : g_clocks) {
+                    UINT dx = 0, dy = 0;
+                    if (c->mon.handle && SUCCEEDED(GetDpiForMonitor(c->mon.handle, MDT_EFFECTIVE_DPI, &dx, &dy)) &&
+                        dx != c->mon.dpi) dpiMoved = true;
+                }
+                if (dpiMoved) { Log(L"monitor scale changed"); Refresh(true); break; }   // (Refresh schedules the minute)
+            }
             RenderAll(true);
             ScheduleMinute();
             break;
@@ -2540,7 +2561,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     const bool settingsCmd = wcsstr(cmdLine, L"--settings") != nullptr;
     HWND saverParent = nullptr;
     if (const wchar_t mode = SaverMode(saverParent)) {   // a screensaver run: its own process, no mutex
-        return mode == L'c' ? SaverConfigure() : RunScreensaver(mode, saverParent);
+        // ExitProcess, not return: as with the clock, a media watcher left running must not see its globals destroyed.
+        ExitProcess((UINT)(mode == L'c' ? SaverConfigure() : RunScreensaver(mode, saverParent)));
     }
     if (const wchar_t* t = wcsstr(cmdLine, L"--ini-test")) {   // --ini-test <folder>: Overlook.ini round trips
         std::wstring dir = t + wcslen(L"--ini-test");
@@ -2680,7 +2702,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_powerNotify = RegisterPowerSettingNotification(g_ctl, &kConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
     WTSRegisterSessionNotification(g_ctl, NOTIFY_FOR_THIS_SESSION);
     UpdateTray();
-    UpdateInit(g_s.checkForUpdates);   // a newer release seen earlier is in the tray menu at once
+    UpdateInit(g_s.checkForUpdates, g_s.updateBeta);   // a newer release seen earlier is in the tray menu at once
     ScheduleUpdates(kUpdateFirstMs);
     Refresh();   // (starts the media watcher if wanted)
     if (settingsCmd) PostMessageW(g_ctl, WM_APP_SETTINGS, 0, 0);
@@ -2709,16 +2731,27 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     for (;;) {
         DWORD r = MsgWaitForMultipleObjectsEx(nActive, active, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (r < WAIT_OBJECT_0 + nActive) {
-            const int i = activeIdx[r - WAIT_OBJECT_0];
-            FindNextChangeNotification(watches[i]);
+            const DWORD k = r - WAIT_OBJECT_0;
+            const int i = activeIdx[k];
             if (g_ctl) SetTimer(g_ctl, watchTimers[i], watchDelays[i], nullptr);
+            if (!FindNextChangeNotification(watches[i])) {
+                // The folder went away (deleted, renamed, a drive that was removed): the handle would stay
+                // signalled and this loop would spin. Stop watching it.
+                Log(L"watch %d failed (%lu); no longer watched", i, GetLastError());
+                FindCloseChangeNotification(watches[i]);
+                watches[i] = INVALID_HANDLE_VALUE;
+                for (DWORD j = k + 1; j < nActive; ++j) { active[j - 1] = active[j]; activeIdx[j - 1] = activeIdx[j]; }
+                --nActive;
+            }
         }
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
             if (m.message == WM_QUIT) {
                 for (HANDLE h : watches) if (h != INVALID_HANDLE_VALUE) FindCloseChangeNotification(h);
-                CoUninitialize();
                 ReleaseMutex(mutex);
-                return (int)m.wParam;
+                // End here rather than return: a weather or update check, or a media watcher that didn't stop,
+                // may still be running on its own thread, and the CRT's static destructors would free the
+                // globals it uses (and release g_r's COM objects after COM was shut down).
+                ExitProcess((UINT)m.wParam);
             }
             TranslateMessage(&m);
             DispatchMessageW(&m);

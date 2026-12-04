@@ -432,6 +432,26 @@ bool ClockRenderer::CreateDevices() {
     return true;
 }
 
+void ClockRenderer::CommitFailed(HRESULT hr) {
+    Log(L"Commit failed 0x%08X", hr);
+    // A composition device that has gone bad stays bad: every later Commit fails and the clock
+    // freezes. Note it so the app can drop it and build everything again (ResetDevices).
+    BOOL valid = TRUE;
+    if (!lost_ && dcomp_ && SUCCEEDED(dcomp_->CheckDeviceState(&valid)) && !valid) {
+        lost_ = true;
+        Log(L"composition device lost");
+    }
+}
+
+void ClockRenderer::ResetDevices() {
+    targets_.clear();            // (the weather effects and transitions live in these)
+    previewCache_ = PreviewCache();
+    dcomp_.Reset();
+    offDc_.Reset();
+    d2dDevice_.Reset();
+    lost_ = false;               // the next draw creates fresh devices
+}
+
 void ClockRenderer::ReleaseTarget(HWND hwnd) {
     const size_t n = targets_.size();
     std::erase_if(targets_, [hwnd](const Target& t) { return !hwnd || t.hwnd == hwnd; });
@@ -936,7 +956,7 @@ void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, int x, int y,
 bool ClockRenderer::Commit() {
     if (!dcomp_) return false;
     HRESULT hr = dcomp_->Commit();
-    if (FAILED(hr)) { Log(L"Commit failed 0x%08X", hr); return false; }
+    if (FAILED(hr)) { CommitFailed(hr); return false; }
     return true;
 }
 
@@ -973,7 +993,7 @@ bool ClockRenderer::ShowFrame(HWND hwnd, ID2D1Bitmap1* bmp, POINT pos) {
     t->visual->SetOffsetX((float)pos.x);
     t->visual->SetOffsetY((float)pos.y);
     HRESULT hr = dcomp_->Commit();
-    if (FAILED(hr)) { Log(L"Commit failed 0x%08X", hr); return false; }
+    if (FAILED(hr)) { CommitFailed(hr); return false; }
     return true;
 }
 
@@ -1175,7 +1195,7 @@ bool ClockRenderer::Animate(HWND hwnd, const AnimLayer* layers, int count, doubl
     t->visual->SetOffsetX(0.f);
     t->visual->SetOffsetY(0.f);
     HRESULT hr = dcomp_->Commit();
-    if (FAILED(hr)) { Log(L"Commit failed 0x%08X", hr); return false; }
+    if (FAILED(hr)) { CommitFailed(hr); return false; }
     return true;
 }
 

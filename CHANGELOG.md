@@ -15,6 +15,16 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Fixed
 - Now playing: a track title with brackets inside brackets, such as `(feat. … (Remix))`, no longer keeps a stray `)`, and a `(feat. …)` inside a kept group, such as `(Live (feat. …))`, is removed.
+- Weather: a refresh asked for while a reading is being fetched (a new city, °F, rain hours, Refresh weather) is no longer dropped; it runs as soon as the current fetch ends.
+- A wallpaper set to **Solid color** is no longer judged by the last picture Windows left behind, so the clock's text colour follows the solid colour.
+- Changing the scale of a monitor other than the main one now resizes its clock within a minute, instead of keeping the old size until something else redraws it.
+- If the composition device stops working, the clocks are rebuilt within a minute instead of freezing.
+- When the settings folder can no longer be watched, Overlook stops watching it instead of using a CPU core.
+- Exiting no longer risks a crash from background work (a weather fetch, an update check) still running.
+- An `Overlook.ini` saved by an older editor in the ANSI code page keeps characters the code page can't hold (a city name in another script, say): the file is saved as UTF-8 instead of turning them into `?`.
+- A settings save interrupted half way by Windows (another program holding the file) no longer leaves `Overlook.ini` missing.
+- `Monitor=` and `[Monitor …]` sections pick the monitor whose name matches in full before one whose name merely contains it.
+- Switching `UpdateChannel` from `beta` back to `stable` no longer offers the beta release seen before; the stable channel is checked afresh.
 
 ### Accessibility
 - Settings window: open drop-down lists are read by screen readers, links are named after their card, a monitor's own values are announced, **Reset** follows its setting in the Tab order, page and section changes are announced, and sliders read their value with its unit.

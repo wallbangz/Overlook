@@ -295,12 +295,15 @@ bool PickRelease(const std::string& json, bool beta, ReleaseInfo& out) {
 
 // ---------------------------------------------------------------- public API
 
-void UpdateInit(bool enabled) {
+void UpdateInit(bool enabled, bool beta) {
     Lock l;
     if (g_status.state == UpdateState::Checking) return;
     g_status = UpdateStatus();
     g_newer = false;
     if (!enabled || CacheTicks() == 0) return;
+    // A result cached for the other channel says nothing about this one (switching off beta must not
+    // keep offering a beta build); the check that UpdateDue now asks for fills it in.
+    if (_wcsicmp(CacheGet(L"Channel").c_str(), Channel(beta)) != 0) return;
     g_status.latest.tag = CacheGet(L"Tag");
     const std::wstring page = CacheGet(L"Page"), zip = CacheGet(L"Zip");
     if (SafeUrl(page)) g_status.latest.pageUrl = page;

@@ -7,7 +7,8 @@ class IniDoc {
 public:
     bool Load(const std::wstring& path);   // false if missing/unreadable: then an empty doc (UTF-16LE + BOM, CRLF)
     bool LoadBytes(const std::vector<char>& bytes);
-    std::vector<char> Bytes() const;       // encoded back in the file's own encoding
+    std::vector<char> Bytes() const;       // encoded back in the file's own encoding (an ANSI file
+                                           // that now holds characters its code page can't: UTF-8 + BOM)
     bool Save(const std::wstring& path) const;   // WriteFileReplace(path, Bytes())
     // Value as the app reads it: first matching key in the first matching section (names compared
     // case-insensitively, trimmed), inline " ;comment" stripped, whitespace trimmed. false if absent.
@@ -35,7 +36,8 @@ private:
 
 bool ReadFileBytes(const std::wstring& path, std::vector<char>& out);
 // Writes to "<path>.tmp" in the same folder, then ReplaceFileW (keeps ACLs/attributes); if the
-// target doesn't exist, MoveFileExW. Leaves no temp file behind on failure.
+// target doesn't exist, MoveFileExW. If ReplaceFileW fails after removing or keeping the original
+// but before moving the new file in, MoveFileExW finishes the job. Leaves no temp file behind on failure.
 bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes);
 // The first call in this process copies path to path + ".bak" (overwriting); later calls do nothing.
 bool BackupIniOnce(const std::wstring& path);

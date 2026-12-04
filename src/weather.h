@@ -39,9 +39,10 @@ struct WeatherReading {
     FILETIME fetchedUtc{};    // wall-clock time of the fetch (survives restarts, for staleness)
 };
 
-// Starts a fetch on a worker thread unless one is already running (returns false then, or if
-// city is empty). When it finishes, posts `msg` to `notify` with wParam = 1 on success, 0 on
-// failure; the result is then available from WeatherTakeResult().
+// Starts a fetch on a worker thread (returns false if city is empty or the thread can't start).
+// A request made while a fetch runs is queued and runs right after it (only the latest is kept),
+// so a new city or units chosen meanwhile is never lost. Each fetch, when it finishes, posts
+// `msg` to `notify` with wParam = 1 on success, 0 on failure; see WeatherLatest().
 // City -> coordinates is resolved once with Open-Meteo's geocoding API and cached in
 // "Overlook.weather.ini" in the settings folder, together with the last good reading.
 bool WeatherFetchAsync(HWND notify, UINT msg, const WeatherRequest& req);

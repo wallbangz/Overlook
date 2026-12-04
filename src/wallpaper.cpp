@@ -139,6 +139,17 @@ bool Resolve(const RECT& monitorRect, ResolvedWallpaper& out) {
         return true;
     }
 
+    // Personalize > Background set to "Solid color": the transcoded copies below are left over from
+    // the last picture, so sampling them would judge the text against an image that isn't shown.
+    // (BackgroundType 0 picture, 1 solid colour, 2 slideshow, 3 Spotlight; absent on older builds.)
+    DWORD type = 0, typeSize = sizeof(type);
+    if (out.path.empty() &&
+        RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Wallpapers",
+                     L"BackgroundType", RRF_RT_REG_DWORD, nullptr, &type, &typeSize) == ERROR_SUCCESS && type == 1) {
+        out.source = L"solid colour";
+        return true;
+    }
+
     // Fallbacks: Explorer's per-monitor transcoded copies, then the shared one.
     std::wstring themes = ThemesDir();
     if (!themes.empty()) {

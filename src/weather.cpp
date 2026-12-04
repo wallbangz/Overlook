@@ -121,7 +121,9 @@ SRWLOCK g_lock = SRWLOCK_INIT;
 WeatherReading g_reading;          // guarded by g_lock
 std::wstring g_readingCity;        // city the in-memory reading belongs to
 std::wstring g_lastError;
-std::atomic<bool> g_busy{false};
+// A fetch runs (guarded by g_lock). A request made meanwhile (a new city or units from the settings
+// window) is kept in g_pending and runs right after it, instead of being dropped.
+bool g_busy = false;
 
 struct Lock {
     Lock() { AcquireSRWLockExclusive(&g_lock); }
@@ -475,10 +477,22 @@ void RunJob(const Job& job) {
         g_lastError = err.empty() ? L"unknown error" : err;
         Log(L"weather: failed: %s", PrivateIn(g_lastError, Trim(job.req.city)).c_str());
     }
-    HWND w = job.notify;
-    UINT m = job.msg;
-    g_busy.store(false);
-    if (w) PostMessageW(w, m, ok ? 1 : 0, 0);
+    if (job.notify) PostMessageW(job.notify, job.msg, ok ? 1 : 0, 0);
+}
+
+bool g_hasPending = false;   // guarded by g_lock
+Job g_pending{};
+
+// Runs the job, then any request that came in while it ran (only the latest one is kept).
+void Worker(Job job) {
+    for (;;) {
+        try { RunJob(job); } catch (...) {}
+        Lock l;
+        if (!g_hasPending) { g_busy = false; return; }
+        job = std::move(g_pending);
+        g_pending = Job{};
+        g_hasPending = false;
+    }
 }
 
 } // namespace
@@ -487,16 +501,21 @@ void RunJob(const Job& job) {
 
 bool WeatherFetchAsync(HWND notify, UINT msg, const WeatherRequest& req) {
     if (Trim(req.city).empty()) return false;
-    bool expected = false;
-    if (!g_busy.compare_exchange_strong(expected, true)) return false;
-    try {
-        std::thread([job = Job{ notify, msg, req }]() {
-            try { RunJob(job); }
-            catch (...) { g_busy.store(false); }
-        }).detach();
-    } catch (...) {
-        g_busy.store(false);
+    {
         Lock l;
+        if (g_busy) {   // one is running: this one follows it
+            g_pending = Job{ notify, msg, req };
+            g_hasPending = true;
+            return true;
+        }
+        g_busy = true;
+    }
+    try {
+        std::thread([job = Job{ notify, msg, req }]() { Worker(job); }).detach();
+    } catch (...) {
+        Lock l;
+        g_busy = false;
+        g_hasPending = false;
         g_lastError = L"could not start weather thread";
         return false;
     }

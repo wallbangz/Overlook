@@ -80,6 +80,8 @@ int FindMonitor(const std::vector<MonitorInfo>& mons, const std::wstring& specIn
         return (i >= 1 && i <= mons.size()) ? (int)i - 1 : -1;
     }
     for (int i = 0; i < (int)mons.size(); ++i) if (Lower(mons[i].device) == spec) return i;
+    // The full name first, so "LG ULTRAGEAR" picks that monitor and not an earlier "LG ULTRAGEAR+".
+    for (int i = 0; i < (int)mons.size(); ++i) if (!mons[i].name.empty() && Lower(mons[i].name) == spec) return i;
     for (int i = 0; i < (int)mons.size(); ++i)
         if (!mons[i].name.empty() && Lower(mons[i].name).find(spec) != std::wstring::npos) return i;
     return -1;

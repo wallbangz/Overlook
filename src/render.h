@@ -124,6 +124,11 @@ public:
     IDCompositionDevice* Dcomp() { return dcomp_.Get(); }
     ID2D1DeviceContext* OffDc() { return offDc_.Get(); }
     bool Commit();
+    // A Commit failed and the composition device reports itself invalid. The owner then calls
+    // ResetDevices, which drops the devices and every window's composition (bitmaps made on the
+    // old device included: the owner must drop those too), so the next draw starts afresh.
+    bool DeviceLost() const { return lost_; }
+    void ResetDevices();
 
     // Self-test: stacks the rows (label, then the frame cropped from srcTop to its bottom) on an
     // opaque dark background and writes a PNG. dpi: the DPI the row bitmaps were rendered at.
@@ -184,6 +189,8 @@ private:
     std::vector<std::pair<wchar_t, ComPtr<ID2D1Geometry>>> iconGeo_;   // built once per icon, in icon units
     ComPtr<ID2D1StrokeStyle> roundCaps_;
     bool CreateDevices();
+    void CommitFailed(HRESULT hr);   // logs; sets lost_ when the device is invalid
+    bool lost_ = false;
     struct BackdropImage { ComPtr<ID2D1Bitmap1> bmp; double L = 0, T = 0, R = 0, B = 0; bool tile = false; };   // ShowBackdrop
     bool LoadBackdrop(const std::wstring& path, int position, const RECT& mon, const RECT& virt, double k, POINT shift,
                       BackdropImage& out);
