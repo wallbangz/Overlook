@@ -342,7 +342,7 @@ void Window::BuildControls() {
     { Item it; it.noteKind = kPreview; PG(1).items.push_back(it); }
     header(1, L"Position and size");
     row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height, from the top",
-                 0, 100, 0.1, 1, L" %", 1) }, 0xE8CB);
+                 0, 100, 0.1, 1, L" %", 1) }, kIcoVerticalPos);
     row({ slider(1, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") }, 0xE8E9);
     row({ slider(1, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") }, 0xE8D2);
     header(1, L"Colour");
@@ -360,7 +360,7 @@ void Window::BuildControls() {
                  0, 100, 1, 10, L" %") }, kIcoSecondaryOpacity);
     row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") }, kIcoShadow);
     row({ add(Kind::Toggle, 1, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
-              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") }, 0xE8BA);
+              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") }, kIcoBusy);
     header(1, L"Motion");
     {
         const int i = slider(1, L"TransitionMs", L"Minute transition", L"Unchanged digits slide, changed ones crossfade",
@@ -381,7 +381,7 @@ void Window::BuildControls() {
                           L"coordinates are sent to open-meteo.com.");
         ctls[c].boxWidth = 260;
         ctls[c].dependsOn = L"ShowWeather";
-        row({ c }, 0xE707);
+        row({ c }, kIcoPin);
         const int u = add(Kind::Combo, 2, L"WeatherUnits", L"Units", L"");
         ctls[u].options = { { L"C", L"Celsius, km/h" }, { L"F", L"Fahrenheit, mph" } };
         ctls[u].dependsOn = L"ShowWeather";
@@ -391,7 +391,7 @@ void Window::BuildControls() {
     {
         const int s = add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line",
                           L"Temperature and today's high and low, under the clock");
-        expander(2, { s }, 0xE753, L"");
+        expander(2, { s }, kIcoCloud, L"");
         const int r = slider(2, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
                              0, 100, 5, 10, L" %");
         ctls[r].dependsOn = L"ShowWeather";
@@ -442,7 +442,7 @@ void Window::BuildControls() {
         const int l = add(Kind::Toggle, P, L"WeatherEffectsLightning", L"Lightning",
                           L"Soft glows in the sky during thunderstorms");
         ctls[l].dependsOn = L"WeatherEffects";
-        row({ l }, 0xE945);
+        row({ l }, kIcoLightning);
         header(P, L"Pausing");
         expander(P, {}, 0xE769, L"*", L"When effects pause", L"They resume on their own when the cause goes away");
         para(P, L"Effects pause while any of these is true: a maximised or full-screen app on that monitor; a screensaver; "
@@ -485,7 +485,7 @@ void Window::BuildControls() {
     header(4, L"Clocks");
     note(4, L"", kMonitorSpec);
     header(4, L"OLED care");
-    row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") }, 0xE7C2);
+    row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") }, kIcoPixelShift);
     {
         const int nd = add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise");
         expander(4, { nd }, 0xE708, L"");
@@ -724,7 +724,7 @@ void Window::BuildMonitorRows() {
         ctls.push_back(c);
         Item it;
         it.ctls.push_back((int)ctls.size() - 1);
-        it.icon = 0xE7F4;
+        it.icon = kIcoMonitor;
         p.items.insert(p.items.begin() + (ptrdiff_t)at++, it);
     }
 }
@@ -2135,6 +2135,17 @@ void Window::DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c) {
     auto stroke = [&](ID2D1Geometry* g, float a = 1) { if (g) { tone(a); rt_->DrawGeometry(g, brush_.Get(), w, round.Get()); } };
     auto fill = [&](ID2D1Geometry* g, float a = 1) { if (g) { tone(a); rt_->FillGeometry(g, brush_.Get()); } };
 
+    // Shared parts: the cloud (shifted down by dy) and a screen on its stand.
+    auto cloud = [&](float dy) {
+        auto top = combine(ellipse(7, 10.5f + dy, 2.5f).Get(), ellipse(10.5f, 8 + dy, 3.5f).Get(), D2D1_COMBINE_MODE_UNION);
+        auto right = combine(top.Get(), ellipse(14, 10.5f + dy, 2.5f).Get(), D2D1_COMBINE_MODE_UNION);
+        stroke(combine(right.Get(), rect(7, 10.5f + dy, 14, 13 + dy, 0).Get(), D2D1_COMBINE_MODE_UNION).Get());
+    };
+    auto screen = [&]() {
+        stroke(rect(2.5f, 3.5f, 17.5f, 14.5f, 1.5f).Get());
+        line(7.5f, 17, 12.5f, 17);
+    };
+
     switch (kind) {
     case kIcoOpacity: {   // a square whose checkerboard fades to the right: what shows through
         const float cell = 3.5f;
@@ -2159,18 +2170,75 @@ void Window::DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c) {
         stroke(ellipse(8.5f, 8.5f, 5.5f).Get());
         break;
     }
+    case kIcoCloud:   // the weather line: the cloud alone, centred
+        cloud(2.5f);
+        break;
+    case kIcoLightning: {   // the cloud with a bolt under it
+        cloud(0);
+        ComPtr<ID2D1PathGeometry> bolt;
+        ComPtr<ID2D1GeometrySink> s;
+        if (SUCCEEDED(d2d_->CreatePathGeometry(&bolt)) && SUCCEEDED(bolt->Open(&s))) {
+            s->BeginFigure(P(11.5f, 13.5f), D2D1_FIGURE_BEGIN_HOLLOW);
+            const D2D1_POINT_2F pts[] = { P(9.25f, 16), P(11.25f, 16), P(9, 18.5f) };
+            s->AddLines(pts, ARRAYSIZE(pts));
+            s->EndFigure(D2D1_FIGURE_END_OPEN);
+            s->Close();
+            stroke(bolt.Get());
+        }
+        break;
+    }
+    case kIcoPin: {   // a map pin
+        ComPtr<ID2D1PathGeometry> pin;
+        ComPtr<ID2D1GeometrySink> s;
+        if (SUCCEEDED(d2d_->CreatePathGeometry(&pin)) && SUCCEEDED(pin->Open(&s))) {
+            s->BeginFigure(P(10, 17.5f), D2D1_FIGURE_BEGIN_FILLED);
+            s->AddBezier(D2D1::BezierSegment(P(8, 14.5f), P(5, 11.5f), P(5, 7.5f)));
+            s->AddArc(D2D1::ArcSegment(P(10, 2.5f), D2D1::SizeF(5 * k, 5 * k), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            s->AddArc(D2D1::ArcSegment(P(15, 7.5f), D2D1::SizeF(5 * k, 5 * k), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            s->AddBezier(D2D1::BezierSegment(P(15, 11.5f), P(12, 14.5f), P(10, 17.5f)));
+            s->EndFigure(D2D1_FIGURE_END_CLOSED);
+            s->Close();
+            stroke(pin.Get());
+        }
+        stroke(ellipse(10, 7.5f, 1.75f).Get());
+        break;
+    }
+    case kIcoMonitor:   // a clock's monitor: the screen of Position, without the clock
+        screen();
+        break;
+    case kIcoVerticalPos:   // the screen, the clock near its top, and an up-down arrow beside it
+        screen();
+        tone(1);
+        rt_->FillRoundedRectangle(D2D1::RoundedRect(R(5, 6, 10.5f, 8.5f), k, k), brush_.Get());
+        line(14, 6, 14, 12);
+        line(12.75f, 7.25f, 14, 6);
+        line(15.25f, 7.25f, 14, 6);
+        line(12.75f, 10.75f, 14, 12);
+        line(15.25f, 10.75f, 14, 12);
+        break;
+    case kIcoPixelShift:   // a square, and the fainter copy it moves to
+        stroke(rect(6.5f, 6.5f, 15.5f, 15.5f, 1.5f).Get(), 0.45f);
+        stroke(rect(4.5f, 4.5f, 13.5f, 13.5f, 1.5f).Get());
+        break;
+    case kIcoBusy: {   // a busy picture (fainter hatching) with the clock solid over it
+        const auto in = R(3.5f, 4.5f, 16.5f, 15.5f);
+        rt_->PushAxisAlignedClip(in, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        for (float c = 6; c <= 32; c += 3.25f) line(c - 13, 17, c, 4, 1, 0.45f);
+        rt_->PopAxisAlignedClip();
+        stroke(rect(2.5f, 3.5f, 17.5f, 16.5f, 1.5f).Get());
+        tone(1);
+        rt_->FillRoundedRectangle(D2D1::RoundedRect(R(5.5f, 8.5f, 14.5f, 11.5f), k, k), brush_.Get());
+        break;
+    }
     case kIcoWeatherFx: {   // a cloud with rain falling from it
-        auto top = combine(ellipse(7, 10.5f, 2.5f).Get(), ellipse(10.5f, 8, 3.5f).Get(), D2D1_COMBINE_MODE_UNION);
-        auto right = combine(top.Get(), ellipse(14, 10.5f, 2.5f).Get(), D2D1_COMBINE_MODE_UNION);
-        stroke(combine(right.Get(), rect(7, 10.5f, 14, 13, 0).Get(), D2D1_COMBINE_MODE_UNION).Get());
+        cloud(0);
         line(8, 15.5f, 7, 17.5f);
         line(11, 15.5f, 10, 17.5f);
         line(14, 15.5f, 13, 17.5f);
         break;
     }
-    case kIcoPosition: {   // a screen with the clock on it, and its stand
-        stroke(rect(2.5f, 3.5f, 17.5f, 14.5f, 1.5f).Get());
-        line(7.5f, 17, 12.5f, 17);
+    case kIcoPosition: {   // the screen with the clock in its middle
+        screen();
         tone(1);
         rt_->FillRoundedRectangle(D2D1::RoundedRect(R(7, 7, 13, 9.5f), k, k), brush_.Get());
         break;
