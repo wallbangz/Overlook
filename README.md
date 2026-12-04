@@ -13,7 +13,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **Smooth minute changes**: digits that stay slide into place and new ones fade in, at your display's refresh rate.
 - **Weather**: temperature and high/low, plus extras only when they matter (feels-like, wind, rain, UV, air quality, sunrise or sunset). No account or API key.
 - **Weather effects** (optional): soft clouds, fog, rain, sleet, thunderstorms and snow drift over the wallpaper, below the clock and icons, following the current weather and the wind. Windows animates them, so Overlook itself uses almost no CPU while they run (rain's streaks are drawn by Overlook on the GPU, a few percent of one core), and they pause behind maximised or full-screen windows, on battery and in Energy Saver.
-- **A settings window that fits Windows 11**: Mica backdrop, light and dark, a live preview of the clock over your wallpaper, and links to Windows' own related settings.
+- **A settings window that fits Windows 11**: Mica backdrop, light and dark, page transitions like Windows' own Settings, a live preview of the clock over your wallpaper, and links to Windows' own related settings.
 - **Now playing**: the artist and track from Spotify and other music apps, dimmed while paused.
 - **Several monitors**: a clock on each, with its own settings, sharp at any display scaling.
 - **OLED care**: an optional slow pixel shift and night dimming.

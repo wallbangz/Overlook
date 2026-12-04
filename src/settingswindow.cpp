@@ -34,6 +34,7 @@ enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP
 
 // Left pane and content geometry, DIPs.
 const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, kCardGap = 4, kPad = 16;
+const float kPageAnimSec = 0.3f, kDrillSlide = 80, kPageRise = 40;   // page transitions (StartPageAnim)
 const float kMaxCardW = 1000, kCtlH = 32;
 const float kIconCol = 52;      // a card's text column when it has an icon: 16 inset + 20 glyph + 16 gap
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
@@ -1101,6 +1102,7 @@ void Window::OpenSub(int k, int opener) {
     int first = -1;   // the first control to land on in the new page
     for (int i : FocusOrder()) if (ctls[i].page >= 0) { first = i; break; }
     if (first >= 0) SetFocusCtl(first, false);
+    StartPageAnim(kDrillSlide, 0);
     Invalidate();
     UiaRaiseStructure(*this, UiaNode::Pane);
     UiaRaiseFocus(*this, focus_);
@@ -1125,8 +1127,33 @@ void Window::CloseSub(bool focusOpener) {
         for (size_t i = 0; i < ctls.size(); ++i)
             if (ctls[i].kind == Kind::NavItem && ctls[i].owner == page_) focus_ = (int)i;
     subOpener_ = -1;
+    StartPageAnim(-kDrillSlide, 0);
     Invalidate();
     if (hwnd) { UiaRaiseStructure(*this, UiaNode::Pane); UiaRaiseFocus(*this, focus_); }
+}
+
+// Page transitions, as in Windows' own Settings: the title changes at once, and the new page's content slides
+// in and fades in, easing to a stop. Into a sub-page it comes from the right, back out from the left, and a
+// page picked in the left pane rises a little. Off with Windows' "Animation effects" setting.
+void Window::StartPageAnim(float dx, float dy) {
+    BOOL anim = TRUE;
+    if (shot_ || !hwnd || !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || !anim) { animT0_ = 0; return; }
+    LARGE_INTEGER t; QueryPerformanceCounter(&t);
+    animT0_ = t.QuadPart ? t.QuadPart : 1;
+    animDx_ = dx; animDy_ = dy;
+}
+
+bool Window::PageAnim(float& dx, float& dy, float& opacity) const {
+    if (!animT0_) return false;
+    LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f);
+    const float s = (float)((double)(t.QuadPart - animT0_) / (double)f.QuadPart);
+    if (s >= kPageAnimSec) return false;
+    const float p = std::clamp(s / kPageAnimSec, 0.f, 1.f);
+    const float k = 1 - p;
+    const float e = 1 - k * k * k * k;   // a strong ease-out, like Windows' "decelerate" curve
+    dx = animDx_ * (1 - e); dy = animDy_ * (1 - e);
+    opacity = std::min(1.f, p / 0.45f);
+    return true;
 }
 
 void Window::Write(int i, const std::wstring& v) {
@@ -2335,7 +2362,7 @@ void Window::FocusRing(const D2D1_RECT_F& r, float radius) {
 // transparent, and text is grayscale (ClearType needs an opaque background); otherwise it is opaque.
 void Window::DrawFrame() {
     rt_->SetDpi(dpi_, dpi_);
-    rt_->SetTextAntialiasMode(mica_ || shot_ ? D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE : D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+    rt_->SetTextAntialiasMode(mica_ || shot_ || animT0_ ? D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE : D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
     rt_->Clear(mica_ ? D2D1::ColorF(0, 0, 0, 0) : t_.bg);
     DrawContent();
     DrawPane();
@@ -2348,6 +2375,10 @@ void Window::Paint() {
     DrawFrame();
     if (rt_->EndDraw() == D2DERR_RECREATE_TARGET) { ResetTarget(); Invalidate(); }
     if (edit_ && editing_ >= 0) RedrawWindow(edit_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+    // A page transition runs: paint again. EndDraw waits for the display's refresh, so this paces itself
+    // to the monitor's rate; the last frame (no transform) ends it.
+    float dx, dy, op;
+    if (animT0_) { if (PageAnim(dx, dy, op)) Invalidate(); else { animT0_ = 0; Invalidate(); } }
 }
 
 void Window::DrawPane() {
@@ -2412,6 +2443,14 @@ void Window::DrawContent() {
         const wchar_t sep[2] = { 0xE76C, 0 };
         DrawText(sep, icon_.Get(), { sx, 14, sx + 20, kTitleH - 14 }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
         DrawText(p.name, title_.Get(), { sx + 30, 14, ColRight(), kTitleH - 14 }, t_.text);
+    }
+    float adx = 0, ady = 0, aop = 1;   // a page transition: the rows move and fade as one, inside the content area
+    const bool anim = PageAnim(adx, ady, aop);
+    if (anim) {
+        rt_->PushAxisAlignedClip(cr, D2D1_ANTIALIAS_MODE_ALIASED);
+        rt_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                             D2D1::IdentityMatrix(), aop), nullptr);
+        rt_->SetTransform(D2D1::Matrix3x2F::Translation(adx, ady));
     }
     rt_->PushAxisAlignedClip(cr, D2D1_ANTIALIAS_MODE_ALIASED);
     const float dy = cr.top - scroll_;
@@ -2516,6 +2555,11 @@ void Window::DrawContent() {
         for (int i : it.ctls) if (ctls[i].visible && !Empty(ctls[i].box)) DrawCtl(i, true);
     }
     rt_->PopAxisAlignedClip();
+    if (anim) {
+        rt_->SetTransform(D2D1::IdentityMatrix());
+        rt_->PopLayer();
+        rt_->PopAxisAlignedClip();
+    }
     // Scroll bar: a thin overlay thumb, wider while the mouse is near it.
     if (scrollMax_ > 0) {
         const float trackH = cr.bottom - cr.top - 8, viewH = cr.bottom - cr.top;
@@ -3152,6 +3196,7 @@ void Window::SetPage(int p) {
         for (size_t i = 0; i < ctls.size(); ++i)
             if (ctls[i].kind == Kind::NavItem && ctls[i].owner == p) focus_ = (int)i;
     NotifyFocus();
+    StartPageAnim(0, kPageRise);
     Invalidate();
     RequestPreview();
     ArmPreviewTimer();

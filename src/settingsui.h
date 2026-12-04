@@ -235,6 +235,8 @@ private:
     void SetExpanded(int expId, bool open);            // the user's choice (chevron, keys, UI Automation)
     void OpenSub(int k, int opener);
     void CloseSub(bool focusOpener);
+    void StartPageAnim(float dx, float dy);           // the new page's content slides in from (dx, dy) and fades in
+    bool PageAnim(float& dx, float& dy, float& opacity) const;   // false when no page animation runs
     void BuildControls();
     void BuildMonitorRows();
     void BuildScopes();
@@ -341,6 +343,8 @@ private:
     int subOpener_ = -1;           // the chevron that opened it: focus returns there
     int crumb_ = -1;               // the title's parent link (visible in a sub-page)
     float savedScroll_ = 0;        // the parent page's scroll position
+    LONGLONG animT0_ = 0;          // page animation: its start (QueryPerformanceCounter), 0 = none
+    float animDx_ = 0, animDy_ = 0;   // and where the content starts from, in DIPs
     int page_ = 0;
     int focus_ = -1;
     bool kbdCues_ = false;         // focus rings only after the keyboard was used
