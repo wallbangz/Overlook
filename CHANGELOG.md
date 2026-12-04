@@ -4,6 +4,10 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+## [0.5.0-beta.1] - 2026-12-04
+
+A beta of the screensaver and the restyled settings window. Settings from 0.4.0 carry over unchanged.
+
 ### Added
 - **Screensaver** (first version): a copy of `Overlook.exe` named `Overlook.scr`, in the same folder, is a Windows screensaver. Settings > Screensaver has a **Use as screensaver…** button that makes the copy and opens Screen Saver Settings with Overlook selected (or right-click `Overlook.scr` and choose **Install**). An `Overlook.scr` beside the exe is refreshed from it when the clock starts, so it stays current after an update. It shows the clock on a black screen (or, with `ScreensaverBackground=wallpaper`, on each monitor's own wallpaper, darkened by `ScreensaverWallpaperDim`, default 50%; Settings > Screensaver) with your settings, centred (or, with `ScreensaverPosition=desktop`, where the desktop clock sits), drifting slowly up, down and sideways to spare OLED screens (`ScreensaverDrift`: only up and down, or still; a step every `ScreensaverDriftMinutes`, default 5), with the weather line and now playing. Monitors whose desktop clock is hidden show it too, unless `ScreensaverHiddenMonitors=0` (Settings > Screensaver > Clock on hidden monitors) leaves them black. Any key, click or mouse move ends it. Tick **On resume, display logon screen** in Screen Saver Settings to have Windows lock the PC when it ends. While it runs, or any other screensaver, the desktop clock's weather effects pause.
 - `Overlook.exe --settings-shot <folder> [--light] [--wallpaper <image>]` renders every page of the settings window to PNGs, with made-up content, without a window or a running clock (for checking and for the docs).
@@ -189,7 +193,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.1...HEAD
+[0.5.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0-beta.1
 [0.4.0]: https://github.com/wallbangz/Overlook/compare/v0.3.2...v0.4.0
 [0.4.0-beta.5]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.4...v0.4.0-beta.5
 [0.4.0-beta.4]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.3...v0.4.0-beta.4
