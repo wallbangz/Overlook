@@ -29,6 +29,7 @@ The [README](../README.md) covers installing and the main settings. This page ha
   ShowWeather=0
   ```
 
+  `VerticalPosition` is a percentage of the monitor's shorter side: its height on a landscape monitor, its width on a portrait one, so the clock sits as far from the top on both.
   These keys are app-wide and only read from `[Clock]`: `Monitor`, `WeatherCity`, `WeatherUnits`, `RainHours`, `NowPlayingApps`, `StartWithWindows`, `TrayIcon`, `CheckForUpdates`, `UpdateChannel`, `HideClocks`, `HiddenMonitors`, `Log`, `LogPrivate`, `WeatherEffectsOnBattery`, `WeatherEffectsOverRemote`. If several sections match a monitor, later ones win.
 - **OLED care** (per monitor, off by default; set it in the OLED's `[Monitor ...]` section):
   - `PixelShift=1` moves the clock along a slow loop within `PixelShiftRange` pixels (default 4). It takes one step of at most 1 px every 10 minutes, and the step glides as part of the minute transition.

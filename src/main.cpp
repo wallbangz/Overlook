@@ -829,6 +829,11 @@ void ShowDebugBadge(const Clock& c) {
                   c.cur.rc.top + c.cur.lay.g.lines.bottom + gap - c.winRc.top, (float)c.mon.dpi);
 }
 
+// The length VerticalPosition is a percentage of: the monitor's shorter side. That is its height on a
+// landscape screen, and its width on a portrait one, so the clock sits as far from the top as on a
+// landscape screen of the same size instead of almost twice as far down.
+static int PositionBase(int monW, int monH) { return std::min(monW, monH); }
+
 // What a frame says, for the log (and, built below, its keys).
 struct FrameText {
     std::wstring date, time, weather, media;
@@ -860,7 +865,7 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     const double k = mon.dpi / 96.0;
     const int monW = mon.rc.right - mon.rc.left, monH = mon.rc.bottom - mon.rc.top;
     const int cx = mon.rc.left + (int)lround(monW / 2.0 + s.horizontalOffset * k);
-    const int cy = mon.rc.top + (int)lround(monH * s.verticalPos / 100.0);
+    const int cy = mon.rc.top + (int)lround(PositionBase(monW, monH) * s.verticalPos / 100.0);
     const POINT shift = PixelShift(s);
     POINT pos{ cx - g.anchorX + shift.x, cy - g.anchorY + shift.y };   // screen px
 
@@ -1966,8 +1971,8 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
             }
             const ClockGeometry& g = lay.g;
             const double k = mon.dpi / 96.0;
-            if (v == 1) s.verticalPos = (0.095 * monH + g.anchorY - g.ink.top) * 100.0 / monH;   // date capitals at 9.5%
-            const int cx = (int)lround(monW / 2.0 + s.horizontalOffset * k), cy = (int)lround(monH * s.verticalPos / 100.0);
+            if (v == 1) s.verticalPos = (0.095 * monH + g.anchorY - g.ink.top) * 100.0 / PositionBase(monW, monH);   // date capitals at 9.5% of the height
+            const int cx = (int)lround(monW / 2.0 + s.horizontalOffset * k), cy = (int)lround(PositionBase(monW, monH) * s.verticalPos / 100.0);
             const POINT pos{ cx - g.anchorX, cy - g.anchorY };   // px on the monitor
             RECT ink = g.ink;
             int darkState = -1;
@@ -2063,7 +2068,7 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
         std::wstring weather;
         if (!PrepareFitted(g_r, s, mon.dpi, date, time, &rd, now, false, f.lay, &weather, nullptr, media)) return false;
         const ClockGeometry& g = f.lay.g;
-        const POINT pos{ monSz.cx / 2 - g.anchorX, (int)lround(monSz.cy * s.verticalPos / 100.0) - g.anchorY };
+        const POINT pos{ monSz.cx / 2 - g.anchorX, (int)lround(PositionBase(monSz.cx, monSz.cy) * s.verticalPos / 100.0) - g.anchorY };
         RECT ink = g.ink;
         OffsetRect(&ink, pos.x, pos.y);
         WallpaperSample ws;
@@ -2256,7 +2261,7 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     if (_wcsicmp(s.screensaverPosition.c_str(), L"desktop") == 0) {
         const double k = c.mon.dpi / 96.0;   // the preview's dpi is scaled down with it
         pos = { c.mon.rc.left + (LONG)lround(monW / 2.0 + s.horizontalOffset * k) - g.anchorX + d.x,
-                c.mon.rc.top + (LONG)lround(monH * s.verticalPos / 100.0) - g.anchorY + d.y };
+                c.mon.rc.top + (LONG)lround(PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY + d.y };
     } else {
         pos = { c.mon.rc.left + monW / 2 - g.anchorX + d.x,
                 c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
@@ -2444,7 +2449,7 @@ bool PreviewForShot(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& o
         pos = { mrc.left + monW / 2 - g.anchorX, mrc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 };
     else
         pos = { mrc.left + (LONG)lround(monW / 2.0 + s.horizontalOffset * dpi / 96.0) - g.anchorX,
-                mrc.top + (LONG)lround(monH * s.verticalPos / 100.0) - g.anchorY };
+                mrc.top + (LONG)lround(PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY };
     bool dark = false;
     if (!saver && !g_shotWallpaper.empty()) {   // dark text on a light picture, as Auto-contrast would
         RECT ink = g.ink;

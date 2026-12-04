@@ -345,7 +345,7 @@ void Window::BuildControls() {
     // Look: where and how big, colour, opacity, motion. The preview (Stage C) comes first.
     { Item it; it.noteKind = kPreview; PG(1).items.push_back(it); }
     header(1, L"Position and size");
-    row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height, from the top",
+    row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height (width on a portrait screen), from the top",
                  0, 100, 0.1, 1, L" %", 1) }, kIcoVerticalPos);
     row({ slider(1, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") }, 0xE8E9);
     row({ slider(1, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") }, 0xE8D2);

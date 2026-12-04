@@ -23,6 +23,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - Screensaver: about 33 MB less memory per 4K monitor (no GDI copy of each full-screen window), and a wallpaper backdrop that needs no resizing is drawn as a plain copy.
 
 ### Fixed
+- On a portrait monitor the clock sits as far from the top as on a landscape one of the same size. `VerticalPosition` is now a percentage of the monitor's shorter side (its width on a portrait monitor) rather than always its height, which put the clock almost twice as far down. Landscape monitors are unchanged; a portrait monitor with its own `VerticalPosition` may need it raised.
 - Now playing: a track title with brackets inside brackets, such as `(feat. … (Remix))`, no longer keeps a stray `)`, and a `(feat. …)` inside a kept group, such as `(Live (feat. …))`, is removed.
 - Weather: a refresh asked for while a reading is being fetched (a new city, °F, rain hours, Refresh weather) is no longer dropped; it runs as soon as the current fetch ends.
 - A wallpaper set to **Solid color** is no longer judged by the last picture Windows left behind, so the clock's text colour follows the solid colour.
