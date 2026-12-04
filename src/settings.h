@@ -146,6 +146,9 @@ struct KeyDef {
 const KeyDef* SettingKeys(size_t* count);
 const KeyDef* FindKey(const std::wstring& name);   // case-insensitive; nullptr if unknown
 std::wstring DefaultText(const KeyDef& k);         // Settings{}'s value as ini text ("1", "16.5", "#FFFFFF", "C")
+// An ini value (already trimmed) as the clock reads it; `def` when empty or not understood.
+bool ParseBool(const std::wstring& s, bool def);   // 1/true/yes/on, 0/false/no/off (by first letter)
+double ParseNum(std::wstring s, double def);       // a number, an optional trailing %; no nan or inf
 
 std::wstring DataDir();   // where Overlook.ini, .log and .weather.ini live: the exe's folder, or %APPDATA%\Overlook if it can't be written
 bool SettingsMovedToAppData();   // DataDir() isn't the exe's folder: an Overlook.ini beside the exe is ignored after the first copy

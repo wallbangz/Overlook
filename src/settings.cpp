@@ -362,25 +362,31 @@ static std::wstring ReadStr(const Src& ini, const wchar_t* key, const std::wstri
     return Trim(s);
 }
 
-static double ReadNum(const Src& ini, const wchar_t* key, double def) {
-    std::wstring s = ReadStr(ini, key, L"");
-    if (s.empty()) return def;
+double ParseNum(std::wstring s, double def) {
     if (!s.empty() && s.back() == L'%') s.pop_back();
+    if (s.empty()) return def;
     wchar_t* end = nullptr;
-    double v = wcstod(s.c_str(), &end);
+    const double v = wcstod(s.c_str(), &end);
     // wcstod also reads "nan" and "inf", which Clamp() would let through (NaN fails both comparisons)
     return end == s.c_str() || !std::isfinite(v) ? def : v;
 }
 
-static bool ReadBool(const Src& ini, const wchar_t* key, bool def) {
-    std::wstring s = ReadStr(ini, key, L"");
+bool ParseBool(const std::wstring& s, bool def) {
     if (s.empty()) return def;
-    wchar_t c = (wchar_t)towlower(s[0]);
+    const wchar_t c = (wchar_t)towlower(s[0]);
     if (c == L'1' || c == L't' || c == L'y') return true;
     if (c == L'0' || c == L'f' || c == L'n') return false;
     if (_wcsicmp(s.c_str(), L"on") == 0) return true;
     if (_wcsicmp(s.c_str(), L"off") == 0) return false;
     return def;
+}
+
+static double ReadNum(const Src& ini, const wchar_t* key, double def) {
+    return ParseNum(ReadStr(ini, key, L""), def);
+}
+
+static bool ReadBool(const Src& ini, const wchar_t* key, bool def) {
+    return ParseBool(ReadStr(ini, key, L""), def);
 }
 
 static COLORREF ReadColor(const Src& ini, const wchar_t* key, COLORREF def) {

@@ -57,25 +57,6 @@ D2D1_RECT_F Inflate(D2D1_RECT_F r, float dx, float dy) { return { r.left - dx, r
 bool Inside(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
 bool Empty(const D2D1_RECT_F& r) { return r.right <= r.left || r.bottom <= r.top; }
 
-// The same rules as settings.cpp's ReadBool / ReadNum.
-bool ParseBool(const std::wstring& s, bool def) {
-    if (s.empty()) return def;
-    const wchar_t c = (wchar_t)towlower(s[0]);
-    if (c == L'1' || c == L't' || c == L'y') return true;
-    if (c == L'0' || c == L'f' || c == L'n') return false;
-    if (_wcsicmp(s.c_str(), L"on") == 0) return true;
-    if (_wcsicmp(s.c_str(), L"off") == 0) return false;
-    return def;
-}
-
-double ParseNum(std::wstring s, double def) {
-    if (!s.empty() && s.back() == L'%') s.pop_back();
-    if (s.empty()) return def;
-    wchar_t* end = nullptr;
-    const double v = wcstod(s.c_str(), &end);
-    return end == s.c_str() || !std::isfinite(v) ? def : v;   // no "nan" or "inf", as in settings.cpp
-}
-
 std::wstring Fmt(double v, int decimals) {
     wchar_t buf[64];
     swprintf_s(buf, L"%.*f", decimals, v);
