@@ -30,3 +30,11 @@ inline std::wstring Trim(const std::wstring& s) {
     while (e > b && iswspace(s[e - 1])) --e;
     return s.substr(b, e - b);
 }
+
+// A command-line value: `s` without leading and trailing white space and quotes.
+inline std::wstring TrimArg(const std::wstring& s) {
+    size_t b = 0, e = s.size();
+    while (b < e && (iswspace(s[b]) || s[b] == L'"')) ++b;
+    while (e > b && (iswspace(s[e - 1]) || s[e - 1] == L'"')) --e;
+    return s.substr(b, e - b);
+}

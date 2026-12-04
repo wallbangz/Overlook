@@ -10,6 +10,7 @@
 #include <vector>
 #include <memory>
 #include "settings.h"
+#include "strutil.h"
 #include "desktop.h"
 #include "render.h"
 #include "wallpaper.h"
@@ -998,16 +999,33 @@ const wchar_t* FxBlockedReason(const Clock& c, bool ignoreCover = false) {
     return nullptr;
 }
 
+// The city's latest reading, if it is under 2 hours old: an older one no longer says what the sky is
+// doing. False if there is none or it is older (wr is then whatever was read).
+bool FreshReading(WeatherReading& wr) {
+    if (g_s.weatherCity.empty() || !WeatherLatest(g_s.weatherCity, wr)) return false;
+    FILETIME now; GetSystemTimeAsFileTime(&now);
+    const ULONGLONG n = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime,
+                    f = ((ULONGLONG)wr.fetchedUtc.dwHighDateTime << 32) | wr.fetchedUtc.dwLowDateTime;
+    return n - f < 2ull * 3600 * 10000000;
+}
+
+// "major.minor.build.UBR", as winver shows it (RtlGetVersion: GetVersionEx lies to unmanifested apps).
+std::wstring WindowsVersion() {
+    RTL_OSVERSIONINFOW v{ sizeof(v) };
+    using RtlGetVersionFn = LONG(WINAPI*)(RTL_OSVERSIONINFOW*);
+    if (auto get = (RtlGetVersionFn)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) get(&v);
+    DWORD ubr = 0, cb = sizeof(ubr);
+    RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD,
+                 nullptr, &ubr, &cb);
+    wchar_t s[64];
+    swprintf_s(s, L"%lu.%lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, ubr);
+    return s;
+}
+
 // The reading the effects follow: false if there is none, or it is older than 2 hours (wr is then
 // whatever was read). The debug menu's simulated weather counts as a fresh reading.
 bool FxReading(WeatherReading& wr) {
-    bool have = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
-    if (have) {   // a reading older than 2 hours no longer says what the sky is doing
-        FILETIME now; GetSystemTimeAsFileTime(&now);
-        const ULONGLONG n = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime,
-                        f = ((ULONGLONG)wr.fetchedUtc.dwHighDateTime << 32) | wr.fetchedUtc.dwLowDateTime;
-        have = n - f < 2ull * 3600 * 10000000;
-    }
+    bool have = FreshReading(wr);
     // Debug menu (DebugMode=1 only): a simulated WMO code replaces the reading's and counts as a
     // fresh reading, so it goes through the real mapping (and wins over WeatherEffectsForce).
     const bool dbg = g_s.debugMode;
@@ -1076,14 +1094,7 @@ std::wstring EffectsReport() {
     wchar_t line[512];
     swprintf_s(line, L"Overlook %hs, weather effects report\r\n", OVERLOOK_VERSION_STR);
     out += line;
-    RTL_OSVERSIONINFOW v{ sizeof(v) };
-    using RtlGetVersionFn = LONG(WINAPI*)(RTL_OSVERSIONINFOW*);
-    if (auto get = (RtlGetVersionFn)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) get(&v);
-    DWORD ubr = 0, cb = sizeof(ubr);
-    RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD,
-                 nullptr, &ubr, &cb);
-    swprintf_s(line, L"Windows %lu.%lu.%lu.%lu\r\n", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, ubr);
-    out += line;
+    out += L"Windows " + WindowsVersion() + L"\r\n";
     out += L"\r\nMonitors\r\n";
     for (const MonitorInfo& m : EnumMonitors()) {
         DEVMODEW dm{}; dm.dmSize = sizeof(dm);
@@ -1103,13 +1114,7 @@ std::wstring EffectsReport() {
     }
     // The real reading: only its code and day/night (the place and temperatures stay out).
     WeatherReading wr;
-    bool fresh = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
-    if (fresh) {
-        FILETIME now; GetSystemTimeAsFileTime(&now);
-        const ULONGLONG n = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime,
-                        f = ((ULONGLONG)wr.fetchedUtc.dwHighDateTime << 32) | wr.fetchedUtc.dwLowDateTime;
-        fresh = n - f < 2ull * 3600 * 10000000;
-    }
+    const bool fresh = FreshReading(wr);
     if (g_s.weatherCity.empty()) swprintf_s(line, L"\r\nWeather: no city set\r\n");
     else if (fresh) swprintf_s(line, L"\r\nWeather: code %d, %s%s\r\n", wr.code, wr.isDay ? L"day" : L"night",
                                wr.hasWind ? L", wind reported" : L"");
@@ -1493,13 +1498,7 @@ void LogHeader() {
     Log(L"---- start Overlook %hs, %s", OVERLOOK_VERSION_STR, exe.c_str());
     if (SettingsMovedToAppData())
         Log(L"settings: the exe's folder can't be written; using %%APPDATA%%\\Overlook (an Overlook.ini beside the exe is ignored)");
-    RTL_OSVERSIONINFOW v{ sizeof(v) };
-    using RtlGetVersionFn = LONG(WINAPI*)(RTL_OSVERSIONINFOW*);
-    if (auto get = (RtlGetVersionFn)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) get(&v);
-    DWORD ubr = 0, cb = sizeof(ubr);
-    RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD,
-                 nullptr, &ubr, &cb);
-    Log(L"windows %lu.%lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, ubr);
+    Log(L"windows %s", WindowsVersion().c_str());
     for (const MonitorInfo& m : EnumMonitors()) {
         DEVMODEW dm{}; dm.dmSize = sizeof(dm);
         const DWORD hz = EnumDisplaySettingsW(m.device.c_str(), ENUM_CURRENT_SETTINGS, &dm) ? dm.dmDisplayFrequency : 0;
@@ -2689,33 +2688,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         ExitProcess((UINT)(mode == L'c' ? SaverConfigure() : RunScreensaver(mode, saverParent)));
     }
     if (const wchar_t* t = wcsstr(cmdLine, L"--ini-test")) {   // --ini-test <folder>: Overlook.ini round trips
-        std::wstring dir = t + wcslen(L"--ini-test");
-        while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
-        while (!dir.empty() && (iswspace(dir.back()) || dir.back() == L'"')) dir.pop_back();
+        const std::wstring dir = TrimArg(t + wcslen(L"--ini-test"));
         return RunIniTest(dir.empty() ? DataDir() : dir);
     }
     if (const wchar_t* t = wcsstr(cmdLine, L"--update-test")) {   // --update-test <folder>: version and JSON checks
-        std::wstring dir = t + wcslen(L"--update-test");
-        while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
-        while (!dir.empty() && (iswspace(dir.back()) || dir.back() == L'"')) dir.pop_back();
+        const std::wstring dir = TrimArg(t + wcslen(L"--update-test"));
         return RunUpdateTest(dir.empty() ? DataDir() : dir);
     }
     if (const wchar_t* t = wcsstr(cmdLine, L"--settings-shot")) {   // --settings-shot <folder> [--light]: the settings window's pages as PNGs
         std::wstring dir = t + wcslen(L"--settings-shot");
         bool light = false;
-        auto trim = [](std::wstring& v) {
-            while (!v.empty() && (iswspace(v.front()) || v.front() == L'"')) v.erase(v.begin());
-            while (!v.empty() && (iswspace(v.back()) || v.back() == L'"')) v.pop_back();
-        };
         std::wstring wall;
         if (const size_t w = dir.find(L"--wallpaper"); w != std::wstring::npos) {   // the preview's backdrop: this image
             wall = dir.substr(w + wcslen(L"--wallpaper"));
             dir.erase(w);
             if (const size_t l = wall.find(L"--light"); l != std::wstring::npos) { light = true; wall.erase(l, wcslen(L"--light")); }
-            trim(wall);
+            wall = TrimArg(wall);
         }
         if (const size_t l = dir.find(L"--light"); l != std::wstring::npos) { light = true; dir.erase(l, wcslen(L"--light")); }
-        trim(dir);
+        dir = TrimArg(dir);
         if (dir.empty()) dir = DataDir();
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         int rc;
@@ -2730,9 +2721,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         return rc;
     }
     if (const wchar_t* t = wcsstr(cmdLine, L"--weather-test")) {
-        std::wstring dir = t + wcslen(L"--weather-test");
-        while (!dir.empty() && (iswspace(dir.front()) || dir.front() == L'"')) dir.erase(dir.begin());
-        while (!dir.empty() && (iswspace(dir.back()) || dir.back() == L'"')) dir.pop_back();
+        const std::wstring dir = TrimArg(t + wcslen(L"--weather-test"));
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         const int rc = RunWeatherTest(dir);
         CoUninitialize();
@@ -2753,16 +2742,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     }
     if (const wchar_t* t = wcsstr(cmdLine, L"--preview")) {
         std::wstring dir = t + wcslen(L"--preview"), wall;
-        auto trim = [](std::wstring& v) {
-            while (!v.empty() && (iswspace(v.front()) || v.front() == L'"')) v.erase(v.begin());
-            while (!v.empty() && (iswspace(v.back()) || v.back() == L'"')) v.pop_back();
-        };
         if (const size_t w = dir.find(L"--wallpaper"); w != std::wstring::npos) {   // draw over this image instead
-            wall = dir.substr(w + wcslen(L"--wallpaper"));
+            wall = TrimArg(dir.substr(w + wcslen(L"--wallpaper")));
             dir.erase(w);
-            trim(wall);
         }
-        trim(dir);
+        dir = TrimArg(dir);
         if (dir.empty()) dir = DataDir();
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         const int rc = RunPreview(dir, wall);
