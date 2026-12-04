@@ -1441,7 +1441,7 @@ std::vector<UiaNode> Window::UiaTree() const {
         const int pane = put(0, pn);
         UiaNode ti;
         ti.type = UiaNode::Title; ti.name = Cur().name; ti.heading = 1;
-        ti.rc = ToScreen({ kPaneW + 6, 14, w_ - 24, kTitleH - 14 });
+        ti.rc = ToScreen({ ColLeft() + 2, 14, ColRight(), kTitleH - 14 });
         if (sub_ >= 0) {   // "Weather > Effects": a group with the parent's link, then this page's name
             UiaNode b;
             b.type = UiaNode::Breadcrumb; b.name = L"Breadcrumb";
@@ -1798,6 +1798,10 @@ bool Window::CreateTarget() {
 float Window::Snap(float v) const { return std::round(v * scale_) / scale_; }
 
 D2D1_RECT_F Window::ContentRect() const { return { kPaneW, kTitleH, w_, h_ - (debug_ ? kFooterH : 0) }; }
+// The page column (title and cards) is at most kMaxCardW wide. In a wider window (maximised, say) it is centred in
+// the space right of the nav pane, as in Windows Settings, instead of staying at the left with a gap on the right.
+float Window::ColLeft() const { return kPaneW + 4 + std::max(0.f, (w_ - 24 - (kPaneW + 4) - kMaxCardW) / 2); }
+float Window::ColRight() const { return std::min(w_ - 24, ColLeft() + kMaxCardW); }
 
 D2D1_RECT_F Window::ViewRect(int i) const {
     D2D1_RECT_F r = ctls[i].box;
@@ -1842,7 +1846,7 @@ void Window::Layout() {
         case Kind::Button: c.box = { kPad, h_ - 96, kPad + TextWidth(c.label, body_.Get()) + 52, h_ - 96 + kCtlH }; break;
         case Kind::Link:
             if (c.look == LinkLook::Crumb) {   // the parent's name at the start of a sub-page's title
-                c.box = c.visible ? D2D1_RECT_F{ kPaneW + 6, 14, kPaneW + 6 + TextWidth(c.label, title_.Get()) + 4, kTitleH - 14 } : D2D1_RECT_F{};
+                c.box = c.visible ? D2D1_RECT_F{ ColLeft() + 2, 14, ColLeft() + 2 + TextWidth(c.label, title_.Get()) + 4, kTitleH - 14 } : D2D1_RECT_F{};
                 break;
             }
             c.box = { kPad, h_ - 50, kPad + TextWidth(c.label, body_.Get()) + 26, h_ - 22 };
@@ -1862,7 +1866,7 @@ void Window::Layout() {
 }
 
 void Window::LayoutPage(Page& p) {
-    const float x0 = kPaneW + 4, x1 = std::min(w_ - 24, x0 + kMaxCardW);
+    const float x0 = ColLeft(), x1 = ColRight();
     float y = 0;
     bool first = true, afterPreview = false;
     int curGroup = 0;   // the expander whose card is open: its header and rows share one rounded card
@@ -2350,12 +2354,12 @@ void Window::DrawContent() {
     const Page& p = Cur();
     const D2D1_RECT_F cr = ContentRect();
     if (sub_ < 0) {
-        DrawText(p.name, title_.Get(), { kPaneW + 6, 14, w_ - 24, kTitleH - 14 }, t_.text);
+        DrawText(p.name, title_.Get(), { ColLeft() + 2, 14, ColRight(), kTitleH - 14 }, t_.text);
     } else {   // "Weather > Effects": the parent's name is the breadcrumb control, drawn with the pane
         const float sx = ctls[crumb_].box.right + 10;
         const wchar_t sep[2] = { 0xE76C, 0 };
         DrawText(sep, icon_.Get(), { sx, 14, sx + 20, kTitleH - 14 }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
-        DrawText(p.name, title_.Get(), { sx + 30, 14, w_ - 24, kTitleH - 14 }, t_.text);
+        DrawText(p.name, title_.Get(), { sx + 30, 14, ColRight(), kTitleH - 14 }, t_.text);
     }
     rt_->PushAxisAlignedClip(cr, D2D1_ANTIALIAS_MODE_ALIASED);
     const float dy = cr.top - scroll_;

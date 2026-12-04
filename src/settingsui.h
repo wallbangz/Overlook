@@ -271,6 +271,8 @@ private:
     void FocusRing(const D2D1_RECT_F& r, float radius);
     D2D1_RECT_F ViewRect(int i) const;                 // the control on screen (DIPs, client)
     D2D1_RECT_F ContentRect() const;
+    float ColLeft() const;                            // the page column's edges (DIPs, client)
+    float ColRight() const;
     float Snap(float v) const;
     bool CreateTarget();
     void CreateFonts();
