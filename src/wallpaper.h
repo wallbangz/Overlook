@@ -12,6 +12,8 @@ struct WallpaperSample {
 
 // CIE L* (0..100) of a linear-light luminance Y (0..1).
 double LStar(double Y);
+// Linear light (0..1) of an sRGB-encoded value c (0..1): an 8-bit channel v is SrgbToLinear(v / 255.0).
+double SrgbToLinear(double c);
 // Fills lightLo/lightHi from the L* of every sample point (reorders `l`).
 void SetLightSpread(std::vector<double>& l, WallpaperSample& out);
 

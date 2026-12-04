@@ -7,10 +7,7 @@ namespace {
 struct Lab { double L, a, b; };
 struct Rgb { double r, g, b; };   // linear-light sRGB
 
-double ToLinear(int v) {
-    double c = v / 255.0;
-    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
-}
+double ToLinear(int v) { return SrgbToLinear(v / 255.0); }
 
 int ToSrgb8(double c) {
     c = std::clamp(c, 0.0, 1.0);

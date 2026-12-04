@@ -737,7 +737,7 @@ constexpr double kLegibleGapNone = 35, kLegibleGapFull = 15;   // a smooth mid-t
 
 // How far (L*) the clashing tenth of the wallpaper stays from the text.
 double LegibilityGap(const WallpaperSample& ws, COLORREF text, bool darkText) {
-    auto lin = [](int v) { const double c = v / 255.0; return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    auto lin = [](int v) { return SrgbToLinear(v / 255.0); };
     const double textL = LStar(0.2126 * lin(GetRValue(text)) + 0.7152 * lin(GetGValue(text)) + 0.0722 * lin(GetBValue(text)));
     return darkText ? ws.lightLo - textL : textL - ws.lightHi;
 }

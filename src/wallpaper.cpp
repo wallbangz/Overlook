@@ -223,14 +223,9 @@ bool Decode(const std::wstring& path, Cache& c) {
     return true;
 }
 
-double SrgbToLinear(int v) {
-    double c = v / 255.0;
-    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
-}
-
 struct Lut {
     double v[256];
-    Lut() { for (int i = 0; i < 256; ++i) v[i] = SrgbToLinear(i); }
+    Lut() { for (int i = 0; i < 256; ++i) v[i] = SrgbToLinear(i / 255.0); }
 };
 const Lut& LinLut() { static Lut lut; return lut; }
 
@@ -239,8 +234,7 @@ struct Lin { double r, g, b; };   // linear-light sRGB
 // k: the screensaver's darkening, sRGB values scaled by k (1 = as is), as a black overlay at 1 - k does.
 double SrgbScaled(int v, double k) {
     if (k >= 1) return LinLut().v[v];
-    const double c = v / 255.0 * k;
-    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+    return SrgbToLinear(v / 255.0 * k);
 }
 
 Lin LinearBGR(uint32_t bgr, double k) {
@@ -435,6 +429,10 @@ bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSa
 
 double LStar(double Y) {
     return Y > 0.008856 ? 116.0 * std::cbrt(Y) - 16.0 : 903.3 * Y;
+}
+
+double SrgbToLinear(double c) {
+    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
 }
 
 void SetLightSpread(std::vector<double>& l, WallpaperSample& out) {

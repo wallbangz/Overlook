@@ -649,7 +649,7 @@ bool ClockRenderer::SampleImage(const std::wstring& path, SIZE mon, const RECT& 
     // The image fills the monitor (centred, cropped), as the desktop's "fill" mode shows it.
     const double s = std::max((double)mon.cx / im->w, (double)mon.cy / im->h);
     const double ox = (mon.cx - im->w * s) / 2, oy = (mon.cy - im->h * s) / 2;
-    auto lin = [](int v) { const double c = v / 255.0; return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    auto lin = [](int v) { return SrgbToLinear(v / 255.0); };
     double r = 0, g = 0, b = 0;
     const int kCols = 48, kRows = 16;
     std::vector<double> l;
