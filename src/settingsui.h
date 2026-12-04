@@ -97,7 +97,9 @@ enum DrawnIcon : wchar_t { kIcoNone, kIcoOpacity, kIcoSecondaryOpacity, kIcoShad
                            kIcoUnits, kIcoCloud, kIcoLightning, kIcoPin, kIcoMonitor, kIcoVerticalPos, kIcoPixelShift,
                            kIcoBusy, kIcoEnd };
 
-enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity, kPreview };
+// kEffectForced / kDebugForced: caution notes (a forced effect ignores the real weather; on the
+// Debug page, a forced effect is what shows while Simulate weather is on The real weather).
+enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity, kPreview, kEffectForced, kDebugForced };
 
 struct Item {
     std::wstring header, note;    // header text, or a note line

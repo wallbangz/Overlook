@@ -794,13 +794,38 @@ double LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout
     return LegibilityOver(s, mon, rc, color, dark);
 }
 
+// The debug menu's Simulate weather is set (debug mode only): it wins over WeatherEffectsForce.
+bool DebugSimulating() { return g_s.debugMode && g_s.debugWeatherCode >= 0; }
+
+// The display name of the effect WeatherEffectsForce shows on a clock with these settings (as
+// the settings window lists it), or nullptr: not forced, effects off, or the debug menu's
+// simulated weather wins.
+const wchar_t* ForcedEffectName(const Settings& s) {
+    static const struct { const wchar_t *key, *name; } kNames[] = {
+        { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" }, { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" },
+        { L"rain-light", L"Light rain" }, { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
+        { L"thunder", L"Thunderstorm" }, { L"snow-light", L"Light snow" }, { L"snow", L"Snow" }, { L"snow-heavy", L"Heavy snow" },
+    };
+    if (!s.weatherEffects || DebugSimulating()) return nullptr;
+    for (auto& n : kNames)
+        if (_wcsicmp(s.weatherEffectsForce.c_str(), n.key) == 0) return n.name;
+    return nullptr;
+}
+
 // Debug mode (settings window, Ctrl+Shift+D) says so under every clock, so screenshots and
-// feedback make clear the effects may be simulated.
+// feedback make clear the effects may be simulated. A forced effect (WeatherEffectsForce) says so
+// too, debug mode or not, so a sky that ignores the weather is never a mystery.
 void ShowDebugBadge(const Clock& c) {
     if (!c.hwnd) return;
     const RECT& rc = c.cur.rc;
     const int gap = (int)lround(6 * c.mon.dpi / 96.0);
-    g_r.ShowBadge(c.hwnd, g_s.debugMode ? L"DEBUG MODE" : L"", (rc.left + rc.right) / 2 - c.winRc.left,
+    std::wstring text = g_s.debugMode ? L"DEBUG MODE" : L"";
+    if (const wchar_t* forced = ForcedEffectName(c.s)) {
+        std::wstring name = forced;
+        for (auto& ch : name) ch = towupper(ch);
+        text += (text.empty() ? L"" : L"  ·  ") + name + L" FORCED";
+    }
+    g_r.ShowBadge(c.hwnd, text, (rc.left + rc.right) / 2 - c.winRc.left,
                   c.cur.rc.top + c.cur.lay.g.lines.bottom + gap - c.winRc.top, (float)c.mon.dpi);
 }
 
@@ -923,8 +948,11 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
         { nullptr, 77, K::Snow, 0.4f }, { nullptr, 85, K::Snow, 0.7f }, { nullptr, 86, K::Snow, 1.4f },
     };
     const Choice* pick = nullptr;
-    for (auto& ch : kChoices)
-        if (ch.force && _wcsicmp(s.weatherEffectsForce.c_str(), ch.force) == 0) pick = &ch;
+    // A forced effect wins over the real weather, but the debug menu's simulated weather wins
+    // over a forced effect (it is there to try effects, and is only read in debug mode).
+    if (!DebugSimulating())
+        for (auto& ch : kChoices)
+            if (ch.force && _wcsicmp(s.weatherEffectsForce.c_str(), ch.force) == 0) pick = &ch;
     if (!pick && wr)
         for (auto& ch : kChoices) if (ch.code == wr->code) pick = &ch;
     if (!pick) { p.kind = K::None; return; }
@@ -976,7 +1004,7 @@ bool FxReading(WeatherReading& wr) {
         have = n - f < 2ull * 3600 * 10000000;
     }
     // Debug menu (DebugMode=1 only): a simulated WMO code replaces the reading's and counts as a
-    // fresh reading, so it goes through the real mapping below (WeatherEffectsForce still wins).
+    // fresh reading, so it goes through the real mapping (and wins over WeatherEffectsForce).
     const bool dbg = g_s.debugMode;
     if (dbg && g_s.debugWeatherCode >= 0) {
         if (!have) { wr = WeatherReading(); wr.valid = true; }   // no city or a stale one: no real wind or night

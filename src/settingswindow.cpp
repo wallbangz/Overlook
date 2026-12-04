@@ -37,10 +37,12 @@ const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, 
 const float kMaxCardW = 1000, kCtlH = 32;
 const float kIconCol = 52;      // a card's text column when it has an icon: 16 inset + 20 glyph + 16 gap
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
+const float kCautionText = 44;  // a caution note's text column: 16 inset + 16 glyph + 12 gap
 const int kSaverPage = 5, kAboutPage = 6;
 const int kDebugPage = 7;       // the last page, listed only in debug mode
 const int kSubBase = 100;        // Ctl::page of a sub-page's controls is kSubBase + its index in subs_
 const int kSubWeatherEffects = 0;   // Weather > Effects
+const int kSubWeatherLine = 1;      // Weather > Weather line
 const wchar_t kCopyText[] = L"Copy";
 
 std::unique_ptr<Window> g_win;
@@ -304,6 +306,8 @@ void Window::BuildControls() {
         ctls[crumb_].visible = false;
         Page eff; eff.name = L"Effects";   // kSubWeatherEffects
         subs_.push_back(eff);
+        Page line; line.name = L"Weather line";   // kSubWeatherLine
+        subs_.push_back(line);
     }
 
     // Clock: what it says, then startup
@@ -372,7 +376,7 @@ void Window::BuildControls() {
     linkCard(1, L"Background", L"Windows wallpaper: picture, slideshow or colour", 0xE8B9, L"ms-settings:personalization-background");
     linkCard(1, L"Colours", L"Light or dark mode for Windows and apps", 0xE790, L"ms-settings:colors");
 
-    // Weather: where, then what the line shows; the effects have a page of their own (subs_[0])
+    // Weather: where, then the weather line and the effects, each with a page of its own (subs_)
     note(2, L"", kCityEmpty);
     header(2, L"Location");
     {
@@ -387,28 +391,15 @@ void Window::BuildControls() {
         ctls[u].dependsOn = L"ShowWeather";
         row({ u }, kIcoUnits);
     }
+    // The weather line and the effects open the same way: a switch, and a chevron to a page of
+    // their own (the effects' page has sections of its own, too many for a card that drops down).
     header(2, L"Weather line");
     {
         const int s = add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line",
                           L"Temperature and today's high and low, under the clock");
-        expander(2, { s }, kIcoCloud, L"");
-        const int r = slider(2, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
-                             0, 100, 5, 10, L" %");
-        ctls[r].dependsOn = L"ShowWeather";
-        row({ r });
-        para(2, L"Extras, each shown only when it matters");
-        const struct { const wchar_t *key, *label, *desc; } kExtras[] = {
-            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off" },
-            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from" },
-            { L"UV", L"UV index", L"When it is high" },
-            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D" },
-            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away" },
-        };
-        for (auto& e : kExtras) {
-            const int i = add(Kind::Toggle, 2, e.key, e.label, e.desc);
-            ctls[i].dependsOn = L"ShowWeather";
-            row({ i });
-        }
+        const int ch = add(Kind::Chevron, 2, L"", L"Weather line", L"", L"");
+        ctls[ch].subPage = kSubWeatherLine;
+        row({ s, ch }, kIcoCloud);
     }
     header(2, L"Weather effects");
     {
@@ -436,6 +427,7 @@ void Window::BuildControls() {
                             { L"snow-heavy", L"Heavy snow" } };
         ctls[f].dependsOn = L"WeatherEffects";
         row({ f }, 0xE794);
+        note(P, L"", kEffectForced);
         const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the clouds, rain, snow and fog are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
         row({ o }, kIcoOpacity);
@@ -459,6 +451,31 @@ void Window::BuildControls() {
         linkCard(P, L"Animation effects", L"Windows' own switch, under Accessibility \u203A Visual effects", 0xE7F8,
                  L"ms-settings:easeofaccess-visualeffects");
         linkCard(P, L"Power and battery", L"Energy Saver and battery saver", 0xE83F, L"ms-settings:powersleep");
+    }
+
+    // Weather > Weather line
+    {
+        const int P = kSubBase + kSubWeatherLine;
+        row({ add(Kind::Toggle, P, L"ShowWeather", L"Show the weather line",
+                  L"Temperature and today's high and low, under the clock") }, kIcoCloud);
+        header(P, L"Rain");
+        const int r = slider(P, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
+                             0, 100, 5, 10, L" %");
+        ctls[r].dependsOn = L"ShowWeather";
+        row({ r }, 0xE753);
+        header(P, L"Extras, each shown only when it matters");
+        const struct { const wchar_t *key, *label, *desc; wchar_t icon; } kExtras[] = {
+            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off", 0xE9CA },
+            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from", 0xEBE7 },
+            { L"UV", L"UV index", L"When it is high", 0xE706 },
+            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D", 0xE9F3 },
+            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away", 0xE708 },
+        };
+        for (auto& e : kExtras) {
+            const int i = add(Kind::Toggle, P, e.key, e.label, e.desc);
+            ctls[i].dependsOn = L"ShowWeather";
+            row({ i }, e.icon);
+        }
     }
 
     // Now playing
@@ -628,7 +645,7 @@ void Window::BuildControls() {
         header(d, L"Effects");
         toggle(L"DebugEffectsEverywhere", L"Effects on every monitor", L"Treats Weather effects as on for every clock", 0xE7F4);
         const int w = add(Kind::Combo, d, L"DebugWeatherCode", L"Simulate weather",
-                          L"Goes through the same mapping as the real weather; Effect on the Weather page still wins");
+                          L"Goes through the same mapping as the real weather, and wins over Weather \u203A Effects \u203A Effect");
         ctls[w].boxWidth = 260;
         ctls[w].options.push_back({ L"", L"The real weather" });
         static const struct { const wchar_t *code, *name; } kCodes[] = {
@@ -643,6 +660,7 @@ void Window::BuildControls() {
         };
         for (auto& k : kCodes) ctls[w].options.push_back({ k.code, std::wstring(k.code) + L" " + k.name });
         row({ w }, 0xE753);
+        note(d, L"", kDebugForced);
         {
             const int on = add(Kind::Toggle, d, L"DebugWindOn", L"Override wind", L"Uses the wind below instead of the real one");
             expander(d, { on }, 0xE8AB, L"");
@@ -1923,6 +1941,27 @@ void Window::LayoutPage(Page& p) {
                 text = L"The same switches as in the tray menu.";
                 if (!spec.empty() && _wcsicmp(spec.c_str(), L"all") != 0)
                     text += L" Monitor=" + spec + L" in Overlook.ini picks which monitors are listed.";
+            } else if (it.noteKind == kEffectForced || it.noteKind == kDebugForced) {
+                // A forced effect, by its name in the Effect list; and the debug menu's simulated weather.
+                std::wstring force, sim, name;
+                bool on = false, debug = false;
+                for (auto& c : ctls) {
+                    if (c.key == L"WeatherEffectsForce") {
+                        force = Trim(c.value);
+                        for (auto& o : c.options) if (!force.empty() && _wcsicmp(o.value.c_str(), force.c_str()) == 0) name = o.label;
+                    } else if (c.key == L"DebugWeatherCode") sim = Trim(c.value);
+                    else if (c.key == L"WeatherEffects") on = ParseBool(c.value, ParseBool(c.defValue, false));
+                    else if (c.key == L"DebugMode") debug = ParseBool(c.value, false);
+                }
+                text.clear();
+                if (!name.empty() && on && it.noteKind == kEffectForced)
+                    text = debug && !sim.empty()
+                        ? L"Forced: " + name + L". While debug mode is on, Simulate weather on the Debug page shows instead."
+                        : L"Forced: the clock shows " + name + L" and ignores the real weather, until Effect is set back to "
+                          L"The real weather. The clock says so under its text.";
+                else if (!name.empty() && sim.empty() && it.noteKind == kDebugForced)
+                    text = L"Weather › Effects has Effect set to " + name + L", so that is what shows. Pick a weather here "
+                           L"to try another one, or set Effect back to The real weather.";
             }
             if (it.noteKind == kAbout) {   // app tile, name, version and what it is
                 it.rc = { x0 + 2, y, x1, y + 64 };
@@ -1943,6 +1982,14 @@ void Window::LayoutPage(Page& p) {
                                                 (size_t)(&it - p.items.data())));
             it.note = it.noteKind == kStatic ? it.note : text;
             if (text.empty()) continue;
+            if (it.noteKind == kEffectForced || it.noteKind == kDebugForced) {   // a caution box: glyph, then the text
+                const float th = TextHeight(dw_.Get(), text, caption_.Get(), x1 - x0 - kCautionText - kPad);
+                y -= kCardGap - 4;   // (tucked under the row it is about)
+                it.rc = { x0, y, x1, y + th + 20 };
+                y += th + 20 + 12;
+                first = false;
+                continue;
+            }
             const float th = TextHeight(dw_.Get(), text, caption_.Get(), x1 - x0 - 4);
             it.rc = { x0 + 2, y, x1, y + th };
             y += th + 10;
@@ -2390,6 +2437,18 @@ void Window::DrawContent() {
             continue;
         }
         if (it.noteKind == kPreview) { DrawPreview(r); continue; }
+        if (it.ctls.empty() && (it.noteKind == kEffectForced || it.noteKind == kDebugForced)) {
+            // Windows' caution colours, as the DEBUG MODE badge: a forced effect is easy to forget.
+            const D2D1_COLOR_F fg = t_.contrast ? t_.text : t_.dark ? Rgb(252, 225, 0) : Rgb(157, 93, 0);
+            const D2D1_COLOR_F bg = t_.contrast ? t_.bg : t_.dark ? Rgb(67, 53, 25) : Rgb(255, 244, 206);
+            FillRound(r, 6, bg);
+            StrokeRound(r, 6, fg);
+            const wchar_t warn[2] = { 0xE7BA, 0 };
+            DrawText(warn, iconSmall_.Get(), { r.left + 16, r.top + 10, r.left + 32, r.top + 30 }, fg);
+            DrawText(it.note, caption_.Get(), { r.left + kCautionText, r.top + 10, r.right - kPad, r.bottom - 10 }, t_.text,
+                     DWRITE_TEXT_ALIGNMENT_LEADING, false);
+            continue;
+        }
         if (it.ctls.empty()) {
             if (it.inExp)   // a paragraph inside an expander
                 DrawText(it.note, caption_.Get(), { r.left + kIconCol, r.top + 12, r.right - kPad, r.bottom - 12 }, t_.text2,
@@ -3814,6 +3873,9 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"about", 6, false, false, true, -1, -1, false },        { L"debug", 7, false, true, false, -1, -1, false },
         { L"clock-monitor2", 0, true, false, false, -1, -1, false }, { L"look-monitor2", 1, true, false, false, -1, -1, false },
         { L"weather-effects", 2, false, false, false, -1, kSubWeatherEffects, false },
+        { L"weather-line", 2, false, false, false, -1, kSubWeatherLine, false },
+        { L"weather-effects-forced", 2, false, false, false, -1, kSubWeatherEffects, false },
+        { L"debug-forced", 7, false, true, false, -1, -1, false },
         { L"weather-collapsed", 2, false, false, false, 0, -1, false },
         { L"weather-expanded", 2, false, false, false, 1, -1, false },
         { L"weather-monitor2", 2, true, false, false, -1, -1, false },
@@ -3832,6 +3894,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         d.Set(L"Clock", L"WeatherEffects", L"1");
         d.Set(L"Clock", L"NowPlaying", L"1");
         if (job.debug) d.Set(L"Clock", L"DebugMode", L"1");
+        if (wcsstr(job.name, L"-forced")) d.Set(L"Clock", L"WeatherEffectsForce", L"thunder");   // the caution notes
         d.Set(L"Monitor 2", L"Hour24", L"0");
         d.Set(L"Monitor 2", L"Opacity", L"60");
         d.Set(L"Monitor 2", L"Tint", L"30");
