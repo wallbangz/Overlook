@@ -13,6 +13,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 - **The tray menu is shorter**: Hide clocks and the monitor checkboxes, Settings…, Refresh weather and Exit. **Edit settings file**, **Open folder** and **Start with Windows** moved out of it (they are in the settings window: **More settings in Overlook.ini**, Settings › About and Settings › Clock), and **Reload settings** is gone because saved .ini edits already apply by themselves. A monitor's resolution is shown only when two monitors share a name. Its rows are roomier, drawn in the Windows 11 style (a rounded highlight) in the taskbar's light or dark theme. Nothing in `Overlook.ini` changes.
 
+### Fixed
+- Now playing: a track title with brackets inside brackets, such as `(feat. … (Remix))`, no longer keeps a stray `)`, and a `(feat. …)` inside a kept group, such as `(Live (feat. …))`, is removed.
+
 ### Accessibility
 - Settings window: open drop-down lists are read by screen readers, links are named after their card, a monitor's own values are announced, **Reset** follows its setting in the Tab order, page and section changes are announced, and sliders read their value with its unit.
 

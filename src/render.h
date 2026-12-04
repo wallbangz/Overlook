@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <deque>
 #include <string>
 #include <vector>
 #include <wrl/client.h>
@@ -190,7 +191,7 @@ private:
     struct PreviewCache { std::wstring key; BackdropImage img; };   // RenderPreview: the wallpaper as drawn last time
     PreviewCache previewCache_;
     struct Image { std::wstring path; UINT w = 0, h = 0; std::vector<BYTE> px; };   // decoded, PBGRA
-    std::vector<Image> images_;   // --preview / --demo backgrounds
+    std::deque<Image> images_;   // --preview / --demo backgrounds (a deque: DecodeImage's pointers stay valid)
     const Image* DecodeImage(const std::wstring& path);
     bool SavePng(ID2D1Bitmap1* target, UINT W, UINT H, float dpi, const std::wstring& path);   // opaque image
     // One composition target per clock window (one window per monitor).

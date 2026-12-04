@@ -55,10 +55,10 @@ bool SameRect(const RECT& a, const RECT& b) {
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }
 
-LONG Overlap(const RECT& a, const RECT& b) {
+LONGLONG Overlap(const RECT& a, const RECT& b) {
     RECT r;
     if (!IntersectRect(&r, &a, &b)) return 0;
-    return (r.right - r.left) * (r.bottom - r.top);
+    return (LONGLONG)(r.right - r.left) * (r.bottom - r.top);
 }
 
 bool FileInfo(const std::wstring& path, FILETIME& mtime, ULONGLONG& size) {
@@ -93,7 +93,7 @@ bool Resolve(const RECT& monitorRect, ResolvedWallpaper& out) {
     dw->GetMonitorDevicePathCount(&count);
 
     int best = -1;
-    LONG bestOverlap = 0;
+    LONGLONG bestOverlap = 0;
     bool exact = false;
     std::wstring bestId;
     RECT bestRect{};
@@ -111,7 +111,7 @@ bool Resolve(const RECT& monitorRect, ResolvedWallpaper& out) {
                 if (SameRect(r, monitorRect)) {
                     exact = true; best = (int)i; bestId = id; bestRect = r;
                 } else {
-                    LONG ov = Overlap(r, monitorRect);
+                    LONGLONG ov = Overlap(r, monitorRect);
                     if (ov > bestOverlap) { bestOverlap = ov; best = (int)i; bestId = id; bestRect = r; }
                 }
             }

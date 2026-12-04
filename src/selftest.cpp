@@ -436,6 +436,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
                               L"Die With A Smile (with Bruno Mars)", L"Bohemian Rhapsody - Remastered 2011",
                               L"Here Comes The Sun (2019 Mix) [Remastered]", L"Shape of You (Acoustic)",
                               L"Levitating (feat. DaBaby) (Remix)", L"Time (Live)", L"(Sittin' On) The Dock of the Bay",
+                              L"Lights (feat. Guest (Remix))", L"Lights (Live (feat. Guest))",
                               L"[feat. Only]" })
         report += L"    \"" + std::wstring(t) + L"\"  ->  \"" + CleanTrackTitle(t) + L"\"\r\n";
     report += L"\r\n";

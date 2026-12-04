@@ -191,15 +191,19 @@ std::wstring CleanTrackTitle(const std::wstring& title) {
     for (size_t from = 0;;) {
         const size_t open = t.find_first_of(L"([", from);
         if (open == std::wstring::npos) break;
-        const size_t close = t.find(t[open] == L'(' ? L')' : L']', open + 1);
-        if (close == std::wstring::npos) break;
-        if (crowds(t.substr(open + 1, close - open - 1))) {
+        const wchar_t oc = t[open], cc = oc == L'(' ? L')' : L']';
+        size_t close = std::wstring::npos;
+        for (size_t k = open + 1, depth = 1; k < t.size(); ++k) {   // the matching bracket, past nested ones
+            if (t[k] == oc) ++depth;
+            else if (t[k] == cc && --depth == 0) { close = k; break; }
+        }
+        if (close != std::wstring::npos && crowds(t.substr(open + 1, close - open - 1))) {
             size_t start = open;
             while (start > 0 && iswspace(t[start - 1])) --start;   // with the space before it
             t.erase(start, close + 1 - start);
             from = start;
         } else {
-            from = close + 1;
+            from = open + 1;   // kept (or unclosed): look at the groups inside it
         }
     }
     // Spotify-style " - 2011 Remaster" / " - Remastered 2009" suffixes.
