@@ -1,0 +1,90 @@
+#pragma once
+// What the parts of the app (main.cpp, tools.cpp ...) share: the clock windows, their frames and the
+// globals they all use. main.cpp owns these; the definitions are there.
+#include <windows.h>
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+#include "settings.h"
+#include "desktop.h"
+#include "render.h"
+#include "wallpaper.h"
+
+namespace app {
+
+// What is on screen (or, during a transition, what we are moving to).
+struct Shown {
+    FrameLayout lay;          // kept so this frame can be re-drawn piecewise for the next transition
+    ComPtr<ID2D1Bitmap1> bmp;
+    RECT rc{};                // screen px of the frame
+    RECT win{};               // window rect it was shown in (its monitor)
+    HWND hwnd = nullptr;
+    COLORREF color = 0;
+    bool dark = false;
+    std::wstring key;         // date|colour|time: what the frame says
+    std::wstring dateKey;     // date|colour: if equal in both frames, the date pixels are identical on screen
+    std::wstring weatherKey;  // weather line|colour: same idea for the weather line
+    std::wstring mediaKey;    // now-playing line|colour
+};
+
+// One clock per monitor: its own window (a child of the desktop), settings and frame.
+struct Clock {
+    MonitorInfo mon;
+    Settings s;               // [Clock] plus the [Monitor ...] sections that name this monitor
+    HWND hwnd = nullptr;
+    RECT winRc{};             // the window's rect, screen px (its whole monitor)
+    Shown cur;
+    bool animating = false;
+    int darkState = -1;       // auto-contrast choice so far (-1 none, 0 light, 1 dark text), for hysteresis
+    // Screensaver only: the backdrop is the monitor's wallpaper, darkened by wallDim (0..1). The wallpaper
+    // lives in the monitor's real rect; in the preview that rect is drawn wallK times its size, its top
+    // at wallShiftY, inside mon.rc (the preview's client area).
+    bool wall = false;
+    WallpaperInfo wallScene;   // what was drawn (the colour is sampled from this, not the current wallpaper)
+    double wallDim = 0, wallK = 1;
+    int wallShiftY = 0;
+    RECT wallRc{};
+    std::wstring fxKey;      // weatherfx::Describe of the effect shown ("" = none built yet)
+    bool fxHidden = false;   // its effect layer is out of the tree while a window covers the monitor
+    std::wstring fxBlocked;   // why its effect is paused ("" = it may run), for the log
+};
+
+// A monitor that should show a clock, with its settings.
+struct Wanted { MonitorInfo mon; Settings s; std::wstring id; bool trayHidden = false; };
+
+// A transition's layers, as StartTransition builds them. --demo: StartTransition hands its layers here
+// instead of to the compositor.
+struct Capture {
+    std::vector<ClockRenderer::AnimLayer> layers;
+    std::vector<ComPtr<ID2D1Bitmap1>> keep;
+    double seconds = 0, alpha = 1;
+};
+
+extern Settings g_s;          // [Clock]: app-wide keys and the defaults for every monitor
+extern ClockRenderer g_r;
+extern double g_fadeMs;       // > 0: the duration of the transitions being started
+extern Capture* g_capture;    // set: StartTransition captures into it instead of animating
+
+std::wstring FormatTime(const SYSTEMTIME& t, const Settings& s);
+std::wstring FormatDate(const SYSTEMTIME& t, const Settings& s);
+std::vector<Wanted> WantedClocks(bool includeHidden = false);
+bool StartTransition(Clock& c, const Shown& from);
+
+// The length VerticalPosition is a percentage of: the monitor's shorter side. That is its height on a
+// landscape screen, and its width on a portrait one, so the clock sits as far from the top as on a
+// landscape screen of the same size instead of almost twice as far down.
+inline int PositionBase(int monW, int monH) { return std::min(monW, monH); }
+
+// The text colour over the wallpaper, and the legibility boost (main.cpp has the details).
+void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark,
+                  double dim = 0, const WallpaperInfo* scene = nullptr);
+void ApplyLegibility(const Settings& s, double need, FrameLayout& f);
+double LegibleChoice(const Settings& s, const WallpaperSample& ws, COLORREF& color, bool& dark);
+double LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout& lay, POINT pos, COLORREF& color, bool& dark);
+
+}  // namespace app
+
+// The command-line tools (tools.cpp).
+int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride);
+int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& lightBg);
