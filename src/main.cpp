@@ -26,7 +26,7 @@
 #include "../res/resource.h"
 #include "update.h"
 
-namespace {
+namespace app {
 
 const wchar_t kCtlClass[]   = L"OverlookController";
 const wchar_t kClockClass[] = L"OverlookClock";
@@ -1085,7 +1085,10 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false) {
     return p;
 }
 
-}  // namespace
+}  // namespace app
+
+// The code outside the namespace (the tools, the screensaver's entry points, wWinMain) uses it too.
+using namespace app;
 
 // The debug menu's "Copy report": what the effects are doing on this PC, as plain text for a
 // GitHub issue. No city, wallpaper, track or path in it (settingsui.h declares it).
@@ -1144,7 +1147,7 @@ std::wstring EffectsReport() {
     return out;
 }
 
-namespace {
+namespace app {
 
 // Builds, swaps or removes each clock's effect when what it should show has changed.
 void UpdateEffects() {
@@ -1925,7 +1928,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-}  // namespace
+}  // namespace app
 
 // --preview <folder>: each monitor's clock drawn over its wallpaper, as set now and with
 // macOS-like proportions (everything 15% larger, the date's capitals at 9.5% of the screen
@@ -2198,7 +2201,7 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
 // Each monitor gets a black, topmost window; the monitors in the Monitor= set show the clock in
 // their own settings, centred and drifting slowly (burn-in care for screens left on for hours).
 // Any key, click or real mouse move ends it. "On resume, display logon screen" is Windows' own.
-namespace {
+namespace app {
 
 const UINT_PTR kSaverMinuteTimer = 2;   // on the first window (kAnimTimer is 1, on each)
 const int kSaverMouseSlack = 10;        // px the pointer may wander (jitter) before it counts
@@ -2544,7 +2547,7 @@ int SaverConfigure() {
     return 0;
 }
 
-}  // namespace
+}  // namespace app
 
 // mode: 's' (run) or 'p' (preview inside `parent`).
 int RunScreensaver(wchar_t mode, HWND parent) {
