@@ -173,7 +173,9 @@ bool Resolve(const RECT& monitorRect, ResolvedWallpaper& out) {
 }
 
 bool Decode(const std::wstring& path, Cache& c) {
-    static ComPtr<IWICImagingFactory> wic;   // one for the process (the UI thread decodes; ExitProcess ends it)
+    // One for the process, never released: a static ComPtr would release it at exit, after the
+    // command-line tools' CoUninitialize, and crash there.
+    static IWICImagingFactory* wic = nullptr;
     HRESULT hr = S_OK;
     if (!wic) hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
     if (FAILED(hr)) return false;

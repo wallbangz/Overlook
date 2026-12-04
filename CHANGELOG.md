@@ -4,6 +4,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Fixed
+- `--preview` no longer crashes as it exits (its PNGs were written, but it ended with an error code).
+
 ## [0.5.0-beta.1] - 2026-12-04
 
 A beta of the screensaver and the restyled settings window. Settings from 0.4.0 carry over unchanged.
