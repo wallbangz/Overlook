@@ -44,6 +44,8 @@ struct UpdateStatus {
 void UpdateInit(bool enabled, bool beta);
 // A day since the last successful check, or never checked, or the channel changed.
 bool UpdateDue(bool beta);
+// How long until UpdateDue turns true, in ms (0 = due now).
+ULONGLONG UpdateDueInMs(bool beta);
 // Starts a check on a worker thread unless one is running; posts msg to notify (wParam 1 = the
 // check succeeded) when it ends. Thread-safe state is in UpdateCurrent().
 bool UpdateCheckAsync(HWND notify, UINT msg, bool beta);

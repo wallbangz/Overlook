@@ -110,10 +110,20 @@ void Refresh() {
             // The app itself answers this, and .get() would wait for ever on one that hangs: the
             // watcher would freeze, and MediaWatchStop with it. Wait up to 2 s instead, and leave
             // the line as it was if the app doesn't answer; its next event asks again.
+            // The answer sets an event, so the line updates as soon as it comes (polling every
+            // 50 ms used to add up to 50 ms to every track change). A late answer to an earlier,
+            // abandoned request may set it too: the status is checked again, so that only costs a loop.
+            static HANDLE answered = CreateEventW(nullptr, FALSE, FALSE, nullptr);   // auto-reset, for the process
             auto op = best.TryGetMediaPropertiesAsync();
+            if (answered) op.Completed([](auto&&, auto&&) { SetEvent(answered); });
             const ULONGLONG deadline = GetTickCount64() + 2000;
-            while (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started && GetTickCount64() < deadline)
-                if (StopRequested(50)) { op.Cancel(); return; }
+            while (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
+                const ULONGLONG now = GetTickCount64();
+                if (now >= deadline) break;
+                if (!answered) { if (StopRequested(50)) { op.Cancel(); return; } continue; }
+                const HANDLE h[2] = { g_stopEvt, answered };
+                if (WaitForMultipleObjects(2, h, FALSE, (DWORD)(deadline - now)) == WAIT_OBJECT_0) { op.Cancel(); return; }
+            }
             if (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
                 op.Cancel();
                 Log(L"media: %s did not answer in 2 s", Private(n.app).c_str());

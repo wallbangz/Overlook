@@ -15,6 +15,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **Weather effects use much less GPU.** Each cloud (also the clouds over rain, snow and storms) is drawn once as one picture instead of as dozens of overlapping soft discs, so Windows composes a few dozen images per frame rather than hundreds. Behind a maximised window an effect is now kept and fades back in when the window goes, instead of being freed and built again each time.
 - Changing a setting no longer decodes every monitor's wallpaper again, and the clock asks Windows which wallpaper is shown only when it may have changed (and every few minutes) instead of several times a minute.
 - One settings change reads `Overlook.ini` and lists the monitors once or twice instead of about eight times.
+- With weather effects on, Overlook watches windows and power only while the sky has an effect: on a clear day it no longer wakes for every window change. Now playing updates as soon as the app answers (it used to wait up to 50 ms more), and the update check wakes when a check falls due instead of every hour.
 - Screensaver: about 33 MB less memory per 4K monitor (no GDI copy of each full-screen window), and a wallpaper backdrop that needs no resizing is drawn as a plain copy.
 
 ### Fixed

@@ -965,11 +965,9 @@ const wchar_t* FxBlockedReason(const Clock& c, bool ignoreCover = false) {
     return nullptr;
 }
 
-weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false) {
-    weatherfx::Params p;
-    const Settings& s = c.s;
-    if (!s.weatherEffects || FxBlockedReason(c, ignoreCover)) return p;
-    WeatherReading wr;
+// The reading the effects follow: false if there is none, or it is older than 2 hours (wr is then
+// whatever was read). The debug menu's simulated weather counts as a fresh reading.
+bool FxReading(WeatherReading& wr) {
     bool have = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     if (have) {   // a reading older than 2 hours no longer says what the sky is doing
         FILETIME now; GetSystemTimeAsFileTime(&now);
@@ -985,6 +983,27 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false) {
         wr.code = g_s.debugWeatherCode;
         have = true;
     }
+    return have;
+}
+
+// Whether a clock with these settings would show an effect now, whatever pauses it (the cover
+// and power watch is only needed then: on a clear day it would wake for every window change).
+bool FxWouldShow(const Settings& s) {
+    if (!s.weatherEffects) return false;
+    WeatherReading wr;
+    const bool have = FxReading(wr);
+    weatherfx::Params p;
+    FxKindFor(s, have ? &wr : nullptr, p);
+    return p.kind != weatherfx::Kind::None;
+}
+
+weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false) {
+    weatherfx::Params p;
+    const Settings& s = c.s;
+    if (!s.weatherEffects || FxBlockedReason(c, ignoreCover)) return p;
+    WeatherReading wr;
+    const bool have = FxReading(wr);
+    const bool dbg = g_s.debugMode;
     FxKindFor(s, have ? &wr : nullptr, p);
     if (p.kind == weatherfx::Kind::None) return p;
     p.width = c.mon.rc.right - c.mon.rc.left;
@@ -1283,7 +1302,8 @@ void StopFxWatch() {
 }
 
 void UpdateFxWatch() {
-    const bool want = AnyClockWants(&Settings::weatherEffects);
+    bool want = false;
+    for (const Wanted& w : WantedClocks()) want = want || FxWouldShow(w.s);
     if (!want) { StopFxWatch(); return; }
     if (g_fxWatching) {
         UpdateCoverage();   // monitors may have come, gone or moved (RenderAll follows in Refresh)
@@ -1684,10 +1704,15 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(hwnd, TIMER_ATTACH);
             EnsureAttached();
             break;
-        case TIMER_UPDATE:   // hourly: check if a day has passed (not while nothing is visible)
-            ScheduleUpdates(kUpdateEveryMs);
+        case TIMER_UPDATE: {   // a day has passed since the last check (not while nothing is visible)
             if (g_s.checkForUpdates && !Paused() && UpdateDue(g_s.updateBeta)) CheckUpdatesNow();
+            // Next look: when the next check falls due, not every hour just to find it isn't. At least an
+            // hour (a check that is running, failed, or waits for the screen to come back), and at most
+            // 6 hours (a timer stands still while the PC sleeps).
+            const ULONGLONG wait = UpdateDueInMs(g_s.updateBeta);
+            ScheduleUpdates((UINT)std::clamp<ULONGLONG>(wait, kUpdateEveryMs, 6ull * kUpdateEveryMs));
             break;
+        }
         case TIMER_HEALTH:
             KillTimer(hwnd, TIMER_HEALTH);
             if (!Attached()) { Log(L"health check: re-attaching"); EnsureAttached(); }
@@ -1758,6 +1783,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             Log(L"weather: failed (%s), retrying in %u min", PrivateIn(WeatherLastError(), g_s.weatherCity).c_str(), delay);
             SetTimer(hwnd, TIMER_WEATHER, delay * 60 * 1000, nullptr);
         }
+        UpdateFxWatch();   // a sky that now has an effect needs the cover watch (a clear one doesn't)
         RenderAll(true);   // fades in the new reading (or hides a stale one)
         return 0;
     }

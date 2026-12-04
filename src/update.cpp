@@ -320,6 +320,12 @@ bool UpdateDue(bool beta) {
     return DueAt(CacheTicks(), NowTicks());
 }
 
+ULONGLONG UpdateDueInMs(bool beta) {
+    if (UpdateDue(beta)) return 0;
+    const ULONGLONG checked = CacheTicks(), now = NowTicks();
+    return (checked + kDayTicks - now) / 10000;   // FILETIME ticks are 100 ns
+}
+
 bool UpdateCheckAsync(HWND notify, UINT msg, bool beta) {
     bool expected = false;
     if (!g_busy.compare_exchange_strong(expected, true)) return false;
