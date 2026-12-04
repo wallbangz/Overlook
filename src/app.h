@@ -10,8 +10,16 @@
 #include "desktop.h"
 #include "render.h"
 #include "wallpaper.h"
+#include "weatherfx.h"
 
 namespace app {
+
+const wchar_t kCtlClass[]   = L"OverlookController";
+const wchar_t kClockClass[] = L"OverlookClock";
+const wchar_t kSaverClass[] = L"OverlookSaver";   // the screensaver's windows (Overlook.scr)
+// Overlook.scr sets this event as it starts and ends: an idle start comes without a foreground change,
+// and on its own desktop the screensaver can't find the clock's window to post to it.
+const wchar_t kSaverEventName[] = L"Local\\Overlook.Screensaver";
 
 // On the controller window (g_ctl).
 enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,
@@ -82,6 +90,22 @@ std::wstring FormatDate(const SYSTEMTIME& t, const Settings& s);
 std::vector<Wanted> WantedClocks(bool includeHidden = false);
 Clock* ClockFor(HWND hwnd);   // the clock with that window, or nullptr
 HWND SlotAbove(size_t i);     // the window clock i sits directly below
+
+bool Paused();                // every display off, or the session locked: nothing is visible
+bool AnyAnimating();          // a clock's transition is running
+void TrimMemory();            // hand the working set's pages back (idle until the next frame)
+bool DebugSimulating();       // the debug menu's Simulate weather is on
+std::wstring WindowsVersion();   // "major.minor.build.UBR", as winver shows it
+
+// fxwatch.cpp: the weather effects, and pausing them when nobody would see them.
+extern bool g_fxWatching;     // the coverage and power watch is on (some clock wants effects)
+const UINT kCoverDebounceMs = 250;
+void UpdateEffects();         // builds, swaps or removes each clock's effect as needed
+weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false);
+void UpdateFxWatch();         // starts or stops the watch as the clocks' settings want
+void StopFxWatch();
+bool UpdateCoverage();        // re-checks which monitors are covered; true if that changed
+bool FxPowerChanged(const POWERBROADCAST_SETTING& p);   // true if it was one of ours and changed
 
 // desktopwatch.cpp: Explorer's window events on the desktop, to keep the clocks in their slot and to
 // notice a new wallpaper layer.
