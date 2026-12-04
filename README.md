@@ -33,7 +33,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 1. Download `Overlook.zip` from [Releases](../../releases) and unzip it to a folder you'll keep, e.g. `%LOCALAPPDATA%\Overlook`. What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 2. Run `Overlook.exe`. It isn't code-signed yet, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
-3. To start it with Windows, tick **Start with Windows** in its tray menu.
+3. To start it with Windows, turn on **Start with Windows** in Settings › Clock.
 4. Optional, the screensaver: open Settings > Screensaver and press **Use as screensaver…**. It copies `Overlook.exe` to `Overlook.scr` in the same folder and opens Screen Saver Settings with Overlook selected; press OK there. (By hand: copy it yourself, right-click `Overlook.scr` and choose **Install**.) The copy is refreshed when the clock starts, so updates reach it. It uses the clock's settings. To have Windows lock the PC when the screensaver ends, tick **On resume, display logon screen** in Screen Saver Settings.
 
 Needs Windows 11 (x64). To remove it, choose **Exit** in the tray menu and delete the folder.
@@ -59,7 +59,7 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 - **Cards that open:** a switch or list with settings that depend on it opens to show them. **Related settings** at the bottom of a page open Windows' own pages (background, colours, display, screen saver, power). In **Weather › Effects**, go back with the title, Alt+Left, Backspace, Esc or the mouse back button.
 - It uses the Mica backdrop on Windows 11, follows Windows' light and dark mode and high contrast, works from the keyboard, and works with screen readers.
 
-Everything is stored in `Overlook.ini` next to the exe (or in `%APPDATA%\Overlook` if that folder is read-only, such as under Program Files; then edit the copy there, as Settings › About shows). The window edits it in place and keeps your comments. For the less common settings (gaps, letter spacing, shadow detail, thresholds, OpenType features), choose **Edit settings file…** in the tray menu; changes apply as soon as you save. Any setting can be different on one monitor:
+Everything is stored in `Overlook.ini` next to the exe (or in `%APPDATA%\Overlook` if that folder is read-only, such as under Program Files; then edit the copy there, as Settings › About shows). The window edits it in place and keeps your comments. For the less common settings (gaps, letter spacing, shadow detail, thresholds, OpenType features), choose **More settings in Overlook.ini** in the settings window; changes apply as soon as you save. Any setting can be different on one monitor:
 
 ```ini
 [Monitor primary]

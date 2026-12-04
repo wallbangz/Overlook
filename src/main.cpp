@@ -38,8 +38,7 @@ enum : UINT { WM_APP_TRAY = WM_APP + 1, WM_APP_RELOAD, WM_APP_REATTACH, WM_APP_W
 const UINT kWeatherEveryMs = 30 * 60 * 1000;
 // Update check: the first look a short while after start, then an hourly look at whether a day has passed.
 const UINT kUpdateFirstMs = 2 * 60 * 1000, kUpdateEveryMs = 60 * 60 * 1000;
-enum : UINT { ID_RELOAD = 100, ID_EDIT, ID_SETTINGS, ID_FOLDER, ID_AUTOSTART, ID_EXIT, ID_HIDE, ID_WEATHER_NOW, ID_UPDATE,
-              ID_MONITOR = 200 };
+enum : UINT { ID_SETTINGS = 100, ID_EXIT, ID_HIDE, ID_WEATHER_NOW, ID_UPDATE, ID_MONITOR = 200 };
 
 HINSTANCE g_inst;
 HWND g_ctl;
@@ -247,22 +246,19 @@ std::vector<Wanted> WantedClocks(bool includeHidden);
 void AppendMonitorItems(HMENU m);
 
 void ShowTrayMenu() {
+    // Kept short: the settings file, its folder and Start with Windows live in the settings window,
+    // and saved .ini edits apply by themselves (the folder is watched).
     HMENU m = CreatePopupMenu();
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"Overlook");
     if (const UpdateStatus u = UpdateCurrent(); u.newer) {
         const std::wstring tag = u.latest.tag[0] == L'v' || u.latest.tag[0] == L'V' ? L"v" + u.latest.tag.substr(1) : L"v" + u.latest.tag;
         AppendMenuW(m, MF_STRING, ID_UPDATE, (L"Update available: " + tag).c_str());
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     }
-    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | (g_s.hideClocks ? MF_CHECKED : 0), ID_HIDE, L"Hide clocks");
     AppendMonitorItems(m);
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ID_SETTINGS, L"Settings…");
-    AppendMenuW(m, MF_STRING, ID_EDIT, L"Edit settings file…");
-    AppendMenuW(m, MF_STRING, ID_RELOAD, L"Reload settings");
-    AppendMenuW(m, MF_STRING, ID_FOLDER, L"Open folder");
     if (!g_s.weatherCity.empty()) AppendMenuW(m, MF_STRING, ID_WEATHER_NOW, L"Refresh weather");
-    AppendMenuW(m, MF_STRING | (IsAutostartEnabled() ? MF_CHECKED : 0), ID_AUTOSTART, L"Start with Windows");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ID_EXIT, L"Exit");
     POINT pt; GetCursorPos(&pt);
@@ -1344,12 +1340,18 @@ void AppendMonitorItems(HMENU m) {
     bool anyHidden = false;
     for (auto& w : all) anyHidden |= w.trayHidden || !w.s.show;
     if (all.size() < 2 && !anyHidden) return;
+    auto nameOf = [](const MonitorInfo& mon) { return mon.name.empty() ? mon.device : mon.name; };
     for (size_t i = 0; i < all.size(); ++i) {
         const MonitorInfo& mon = all[i].mon;
         const bool inSettings = !all[i].s.show;   // Show=0 in a [Monitor ...] section: edited there, not here
+        // The resolution only tells apart monitors that share a name.
+        bool shared = false;
+        for (size_t j = 0; j < all.size(); ++j)
+            shared |= j != i && _wcsicmp(nameOf(all[j].mon).c_str(), nameOf(mon).c_str()) == 0;
+        wchar_t size[40] = L"";
+        if (shared) swprintf_s(size, L"  (%ld\u00D7%ld)", mon.rc.right - mon.rc.left, mon.rc.bottom - mon.rc.top);
         wchar_t label[200];
-        swprintf_s(label, L"%s  (%ld\u00D7%ld)%s", mon.name.empty() ? mon.device.c_str() : mon.name.c_str(),
-                   mon.rc.right - mon.rc.left, mon.rc.bottom - mon.rc.top, inSettings ? L"  \u2013 Show=0 in settings" : L"");
+        swprintf_s(label, L"%s%s%s", nameOf(mon).c_str(), size, inSettings ? L"  \u2013 Show=0 in settings" : L"");
         g_trayMonitors.push_back({ all[i].id, all[i].trayHidden, inSettings });
         AppendMenuW(m, MF_STRING | (!all[i].trayHidden && !inSettings ? MF_CHECKED : 0) |
                     (g_s.hideClocks || inSettings ? MF_GRAYED : 0), ID_MONITOR + (UINT)i, label);
@@ -1625,18 +1627,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_COMMAND:
         switch (LOWORD(wp)) {
-        case ID_RELOAD: PostMessageW(hwnd, WM_APP_RELOAD, 0, 0); break;
         case ID_SETTINGS: PostMessageW(hwnd, WM_APP_SETTINGS, 0, 0); break;
-        case ID_EDIT:   ShellExecuteW(nullptr, L"open", IniPath().c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
-        case ID_FOLDER: ShellExecuteW(nullptr, L"open", DataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
-        case ID_AUTOSTART: {
-            bool on = !IsAutostartEnabled();
-            SetAutostart(on);
-            SaveBool(L"StartWithWindows", on);
-            g_s.startWithWindows = on;
-            g_iniTime = IniWriteTime();
-            break;
-        }
         case ID_WEATHER_NOW:
             g_weatherFailures = 0;
             if (!g_s.weatherCity.empty()) SetTimer(hwnd, TIMER_WEATHER, kWeatherEveryMs, nullptr);
