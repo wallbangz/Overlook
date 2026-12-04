@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -33,23 +34,37 @@ struct ResolvedWallpaper {
     const wchar_t* source = L"none";
 };
 
-struct Cache {
-    bool valid = false;
-    // key
+// A decoded (downscaled) copy of one file, as it was at one stamp.
+struct Image {
     std::wstring path;
     FILETIME mtime{};
     ULONGLONG size = 0;
-    DESKTOP_WALLPAPER_POSITION pos = DWPOS_FILL;
-    RECT monitor{};
-    COLORREF bg = 0;
-    // data
-    bool hasImage = false;
+    bool ok = false;                    // false: it couldn't be decoded (sampled as the background colour)
     UINT origW = 0, origH = 0;          // full image size
     UINT w = 0, h = 0;                  // decoded (downscaled) size
     std::vector<uint32_t> px;           // 32bppBGR, w*h
 };
+using ImagePtr = std::shared_ptr<const Image>;
 
-std::vector<Cache> g_caches;   // one per monitor (keyed by its rect)
+// What Resolve said for one monitor (keyed by the rect it was asked for), and when.
+struct Resolved { RECT rect{}; ResolvedWallpaper rw; ULONGLONG at = 0; };
+constexpr ULONGLONG kResolveMaxAgeMs = 5 * 60 * 1000;
+
+// Shared by the clock's thread and the wallpaper worker (StartWallpaperWorker); g_lock guards both.
+// The slow parts (asking Explorer, decoding) happen outside it.
+SRWLOCK g_lock = SRWLOCK_INIT;
+std::vector<ImagePtr> g_images;       // decoded files: one per file, shared by the monitors that show it
+std::vector<Resolved> g_resolved;     // what each monitor shows
+bool g_async = false;                 // a worker gathers all this; samples never ask Explorer or decode
+
+struct Shared {   // AcquireSRWLockShared for the scope
+    Shared() { AcquireSRWLockShared(&g_lock); }
+    ~Shared() { ReleaseSRWLockShared(&g_lock); }
+};
+struct Exclusive {
+    Exclusive() { AcquireSRWLockExclusive(&g_lock); }
+    ~Exclusive() { ReleaseSRWLockExclusive(&g_lock); }
+};
 
 bool SameRect(const RECT& a, const RECT& b) {
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
@@ -172,16 +187,9 @@ bool Resolve(const RECT& monitorRect, ResolvedWallpaper& out) {
     return true;
 }
 
-bool Decode(const std::wstring& path, Cache& c) {
-    // One for the process, never released: a static ComPtr would release it at exit, after the
-    // command-line tools' CoUninitialize, and crash there.
-    static IWICImagingFactory* wic = nullptr;
-    HRESULT hr = S_OK;
-    if (!wic) hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
-    if (FAILED(hr)) return false;
-
+bool Decode(IWICImagingFactory* wic, const std::wstring& path, Image& c) {
     ComPtr<IWICBitmapDecoder> dec;
-    hr = wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec);
+    HRESULT hr = wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec);
     if (FAILED(hr)) {
         Log(L"wallpaper: cannot decode %s (0x%08X)", PrivatePath(path, L"wallpaper").c_str(), (unsigned)hr);
         return false;
@@ -251,8 +259,9 @@ double Wrap(double v, double m) {
 }
 
 // Linear colour of the wallpaper at screen point (sx, sy).
-Lin SamplePixel(const Cache& c, const ResolvedWallpaper& rw, double sx, double sy, const Lin& bg, double k) {
-    if (!c.hasImage) return bg;
+Lin SamplePixel(const Image* img, const ResolvedWallpaper& rw, double sx, double sy, const Lin& bg, double k) {
+    if (!img || !img->ok) return bg;
+    const Image& c = *img;
 
     const double iw = c.origW, ih = c.origH;
     const RECT& M = rw.monitor;
@@ -314,93 +323,88 @@ const wchar_t* PosName(DESKTOP_WALLPAPER_POSITION p) {
     }
 }
 
-} // namespace
-
-void InvalidateWallpaperCache() {
-    g_caches.clear();
+// The copy of `path` in g_images: at that stamp, or (mtime nullptr) whichever there is. Call under g_lock.
+ImagePtr FindImage(const std::wstring& path, const FILETIME* mtime, ULONGLONG size) {
+    for (auto& i : g_images)
+        if (i->path == path && (!mtime || (i->size == size && CompareFileTime(&i->mtime, mtime) == 0))) return i;
+    return nullptr;
 }
 
-namespace {
-bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSample& out, double dim);
+// Keeps `img` as the copy of its file (replacing one of an older stamp) and drops the files no monitor
+// shows any more. Call under the exclusive g_lock.
+void StoreImage(const ImagePtr& img) {
+    std::erase_if(g_images, [&](const ImagePtr& i) {
+        if (i->path == img->path) return true;
+        return std::none_of(g_resolved.begin(), g_resolved.end(), [&](const Resolved& r) { return r.rw.path == i->path; });
+    });
+    g_images.push_back(img);
+}
 
-// What Resolve said for each monitor, so a sample doesn't ask Explorer again (a new
-// IDesktopWallpaper and several calls into Explorer each time). Dropped on the wallpaper signals
-// (InvalidateWallpaperInfo) and after a few minutes in case one was missed; the file's stamp is
-// still checked on every use, so a picture rewritten in place is decoded again at once.
-struct Resolved { RECT rect{}; ResolvedWallpaper rw; ULONGLONG at = 0; };
-std::vector<Resolved> g_resolved;
-constexpr ULONGLONG kResolveMaxAgeMs = 5 * 60 * 1000;
+ImagePtr DecodeFile(IWICImagingFactory* wic, const ResolvedWallpaper& rw) {
+    auto img = std::make_shared<Image>();
+    img->path = rw.path; img->mtime = rw.mtime; img->size = rw.size;
+    LARGE_INTEGER f, t0, t1;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t0);
+    img->ok = wic && Decode(wic, rw.path, *img);
+    QueryPerformanceCounter(&t1);
+    Log(L"wallpaper: %s via %s, %ux%u -> %ux%u, mode=%s, decoded in %.1f ms%s",
+        PrivatePath(rw.path, L"wallpaper").c_str(), rw.source, img->origW, img->origH, img->w, img->h, PosName(rw.pos),
+        double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart), g_async ? L" (in the background)" : L"");
+    return img;
+}
 
-bool ResolveCached(const RECT& monitorRect, ResolvedWallpaper& out) {
-    const ULONGLONG now = GetTickCount64();
-    for (auto it = g_resolved.begin(); it != g_resolved.end(); ++it) {
-        if (!SameRect(it->rect, monitorRect)) continue;
-        if (now - it->at < kResolveMaxAgeMs) {
-            out = it->rw;
-            if (out.path.empty() || FileInfo(out.path, out.mtime, out.size)) return true;
-        }
-        g_resolved.erase(it);   // too old, or the file went away: ask again
-        break;
+// The factory for decodes on the calling thread (the tools, the screensaver). One for the process, never
+// released: a static ComPtr would release it at exit, after the command-line tools' CoUninitialize, and
+// crash there.
+IWICImagingFactory* CallerWic() {
+    static IWICImagingFactory* wic = nullptr;
+    if (!wic && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))))
+        wic = nullptr;
+    return wic;
+}
+
+// rw's image, decoded now if no copy is kept (a scene's, rw.size 0: whichever copy of the file there is).
+ImagePtr ImageFor(const ResolvedWallpaper& rw) {
+    if (rw.path.empty()) return nullptr;
+    {
+        Shared l;
+        if (auto i = FindImage(rw.path, rw.size ? &rw.mtime : nullptr, rw.size)) return i;
     }
+    ImagePtr img = DecodeFile(CallerWic(), rw);
+    Exclusive l;
+    StoreImage(img);
+    return img;
+}
+
+bool LookupResolved(const RECT& monitorRect, ResolvedWallpaper& out, ULONGLONG* at = nullptr) {
+    Shared l;
+    for (auto& r : g_resolved)
+        if (SameRect(r.rect, monitorRect)) { out = r.rw; if (at) *at = r.at; return true; }
+    return false;
+}
+
+void StoreResolved(const RECT& monitorRect, const ResolvedWallpaper& rw, ULONGLONG at) {   // under the exclusive g_lock
+    for (auto& r : g_resolved)
+        if (SameRect(r.rect, monitorRect)) { r.rw = rw; r.at = at; return; }
+    g_resolved.push_back({ monitorRect, rw, at });
+}
+
+// Without the worker (the tools, the screensaver): what Resolve said for the monitor, asked again
+// after a few minutes, or when its file went away. The file's stamp is checked on every use, so a
+// picture rewritten in place is decoded again at once.
+bool ResolveCached(const RECT& monitorRect, ResolvedWallpaper& out) {
+    ULONGLONG at = 0;
+    if (LookupResolved(monitorRect, out, &at) && GetTickCount64() - at < kResolveMaxAgeMs &&
+        (out.path.empty() || FileInfo(out.path, out.mtime, out.size)))
+        return true;
     if (!Resolve(monitorRect, out)) return false;
-    g_resolved.push_back({ monitorRect, out, now });
+    Exclusive l;
+    StoreResolved(monitorRect, out, GetTickCount64());
     return true;
 }
-}
 
-void InvalidateWallpaperInfo() {
-    g_resolved.clear();
-}
-
-bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim) {
-    ResolvedWallpaper rw;
-    if (!ResolveCached(monitorRect, rw)) return false;
-    return SampleResolved(rw, region, out, dim);
-}
-
-bool SampleWallpaperScene(const WallpaperInfo& scene, const RECT& region, WallpaperSample& out, double dim) {
-    ResolvedWallpaper rw;   // no file stamp: the image is the one that was drawn, even if the file changes later
-    rw.path = scene.path;
-    rw.pos = (DESKTOP_WALLPAPER_POSITION)scene.position;
-    rw.bg = scene.bg;
-    rw.monitor = scene.monitor;
-    rw.virtualRect = scene.virtualRect;
-    rw.source = L"scene";
-    return SampleResolved(rw, region, out, dim);
-}
-
-namespace {
-bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSample& out, double dim) {
-    auto it = std::find_if(g_caches.begin(), g_caches.end(), [&](const Cache& k) { return SameRect(k.monitor, rw.monitor); });
-    if (it == g_caches.end()) { g_caches.emplace_back(); it = g_caches.end() - 1; }
-    Cache& c = *it;
-    // A scene (size 0: no stamp) matches whatever stamp the cached copy of its file has: otherwise
-    // the settings preview and the clock, sampling the same file in turn, would decode it each time.
-    bool keyMatch = c.valid && c.path == rw.path &&
-                    (rw.size == 0 || (c.size == rw.size && CompareFileTime(&c.mtime, &rw.mtime) == 0)) && c.pos == rw.pos &&
-                    SameRect(c.monitor, rw.monitor) && c.bg == rw.bg;
-
-    if (!keyMatch) {
-        Cache n;
-        n.path = rw.path; n.mtime = rw.mtime; n.size = rw.size;
-        n.pos = rw.pos; n.monitor = rw.monitor; n.bg = rw.bg;
-        if (!rw.path.empty()) {
-            LARGE_INTEGER f, t0, t1;
-            QueryPerformanceFrequency(&f);
-            QueryPerformanceCounter(&t0);
-            n.hasImage = Decode(rw.path, n);
-            QueryPerformanceCounter(&t1);
-            Log(L"wallpaper: %s via %s, %ux%u -> %ux%u, mode=%s, decoded in %.1f ms",
-                PrivatePath(rw.path, L"wallpaper").c_str(), rw.source, n.origW, n.origH, n.w, n.h, PosName(rw.pos),
-                double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart));
-        } else {
-            Log(L"wallpaper: no image, solid colour #%02X%02X%02X",
-                GetRValue(rw.bg), GetGValue(rw.bg), GetBValue(rw.bg));
-        }
-        n.valid = true;
-        c = std::move(n);
-    }
-
+bool SampleWith(const ResolvedWallpaper& rw, const Image* img, const RECT& region, WallpaperSample& out, double dim) {
     const int kCols = 48, kRows = 16;
     double rwid = double(region.right - region.left), rhei = double(region.bottom - region.top);
     if (rwid <= 0 || rhei <= 0) return false;
@@ -414,7 +418,7 @@ bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSa
         double sy = region.top + (y + 0.5) * rhei / kRows;
         for (int x = 0; x < kCols; ++x) {
             double sx = region.left + (x + 0.5) * rwid / kCols;
-            Lin p = SamplePixel(c, rw, sx, sy, bg, k);
+            Lin p = SamplePixel(img, rw, sx, sy, bg, k);
             sum.r += p.r; sum.g += p.g; sum.b += p.b;
             l.push_back(LStar(0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b));
         }
@@ -425,7 +429,226 @@ bool SampleResolved(const ResolvedWallpaper& rw, const RECT& region, WallpaperSa
     SetLightSpread(l, out);
     return true;
 }
-}  // namespace
+
+// ---------------------------------------------------------------- the worker (the clock)
+//
+// Asking Explorer is a call into another process with no timeout, and decoding a large picture takes
+// up to a few hundred ms. The clock's windows are children of Explorer's desktop window, so their
+// thread shares input with it: a stall there would freeze the desktop. So the clock asks a thread of
+// its own, which keeps g_resolved and g_images up to date and posts g_msg when they changed; samples
+// read only what it found.
+
+struct Job {
+    std::vector<RECT> rects;   // the monitors to look at
+    bool fresh = false;        // ask Explorer even if it answered recently
+    ULONGLONG waitUntil = 0;   // keep asking until a monitor's file changes, up to this tick
+    LPARAM tag = 0;            // posted back with the answer
+};
+SRWLOCK g_jobLock = SRWLOCK_INIT;
+Job g_job;                     // asked for and not taken yet (requests merge)
+bool g_stop = false;
+HANDLE g_wake, g_passDone, g_thread;
+HWND g_notify;
+UINT g_msg;
+
+bool Stopping() {
+    AcquireSRWLockShared(&g_jobLock);
+    const bool s = g_stop;
+    ReleaseSRWLockShared(&g_jobLock);
+    return s;
+}
+
+bool SameInfo(const ResolvedWallpaper& a, const ResolvedWallpaper& b) {
+    return a.path == b.path && a.size == b.size && CompareFileTime(&a.mtime, &b.mtime) == 0 && a.pos == b.pos &&
+           a.bg == b.bg && SameRect(a.monitor, b.monitor) && SameRect(a.virtualRect, b.virtualRect);
+}
+
+// One look at the job's monitors: true if what one of them shows changed, or is known for the first
+// time. newName: a monitor's file is now a different one.
+bool Pass(IWICImagingFactory* wic, const Job& job, bool& newName) {
+    bool changed = false;
+    for (const RECT& rect : job.rects) {
+        const ULONGLONG now = GetTickCount64();
+        ResolvedWallpaper old, rw;
+        ULONGLONG at = 0;
+        const bool had = LookupResolved(rect, old, &at);
+        rw = old;
+        bool ask = !had || job.fresh || now - at >= kResolveMaxAgeMs;
+        if (!ask && !rw.path.empty() && !FileInfo(rw.path, rw.mtime, rw.size)) ask = true;   // the file went away
+        if (ask && !Resolve(rect, rw)) continue;   // Explorer can't say now: keep what there is
+        if (!had || rw.path != old.path) newName = true;
+        if (had && SameInfo(rw, old)) {
+            if (ask) { Exclusive l; StoreResolved(rect, rw, now); }
+            continue;
+        }
+        // Decoded before it is stored, so a sample never finds a file without its image.
+        ImagePtr img;
+        if (!rw.path.empty()) {
+            {
+                Shared l;
+                img = FindImage(rw.path, &rw.mtime, rw.size);
+            }
+            if (!img) img = DecodeFile(wic, rw);
+        } else {
+            Log(L"wallpaper: no image, solid colour #%02X%02X%02X", GetRValue(rw.bg), GetGValue(rw.bg), GetBValue(rw.bg));
+        }
+        {
+            Exclusive l;
+            StoreResolved(rect, rw, ask ? now : at);
+            if (img) StoreImage(img);
+        }
+        changed = true;
+    }
+    return changed;
+}
+
+DWORD WINAPI WorkerMain(void*) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ComPtr<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))))
+        Log(L"wallpaper: no WIC factory on the worker");
+    for (;;) {
+        WaitForSingleObject(g_wake, INFINITE);
+        Job job;
+        AcquireSRWLockExclusive(&g_jobLock);
+        const bool stop = g_stop;
+        job = std::move(g_job);
+        g_job = Job();
+        ReleaseSRWLockExclusive(&g_jobLock);
+        if (stop) break;
+        if (job.rects.empty()) continue;
+        bool newName = false;
+        bool changed = Pass(wic.Get(), job, newName);
+        // Windows names the new image a moment after its new wallpaper layer appears: until then, ask again.
+        while (!newName && job.waitUntil && GetTickCount64() < job.waitUntil && !Stopping()) {
+            Sleep(50);
+            Job again = job;
+            again.fresh = true;
+            changed |= Pass(wic.Get(), again, newName);
+        }
+        SetEvent(g_passDone);
+        PostMessageW(g_notify, g_msg, changed ? 1 : 0, job.tag);
+    }
+    wic.Reset();
+    CoUninitialize();
+    return 0;
+}
+
+} // namespace
+
+void InvalidateWallpaperCache() {
+    Exclusive l;
+    g_images.clear();
+}
+
+void InvalidateWallpaperInfo() {
+    if (!g_async) {
+        Exclusive l;
+        g_resolved.clear();
+        return;
+    }
+    // Kept for the samples until the worker has the new answers.
+    std::vector<RECT> rects;
+    {
+        Exclusive l;
+        for (auto& r : g_resolved) { r.at = 0; rects.push_back(r.rect); }
+    }
+    RefreshWallpaper(rects, true);
+}
+
+void StartWallpaperWorker(HWND notify, UINT msg) {
+    if (g_thread) return;
+    g_notify = notify;
+    g_msg = msg;
+    g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_passDone = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_async = true;
+    g_thread = CreateThread(nullptr, 0, WorkerMain, nullptr, 0, nullptr);
+    if (!g_thread) { g_async = false; Log(L"wallpaper: no worker thread (%lu); sampling on the clock's thread", GetLastError()); }
+}
+
+void StopWallpaperWorker() {
+    if (!g_thread) return;
+    AcquireSRWLockExclusive(&g_jobLock);
+    g_stop = true;
+    ReleaseSRWLockExclusive(&g_jobLock);
+    SetEvent(g_wake);
+    // A call into a hung Explorer can't be cut short: wait a moment, then leave it (the process is ending).
+    if (WaitForSingleObject(g_thread, 1000) != WAIT_OBJECT_0) Log(L"wallpaper: the worker is still busy; not waiting");
+    CloseHandle(g_thread);
+    g_thread = nullptr;
+}
+
+void RefreshWallpaper(const std::vector<RECT>& monitors, bool fresh, DWORD waitForNewMs, LPARAM tag) {
+    if (!g_async || monitors.empty()) return;
+    AcquireSRWLockExclusive(&g_jobLock);
+    for (const RECT& m : monitors)
+        if (std::none_of(g_job.rects.begin(), g_job.rects.end(), [&](const RECT& r) { return SameRect(r, m); }))
+            g_job.rects.push_back(m);
+    g_job.fresh = g_job.fresh || fresh;
+    if (waitForNewMs) g_job.waitUntil = (std::max)(g_job.waitUntil, GetTickCount64() + waitForNewMs);
+    g_job.tag |= tag;
+    ReleaseSRWLockExclusive(&g_jobLock);
+    SetEvent(g_wake);
+}
+
+bool WallpaperKnown(const RECT& monitorRect) {
+    if (!g_async) return true;
+    Shared l;
+    for (auto& r : g_resolved)
+        if (SameRect(r.rect, monitorRect)) return r.rw.path.empty() || FindImage(r.rw.path, nullptr, 0);
+    return false;
+}
+
+bool WaitForWallpaper(const std::vector<RECT>& monitors, DWORD timeoutMs) {
+    if (!g_async) return true;
+    RefreshWallpaper(monitors, false);
+    const ULONGLONG end = GetTickCount64() + timeoutMs;
+    for (;;) {
+        if (std::all_of(monitors.begin(), monitors.end(), [](const RECT& m) { return WallpaperKnown(m); })) return true;
+        const ULONGLONG now = GetTickCount64();
+        if (now >= end) return false;
+        WaitForSingleObject(g_passDone, (DWORD)(end - now));
+    }
+}
+
+bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim) {
+    ResolvedWallpaper rw;
+    ImagePtr img;
+    if (g_async) {   // what the worker found; if it hasn't looked at this monitor yet, ask it to
+        if (!LookupResolved(monitorRect, rw)) { RefreshWallpaper({ monitorRect }, false); return false; }
+        if (!rw.path.empty()) {
+            Shared l;
+            img = FindImage(rw.path, nullptr, 0);
+        }
+        if (!rw.path.empty() && !img) return false;
+    } else {
+        if (!ResolveCached(monitorRect, rw)) return false;
+        img = ImageFor(rw);
+    }
+    return SampleWith(rw, img.get(), region, out, dim);
+}
+
+bool SampleWallpaperScene(const WallpaperInfo& scene, const RECT& region, WallpaperSample& out, double dim) {
+    ResolvedWallpaper rw;   // no file stamp: the image is the one that was drawn, even if the file changes later
+    rw.path = scene.path;
+    rw.pos = (DESKTOP_WALLPAPER_POSITION)scene.position;
+    rw.bg = scene.bg;
+    rw.monitor = scene.monitor;
+    rw.virtualRect = scene.virtualRect;
+    rw.source = L"scene";
+    ImagePtr img;
+    if (!rw.path.empty()) {
+        if (g_async) {   // never decoded here: the worker keeps the file the desktop shows
+            Shared l;
+            img = FindImage(rw.path, nullptr, 0);
+        } else {
+            img = ImageFor(rw);
+        }
+        if (!img) return false;
+    }
+    return SampleWith(rw, img.get(), region, out, dim);
+}
 
 double LStar(double Y) {
     return Y > 0.008856 ? 116.0 * std::cbrt(Y) - 16.0 : 903.3 * Y;
@@ -446,7 +669,11 @@ void SetLightSpread(std::vector<double>& l, WallpaperSample& out) {
 
 bool WallpaperScene(const RECT& monitorRect, WallpaperInfo& out) {
     ResolvedWallpaper rw;
-    if (!ResolveCached(monitorRect, rw)) return false;
+    if (g_async) {
+        if (!LookupResolved(monitorRect, rw)) { RefreshWallpaper({ monitorRect }, false); return false; }
+    } else if (!ResolveCached(monitorRect, rw)) {
+        return false;
+    }
     out.path = rw.path;
     out.position = (int)rw.pos;
     out.bg = rw.bg;

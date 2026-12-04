@@ -20,23 +20,44 @@ void SetLightSpread(std::vector<double>& l, WallpaperSample& out);
 // Samples the desktop wallpaper inside `region` (physical screen pixels, PerMonitorV2
 // coordinates) on the monitor whose full rect is `monitorRect`. Honours the wallpaper
 // position mode (fill/fit/stretch/tile/center/span) and the solid background colour.
-// Caches the decoded image; cheap to call every minute.
-// Must be called on a thread with COM initialised. Returns false if it can't tell.
+// Caches the decoded image (one per file, shared by the monitors that show it); cheap to call every
+// minute. Returns false if it can't tell.
+// With the worker running (the clock), it never waits: it answers from what the worker found, and
+// false for a monitor the worker hasn't looked at yet (asking it to). Without it (the tools, the
+// screensaver), it asks Explorer and decodes on the calling thread, which needs COM.
 // dim (0..1): the wallpaper darkened by that much first (sRGB values scaled by 1 - dim), as the
 // screensaver shows it.
 bool SampleWallpaper(const RECT& monitorRect, const RECT& region, WallpaperSample& out, double dim = 0);
 
-// Drops the decoded images. Not needed for a new wallpaper: each sample compares the file, its
-// stamp, position and colour with what was decoded.
+// The clock: a thread of its own asks Explorer what each monitor shows and decodes the pictures (a
+// call into Explorer has no timeout, and the clock's windows share input with the desktop). It posts
+// `msg` to `notify` after each look it was asked for: wParam 1 if what a monitor shows changed (or is
+// known for the first time), lParam the tags of the requests it answers.
+void StartWallpaperWorker(HWND notify, UINT msg);
+void StopWallpaperWorker();   // waits for it at most a second
+// Asks the worker to look at these monitors (requests made before it gets to them merge). fresh: ask
+// Explorer even if it answered recently (a sign the wallpaper changed); otherwise it checks the file's
+// stamp and asks again only every few minutes. waitForNewMs: keep asking, every 50 ms, until a
+// monitor's file is a different one, for up to this long (Windows names a new image a moment after
+// its new wallpaper layer appears).
+void RefreshWallpaper(const std::vector<RECT>& monitors, bool fresh, DWORD waitForNewMs = 0, LPARAM tag = 0);
+// The worker has an answer for the monitor (always true without the worker).
+bool WallpaperKnown(const RECT& monitorRect);
+// Asks for the monitors and waits until they are all known, for at most timeoutMs. False on timeout.
+bool WaitForWallpaper(const std::vector<RECT>& monitors, DWORD timeoutMs);
+
+// Drops the decoded images. Not needed for a new wallpaper: each sample compares the file and its
+// stamp with what was decoded.
 void InvalidateWallpaperCache();
-// Drops what Explorer said each monitor shows (file, position, colour), so the next sample asks
-// again. Call on every sign the wallpaper may have changed (SPI_SETDESKWALLPAPER, a new
-// wallpaper layer, the Themes folder, a display or settings change); it is also re-asked every
-// few minutes.
+// Forgets what Explorer said each monitor shows (file, position, colour), so it is asked again. With
+// the worker, the old answers stay in use until the new ones come. Call on every sign the wallpaper
+// may have changed (SPI_SETDESKWALLPAPER, a new wallpaper layer, the Themes folder, a display or
+// settings change); it is also re-asked every few minutes.
 void InvalidateWallpaperInfo();
 
 // The image the desktop shows on that monitor (empty = solid colour only), its position mode
-// (DESKTOP_WALLPAPER_POSITION) and the colour around it. Needs COM. For --preview.
+// (DESKTOP_WALLPAPER_POSITION) and the colour around it. Like SampleWallpaper, from the worker when it
+// runs, else asked on the calling thread (needs COM). For --preview.
 bool WallpaperFile(const RECT& monitorRect, std::wstring& path, int& position, COLORREF& bg);
 
 // The same plus what drawing it needs: the monitor's rect as the desktop reports it and the union

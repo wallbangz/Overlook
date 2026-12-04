@@ -4,6 +4,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Changed
+- The clock reads and decodes the wallpaper on a thread of its own. Before, decoding a large picture (0.1 to 0.2 s for an 8K one) or a slow answer from Explorer could hold up the desktop's mouse and keyboard for that long, since the clock's windows live inside the desktop. Two monitors showing the same picture now decode it once.
+
 ### Fixed
 - `--preview` no longer crashes as it exits (its PNGs were written, but it ended with an error code).
 

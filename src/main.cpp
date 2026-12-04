@@ -60,7 +60,8 @@ bool g_displayOff, g_locked, g_weatherDue;
 // reports the new image and times it to end with Windows' fade.
 const ULONGLONG kWallpaperFadeMs = 1200;
 ULONGLONG g_wallChangeAt;               // GetTickCount64() of the change being followed, 0 = none
-std::vector<std::wstring> g_wallSeen;   // per clock: the image the colour was last checked against
+const LPARAM kWallpaperSignal = 1;      // RefreshWallpaper tag: asked for on a sign the wallpaper changed
+const DWORD kWallpaperWaitMs = 1500;    // the most a first frame waits for the wallpaper worker
 double g_fadeMs;                        // > 0: the duration of the transitions being started
 double FadeMs(const Settings& s) { return g_fadeMs > 0 ? g_fadeMs : s.transitionMs; }
 HPOWERNOTIFY g_powerNotify;
@@ -530,18 +531,11 @@ void StopAnimation(Clock& c) {
     c.animating = false;
 }
 
-// True if any clock's monitor now shows a different wallpaper image than when last asked.
-bool WallpaperChanged() {
-    bool changed = false;
-    g_wallSeen.resize(g_clocks.size());
-    for (size_t i = 0; i < g_clocks.size(); ++i) {
-        std::wstring path;
-        int position = 0;
-        COLORREF bg = 0;
-        if (!WallpaperFile(g_clocks[i]->mon.rc, path, position, bg)) continue;
-        if (path != g_wallSeen[i]) { g_wallSeen[i] = path; changed = true; }
-    }
-    return changed;
+// The clocks' monitors, for the wallpaper worker.
+std::vector<RECT> ClockRects() {
+    std::vector<RECT> r;
+    for (auto& c : g_clocks) r.push_back(c->mon.rc);
+    return r;
 }
 
 bool AnyAnimating() {
@@ -873,6 +867,12 @@ void Render(size_t i, bool animate) {
 void RenderAll(bool animate = false) {
     if (g_clocks.empty() || Paused()) return;   // drawn when the displays come back
     RefreshSlot();
+    // A monitor the wallpaper worker hasn't looked at yet (at start, after a display change): wait for
+    // it a little, so the first frame has its colour. Bounded: a hung Explorer can't stall the desktop.
+    std::vector<RECT> unknown;
+    for (auto& c : g_clocks) if (!WallpaperKnown(c->mon.rc)) unknown.push_back(c->mon.rc);
+    if (!unknown.empty() && !WaitForWallpaper(unknown, kWallpaperWaitMs))
+        Log(L"wallpaper: no answer within %u ms; drawing without it for now", kWallpaperWaitMs);
     for (size_t i = 0; i < g_clocks.size(); ++i) Render(i, animate);
     UpdateEffects();
     if (!AnyAnimating()) TrimMemory();   // idle until the next minute: hand the pages back
@@ -1115,6 +1115,9 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 break;   // (Refresh schedules the minute)
             }
             if (!Attached()) EnsureAttached();
+            // A picture rewritten in place, or a change no signal reported: the worker checks the files'
+            // stamps, and asks Explorer again every few minutes.
+            RefreshWallpaper(ClockRects(), false);
             // Another app's screensaver, started on idle, comes with no event: look once a minute.
             if (g_fxWatching && UpdateCoverage()) UpdateEffects();
             {
@@ -1143,20 +1146,13 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             FetchWeather();
             break;
-        case TIMER_WALLPAPER: {   // wallpaper changed: re-sample and fade to the new colour
+        case TIMER_WALLPAPER: {   // the wallpaper may have changed: the worker asks Explorer (WM_APP_WALLPAPER)
             KillTimer(hwnd, TIMER_WALLPAPER);
             const ULONGLONG since = g_wallChangeAt ? GetTickCount64() - g_wallChangeAt : kWallpaperFadeMs;
-            // Windows names the new image a moment after its new layer appears: look again shortly.
-            if (g_wallChangeAt && since < 800 && !WallpaperChanged()) { SetTimer(hwnd, TIMER_WALLPAPER, 50, nullptr); break; }
-            if (!g_wallChangeAt) WallpaperChanged();   // (just note what is shown now)
-            g_wallChangeAt = 0;
-            // Ask Explorer again; the image is decoded again only if it is a different one (the
-            // Themes folder also changes for other reasons, and then nothing needs decoding).
-            InvalidateWallpaperInfo();
-            for (auto& c : g_clocks) c->darkState = -1;   // a new wallpaper decides afresh
-            if (since < kWallpaperFadeMs) g_fadeMs = std::max(250.0, (double)(kWallpaperFadeMs - since));
-            RenderAll(true);
-            g_fadeMs = 0;
+            // Windows names the new image a moment after its new layer appears: the worker keeps asking
+            // until then. The image is decoded again only if it is a different one (the Themes folder
+            // also changes for other reasons, and then nothing needs decoding).
+            RefreshWallpaper(ClockRects(), true, g_wallChangeAt && since < 800 ? (DWORD)(800 - since) : 0, kWallpaperSignal);
             break;
         }
         case TIMER_RELOAD: {
@@ -1232,6 +1228,18 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         SettingsWindowReloaded();
         return 0;
+    case WM_APP_WALLPAPER: {   // the wallpaper worker looked (wp: something changed; lp: the requests' tags)
+        const bool signal = (lp & kWallpaperSignal) != 0;
+        if (!wp && !signal) return 0;
+        // After a wallpaper signal: fade to the new colour, timed to end with Windows' own crossfade.
+        const ULONGLONG since = signal && g_wallChangeAt ? GetTickCount64() - g_wallChangeAt : kWallpaperFadeMs;
+        if (signal) g_wallChangeAt = 0;
+        if (wp) for (auto& c : g_clocks) c->darkState = -1;   // a new wallpaper decides afresh
+        if (since < kWallpaperFadeMs) g_fadeMs = std::max(250.0, (double)(kWallpaperFadeMs - since));
+        RenderAll(true);
+        g_fadeMs = 0;
+        return 0;
+    }
     case WM_APP_MEDIA:   // track, playback state or player changed (posted from the media watcher)
         RenderAll(true);
         ScheduleMediaLinger();
@@ -1354,6 +1362,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         CloseSettingsWindow();
         UpdateTray(true);
         MediaWatchStop();
+        StopWallpaperWorker();
         DestroyClocks();
         g_ctl = nullptr;
         PostQuitMessage(0);
@@ -1492,6 +1501,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_ctl = CreateWindowExW(WS_EX_TOOLWINDOW, kCtlClass, L"Overlook", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
     g_msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     ChangeWindowMessageFilterEx(g_ctl, g_msgTaskbarCreated, MSGFLT_ALLOW, nullptr);
+    StartWallpaperWorker(g_ctl, WM_APP_WALLPAPER);   // before the first frame: it waits for the worker's answers
     // Display on/off (sends the current state right away) and lock/unlock: pause while unseen.
     g_powerNotify = RegisterPowerSettingNotification(g_ctl, &kConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
     WTSRegisterSessionNotification(g_ctl, NOTIFY_FOR_THIS_SESSION);

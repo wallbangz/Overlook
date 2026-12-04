@@ -26,7 +26,7 @@ const wchar_t kSaverEventName[] = L"Local\\Overlook.Screensaver";
 enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,
                   TIMER_WEATHER, TIMER_MEDIA, TIMER_COVER, TIMER_UPDATE };
 enum : UINT { WM_APP_TRAY = WM_APP + 1, WM_APP_RELOAD, WM_APP_REATTACH, WM_APP_WEATHER, WM_APP_MEDIA, WM_APP_SETTINGS,
-              WM_APP_UPDATE, WM_APP_COVER };
+              WM_APP_UPDATE, WM_APP_COVER, WM_APP_WALLPAPER };
 
 // What is on screen (or, during a transition, what we are moving to).
 struct Shown {
