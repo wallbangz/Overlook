@@ -13,6 +13,12 @@
 
 namespace app {
 
+// On the controller window (g_ctl).
+enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,
+                  TIMER_WEATHER, TIMER_MEDIA, TIMER_COVER, TIMER_UPDATE };
+enum : UINT { WM_APP_TRAY = WM_APP + 1, WM_APP_RELOAD, WM_APP_REATTACH, WM_APP_WEATHER, WM_APP_MEDIA, WM_APP_SETTINGS,
+              WM_APP_UPDATE, WM_APP_COVER };
+
 // What is on screen (or, during a transition, what we are moving to).
 struct Shown {
     FrameLayout lay;          // kept so this frame can be re-drawn piecewise for the next transition
@@ -61,6 +67,11 @@ struct Capture {
     double seconds = 0, alpha = 1;
 };
 
+extern HWND g_ctl;            // the controller window: timers, tray, app messages
+extern HWND g_clockParent;    // the desktop window the clocks are children of
+extern HWND g_insertAfter;    // sibling the first clock sits directly below (DefView), or HWND_TOP
+extern std::vector<std::unique_ptr<Clock>> g_clocks;   // in z-order: the first sits directly below the icons
+extern ULONGLONG g_wallChangeAt;   // GetTickCount64() of the wallpaper change being followed, 0 = none
 extern Settings g_s;          // [Clock]: app-wide keys and the defaults for every monitor
 extern ClockRenderer g_r;
 extern double g_fadeMs;       // > 0: the duration of the transitions being started
@@ -69,6 +80,13 @@ extern Capture* g_capture;    // set: StartTransition captures into it instead o
 std::wstring FormatTime(const SYSTEMTIME& t, const Settings& s);
 std::wstring FormatDate(const SYSTEMTIME& t, const Settings& s);
 std::vector<Wanted> WantedClocks(bool includeHidden = false);
+Clock* ClockFor(HWND hwnd);   // the clock with that window, or nullptr
+HWND SlotAbove(size_t i);     // the window clock i sits directly below
+
+// desktopwatch.cpp: Explorer's window events on the desktop, to keep the clocks in their slot and to
+// notice a new wallpaper layer.
+void HookDesktop();
+void UnhookDesktop();
 bool StartTransition(Clock& c, const Shown& from);
 
 // The length VerticalPosition is a percentage of: the monitor's shorter side. That is its height on a
