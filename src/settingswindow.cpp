@@ -2139,11 +2139,13 @@ void Window::DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c) {
     auto stroke = [&](ID2D1Geometry* g, float a = 1) { if (g) { tone(a); rt_->DrawGeometry(g, brush_.Get(), w, round.Get()); } };
     auto fill = [&](ID2D1Geometry* g, float a = 1) { if (g) { tone(a); rt_->FillGeometry(g, brush_.Get()); } };
 
-    // Shared parts: the cloud (shifted down by dy) and a screen on its stand.
-    auto cloud = [&](float dy) {
-        auto top = combine(ellipse(7, 10.5f + dy, 2.5f).Get(), ellipse(10.5f, 8 + dy, 3.5f).Get(), D2D1_COMBINE_MODE_UNION);
-        auto right = combine(top.Get(), ellipse(14, 10.5f + dy, 2.5f).Get(), D2D1_COMBINE_MODE_UNION);
-        stroke(combine(right.Get(), rect(7, 10.5f + dy, 14, 13 + dy, 0).Get(), D2D1_COMBINE_MODE_UNION).Get());
+    // Shared parts: the cloud (s times its size about its centre, then shifted down by dy) and a screen on its stand.
+    auto cloud = [&](float dy, float s = 1) {
+        auto X = [&](float v) { return 10.5f + (v - 10.5f) * s; };
+        auto Y = [&](float v) { return 8.75f + (v - 8.75f) * s + dy; };
+        auto top = combine(ellipse(X(7), Y(10.5f), 2.5f * s).Get(), ellipse(X(10.5f), Y(8), 3.5f * s).Get(), D2D1_COMBINE_MODE_UNION);
+        auto right = combine(top.Get(), ellipse(X(14), Y(10.5f), 2.5f * s).Get(), D2D1_COMBINE_MODE_UNION);
+        stroke(combine(right.Get(), rect(X(7), Y(10.5f), X(14), Y(13), 0).Get(), D2D1_COMBINE_MODE_UNION).Get());
     };
     auto screen = [&]() {
         stroke(rect(2.5f, 3.5f, 17.5f, 14.5f, 1.5f).Get());
@@ -2174,8 +2176,8 @@ void Window::DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c) {
         stroke(ellipse(8.5f, 8.5f, 5.5f).Get());
         break;
     }
-    case kIcoCloud:   // the weather line: the cloud alone, centred
-        cloud(2.5f);
+    case kIcoCloud:   // the weather line: the cloud alone, larger and centred
+        cloud(1.25f, 1.3f);
         break;
     case kIcoLightning: {   // the cloud with a bolt under it
         cloud(0);
@@ -2221,13 +2223,13 @@ void Window::DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c) {
         line(15.25f, 10.75f, 14, 12);
         break;
     case kIcoPixelShift:   // a square, and the fainter copy it moves to
-        stroke(rect(6.5f, 6.5f, 15.5f, 15.5f, 1.5f).Get(), 0.45f);
-        stroke(rect(4.5f, 4.5f, 13.5f, 13.5f, 1.5f).Get());
+        stroke(rect(6, 6, 17, 17, 1.5f).Get(), 0.45f);
+        stroke(rect(3, 3, 14, 14, 1.5f).Get());
         break;
     case kIcoBusy: {   // a busy picture (fainter hatching) with the clock solid over it
         const auto in = R(3.5f, 4.5f, 16.5f, 15.5f);
         rt_->PushAxisAlignedClip(in, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        for (float c = 6; c <= 32; c += 3.25f) line(c - 13, 17, c, 4, 1, 0.45f);
+        for (float d = 6; d <= 32; d += 3.25f) line(d - 13, 17, d, 4, 1, 0.45f);
         rt_->PopAxisAlignedClip();
         stroke(rect(2.5f, 3.5f, 17.5f, 16.5f, 1.5f).Get());
         tone(1);
