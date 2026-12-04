@@ -11,6 +11,7 @@
 #include "render.h"
 #include "wallpaper.h"
 #include "weatherfx.h"
+#include "settingswindow.h"
 
 namespace app {
 
@@ -67,6 +68,14 @@ struct Clock {
 // A monitor that should show a clock, with its settings.
 struct Wanted { MonitorInfo mon; Settings s; std::wstring id; bool trayHidden = false; };
 
+// What a frame says, for the log (and, built from it, its keys).
+struct FrameText {
+    std::wstring date, time, weather, media;
+    bool night = false, mediaPaused = false;
+};
+
+const UINT_PTR kAnimTimer = 1;   // set on a clock's own window while its transition runs
+
 // A transition's layers, as StartTransition builds them. --demo: StartTransition hands its layers here
 // instead of to the compositor.
 struct Capture {
@@ -75,6 +84,7 @@ struct Capture {
     double seconds = 0, alpha = 1;
 };
 
+extern HINSTANCE g_inst;
 extern HWND g_ctl;            // the controller window: timers, tray, app messages
 extern HWND g_clockParent;    // the desktop window the clocks are children of
 extern HWND g_insertAfter;    // sibling the first clock sits directly below (DefView), or HWND_TOP
@@ -84,6 +94,7 @@ extern Settings g_s;          // [Clock]: app-wide keys and the defaults for eve
 extern ClockRenderer g_r;
 extern double g_fadeMs;       // > 0: the duration of the transitions being started
 extern Capture* g_capture;    // set: StartTransition captures into it instead of animating
+extern bool g_mediaOn;        // the media watcher runs (some shown clock has NowPlaying=1)
 
 std::wstring FormatTime(const SYSTEMTIME& t, const Settings& s);
 std::wstring FormatDate(const SYSTEMTIME& t, const Settings& s);
@@ -112,6 +123,13 @@ bool FxPowerChanged(const POWERBROADCAST_SETTING& p);   // true if it was one of
 void HookDesktop();
 void UnhookDesktop();
 bool StartTransition(Clock& c, const Shown& from);
+void StopAnimation(Clock& c);
+bool ShowSingle(const Clock& c);   // c.cur, on its own (no transition)
+double FadeMs(const Settings& s);   // the transitions' length now
+bool IsNight(const SYSTEMTIME& now, const Settings& s);   // inside the NightStart..NightEnd span
+std::wstring MediaText(const Settings& s, bool* paused);   // the now-playing line ("" = none)
+// The desktop clock's frame for settings `s0` on `mon`, laid out, placed and coloured, not yet drawn.
+bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, int& darkState, Shown& f, FrameText& tx);
 
 // The length VerticalPosition is a percentage of: the monitor's shorter side. That is its height on a
 // landscape screen, and its width on a portrait one, so the clock sits as far from the top as on a
@@ -124,9 +142,24 @@ void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, in
 void ApplyLegibility(const Settings& s, double need, FrameLayout& f);
 double LegibleChoice(const Settings& s, const WallpaperSample& ws, COLORREF& color, bool& dark);
 double LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout& lay, POINT pos, COLORREF& color, bool& dark);
+double LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc, COLORREF& color, bool& dark, double dim = 0,
+                      const WallpaperInfo* scene = nullptr);
+
+// screensaver.cpp: the settings window's live preview (the clock, or the screensaver, over the
+// monitor's wallpaper), and its --settings-shot stand-in with made-up content.
+bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& out);
+void PreviewRelease();
+extern ClockRenderer* g_shotRenderer;
+extern std::wstring g_shotWallpaper;
+bool PreviewForShot(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& out);
+int SaverConfigure();   // /c: the screensaver's settings
 
 }  // namespace app
 
 // The command-line tools (tools.cpp).
 int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride);
 int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& lightBg);
+
+// The screensaver (screensaver.cpp): its arguments (0 = not a screensaver run), and running it.
+wchar_t SaverMode(HWND& parent);
+int RunScreensaver(wchar_t mode, HWND parent);
