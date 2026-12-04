@@ -1636,7 +1636,8 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         switch (wp) {
         case TIMER_MINUTE:
-            if (g_r.DeviceLost()) {   // rebuild the composition from scratch: new devices, frames, effects
+            if (const bool fxLost = weatherfx::TakeDeviceLost(); g_r.DeviceLost() || fxLost) {
+                // rebuild the composition from scratch: new devices, frames, effects
                 g_r.ResetDevices();
                 for (auto& c : g_clocks) { StopAnimation(*c); c->cur = Shown(); c->fxKey.clear(); c->fxHidden = false; }
                 Log(L"composition rebuilt");

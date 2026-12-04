@@ -7,7 +7,8 @@ class ClockRenderer;
 // Weather effects: abstract shapes (clouds, rain, ...) over the wallpaper, below the clock text
 // and the desktop icons. Each effect is drawn ONCE (on the renderer's WARP device) into a few
 // small composition surfaces; DirectComposition animations then move, scale and fade them
-// forever, so DWM does the per-frame work and this process stays asleep.
+// forever, so DWM does the per-frame work and this process stays asleep. Rain's streaks are the
+// exception: drawn here at 60 Hz (see SetPaused).
 namespace weatherfx {
 
 enum class Kind { None, Clouds, Rain, Snow, Fog };
@@ -35,5 +36,12 @@ bool Show(ClockRenderer& r, HWND hwnd, const Params& p, double fadeSeconds = 1.5
 
 // Removes the effect at once and frees its surfaces. Commits.
 void Clear(ClockRenderer& r, HWND hwnd);
+
+// Rain is drawn by a thread of its own (60 Hz into a swap chain) rather than animated by DWM:
+// paused stops its drawing while the window's effect is out of the tree (ClockRenderer::SetFxShown).
+void SetPaused(HWND hwnd, bool paused);
+// True once after a rain thread's device failed; the owner then rebuilds as for a lost
+// composition device (ClockRenderer::ResetDevices).
+bool TakeDeviceLost();
 
 }   // namespace weatherfx

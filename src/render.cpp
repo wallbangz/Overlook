@@ -1,6 +1,7 @@
 #include "render.h"
 #include "icons.h"
 #include "wallpaper.h"
+#include "weatherfx.h"
 #include "../res/resource.h"
 #include <d2d1_1helper.h>
 #include <d2d1effects.h>
@@ -920,6 +921,7 @@ void ClockRenderer::SetFxShown(HWND hwnd, bool shown, double fadeSeconds) {
         }
     }
     t->fxShown = shown;
+    weatherfx::SetPaused(hwnd, !shown);   // rain draws its own frames: none while out of the tree
     Commit();
 }
 
