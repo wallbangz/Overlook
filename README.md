@@ -45,7 +45,7 @@ Needs Windows 11 (x64). To remove it, choose **Exit** in the tray menu and delet
 
 Right-click the tray icon and choose **Settings…**. Every change shows on the clock straight away.
 
-![The settings window on its Weather page: the weather line, city and extras, and the Weather effects group with Effect, opacity, Lightning, Run on battery and Run over Remote Desktop](docs/settings.png)
+![The settings window on its Look page: vertical position, time and date size, text colour, auto-contrast, tint and opacity](docs/settings.png)
 
 | Page | What you can change |
 |---|---|
