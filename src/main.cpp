@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <wtsapi32.h>
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 #include <string>
 #include <cmath>
 #include <algorithm>
@@ -245,6 +246,116 @@ struct Wanted;
 std::vector<Wanted> WantedClocks(bool includeHidden);
 void AppendMonitorItems(HMENU m);
 
+// The tray menu is owner-drawn for roomier rows than the system draws (Windows 11 style: a check column and a
+// rounded highlight), in the taskbar's light or dark theme. Items keep their text, so screen readers still read them.
+struct TrayMenuLook { HMENU menu = nullptr; UINT dpi = 96; bool light = false; HFONT font = nullptr, icons = nullptr; HBRUSH bg = nullptr; };
+TrayMenuLook g_menuLook;
+const ULONG_PTR kMenuItem = 1, kMenuSeparator = 2;   // dwItemData of the owner-drawn items
+
+int MenuPx(int dip) { return MulDiv(dip, (int)g_menuLook.dpi, 96); }
+COLORREF MenuColor(COLORREF dark, COLORREF light) { return g_menuLook.light ? light : dark; }
+
+bool FontInstalled(const wchar_t* face) {
+    LOGFONTW lf{}; lf.lfCharSet = DEFAULT_CHARSET; wcscpy_s(lf.lfFaceName, face);
+    bool found = false;
+    HDC dc = GetDC(nullptr);
+    EnumFontFamiliesExW(dc, &lf, [](const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM p) -> int { *(bool*)p = true; return 0; },
+                        (LPARAM)&found, 0);
+    ReleaseDC(nullptr, dc);
+    return found;
+}
+
+void BeginTrayMenuLook(HMENU m, POINT pt) {
+    UINT dx = 96, dy = 96;
+    GetDpiForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dx, &dy);
+    g_menuLook.menu = m;
+    g_menuLook.dpi = dx;
+    g_menuLook.light = LightTaskbar();
+    NONCLIENTMETRICSW ncm{ sizeof(ncm) };
+    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0, dx);
+    g_menuLook.font = CreateFontIndirectW(&ncm.lfMenuFont);
+    LOGFONTW lf{};
+    lf.lfHeight = -MenuPx(12);
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfQuality = CLEARTYPE_QUALITY;
+    wcscpy_s(lf.lfFaceName, FontInstalled(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets");
+    g_menuLook.icons = CreateFontIndirectW(&lf);
+    g_menuLook.bg = CreateSolidBrush(MenuColor(RGB(44, 44, 44), RGB(249, 249, 249)));
+    MENUINFO mi{ sizeof(mi) };
+    mi.fMask = MIM_BACKGROUND;
+    mi.hbrBack = g_menuLook.bg;
+    SetMenuInfo(m, &mi);
+    for (int i = 0, n = GetMenuItemCount(m); i < n; ++i) {
+        MENUITEMINFOW ii{ sizeof(ii) };
+        ii.fMask = MIIM_FTYPE;
+        GetMenuItemInfoW(m, i, TRUE, &ii);
+        ii.fMask = MIIM_FTYPE | MIIM_DATA;
+        ii.dwItemData = (ii.fType & MFT_SEPARATOR) ? kMenuSeparator : kMenuItem;
+        ii.fType |= MFT_OWNERDRAW;
+        SetMenuItemInfoW(m, i, TRUE, &ii);
+    }
+}
+
+void EndTrayMenuLook() {
+    if (g_menuLook.font) DeleteObject(g_menuLook.font);
+    if (g_menuLook.icons) DeleteObject(g_menuLook.icons);
+    if (g_menuLook.bg) DeleteObject(g_menuLook.bg);
+    g_menuLook = {};
+}
+
+// Row layout, in DIPs: 12 margin, 16 check column, 12 gap, the text, 40 to the right edge; rows are 36 high.
+void MeasureTrayMenuItem(MEASUREITEMSTRUCT* mis) {
+    if (mis->itemData == kMenuSeparator) { mis->itemWidth = 0; mis->itemHeight = MenuPx(9); return; }
+    wchar_t text[200] = L"";
+    GetMenuStringW(g_menuLook.menu, mis->itemID, text, ARRAYSIZE(text), MF_BYCOMMAND);
+    HDC dc = GetDC(nullptr);
+    HGDIOBJ old = SelectObject(dc, g_menuLook.font);
+    SIZE sz{};
+    GetTextExtentPoint32W(dc, text, (int)wcslen(text), &sz);
+    SelectObject(dc, old);
+    ReleaseDC(nullptr, dc);
+    // The system adds a check mark's width to every owner-drawn item: take it back off.
+    const int added = GetSystemMetricsForDpi(SM_CXMENUCHECK, g_menuLook.dpi) - 1;
+    mis->itemWidth = (UINT)std::max(0, MenuPx(12 + 16 + 12) + (int)sz.cx + MenuPx(40) - added);
+    mis->itemHeight = MenuPx(36);
+}
+
+void DrawTrayMenuItem(const DRAWITEMSTRUCT* dis) {
+    HDC dc = dis->hDC;
+    RECT rc = dis->rcItem;
+    FillRect(dc, &rc, g_menuLook.bg);
+    if (dis->itemData == kMenuSeparator) {
+        RECT line{ rc.left, (rc.top + rc.bottom) / 2, rc.right, (rc.top + rc.bottom) / 2 + std::max(1, MenuPx(1)) };
+        HBRUSH b = CreateSolidBrush(MenuColor(RGB(64, 64, 64), RGB(224, 224, 224)));
+        FillRect(dc, &line, b);
+        DeleteObject(b);
+        return;
+    }
+    const bool disabled = (dis->itemState & (ODS_GRAYED | ODS_DISABLED)) != 0;
+    if ((dis->itemState & ODS_SELECTED) && !disabled) {
+        HBRUSH b = CreateSolidBrush(MenuColor(RGB(61, 61, 61), RGB(234, 234, 234)));
+        HGDIOBJ oldB = SelectObject(dc, b), oldP = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, rc.left + MenuPx(4), rc.top + MenuPx(2), rc.right - MenuPx(4) + 1, rc.bottom - MenuPx(2) + 1,
+                  MenuPx(8), MenuPx(8));
+        SelectObject(dc, oldB); SelectObject(dc, oldP);
+        DeleteObject(b);
+    }
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, disabled ? MenuColor(RGB(120, 120, 120), RGB(160, 160, 160)) : MenuColor(RGB(255, 255, 255), RGB(26, 26, 26)));
+    if (dis->itemState & ODS_CHECKED) {
+        HGDIOBJ old = SelectObject(dc, g_menuLook.icons);
+        RECT c{ rc.left + MenuPx(12), rc.top, rc.left + MenuPx(12 + 16), rc.bottom };
+        DrawTextW(dc, L"\uE73E", 1, &c, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, old);
+    }
+    wchar_t text[200] = L"";
+    GetMenuStringW(g_menuLook.menu, dis->itemID, text, ARRAYSIZE(text), MF_BYCOMMAND);
+    HGDIOBJ old = SelectObject(dc, g_menuLook.font);
+    RECT t{ rc.left + MenuPx(12 + 16 + 12), rc.top, rc.right - MenuPx(12), rc.bottom };
+    DrawTextW(dc, text, -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, old);
+}
+
 void ShowTrayMenu() {
     // Kept short: the settings file, its folder and Start with Windows live in the settings window,
     // and saved .ini edits apply by themselves (the folder is watched).
@@ -262,10 +373,12 @@ void ShowTrayMenu() {
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ID_EXIT, L"Exit");
     POINT pt; GetCursorPos(&pt);
+    BeginTrayMenuLook(m, pt);
     SetForegroundWindow(g_ctl);
     TrackPopupMenuEx(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, g_ctl, nullptr);
     PostMessageW(g_ctl, WM_NULL, 0, 0);
     DestroyMenu(m);
+    EndTrayMenuLook();
 }
 
 // ------------------------------------------------------------------ clock windows
@@ -1613,6 +1726,18 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
 
+    case WM_MEASUREITEM:
+        if (wp == 0 && g_menuLook.menu && ((MEASUREITEMSTRUCT*)lp)->CtlType == ODT_MENU) {
+            MeasureTrayMenuItem((MEASUREITEMSTRUCT*)lp);
+            return TRUE;
+        }
+        break;
+    case WM_DRAWITEM:
+        if (wp == 0 && g_menuLook.menu && ((DRAWITEMSTRUCT*)lp)->CtlType == ODT_MENU) {
+            DrawTrayMenuItem((DRAWITEMSTRUCT*)lp);
+            return TRUE;
+        }
+        break;
     case WM_APP_TRAY:
         switch (LOWORD(lp)) {
         case WM_CONTEXTMENU:
