@@ -31,6 +31,7 @@ The [README](../README.md) covers installing and the main settings. This page ha
 
   `VerticalPosition` is a percentage of the monitor's shorter side: its height on a landscape monitor, its width on a portrait one, so the clock sits as far from the top on both.
   These keys are app-wide and only read from `[Clock]`: `Monitor`, `WeatherCity`, `WeatherUnits`, `RainHours`, `NowPlayingApps`, `StartWithWindows`, `TrayIcon`, `CheckForUpdates`, `UpdateChannel`, `HideClocks`, `HiddenMonitors`, `Log`, `LogPrivate`, `WeatherEffectsOnBattery`, `WeatherEffectsOverRemote`. If several sections match a monitor, later ones win.
+  When monitors come or go (plugged in, unplugged, or Win+P), the clocks are rebuilt half a second later. A clock whose monitor is gone or changed, or that the desktop is about to move to another spot, is hidden at once, so it never shows over another monitor in the meantime.
 - **OLED care** (per monitor, off by default; set it in the OLED's `[Monitor ...]` section):
   - `PixelShift=1` moves the clock along a slow loop within `PixelShiftRange` pixels (default 4). It takes one step of at most 1 px every 10 minutes, and the step glides as part of the minute transition.
   - `NightDim=1` lowers the opacity to `NightOpacity` (default 45) between sunset and sunrise. The times come from the weather data, or from `NightStart`–`NightEnd` (20:00–07:00) when the weather line is off.

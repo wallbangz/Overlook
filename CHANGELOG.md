@@ -9,6 +9,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Fixed
 - `--preview` no longer crashes as it exits (its PNGs were written, but it ended with an error code).
+- After a display change (a monitor unplugged, or Win+P), another monitor's clock no longer shows for a moment in the wrong place, size and colour.
 
 ## [0.5.0-beta.1] - 2026-12-04
 

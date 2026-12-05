@@ -512,6 +512,8 @@ void RefreshSlot() {
 // A clock window covers its whole monitor: it has no redirection bitmap, so the size costs
 // nothing, and it never has to move while a transition runs (frames are visuals inside it).
 // Also re-asserts its slot below the icon layer.
+POINT g_placedOrigin{ LONG_MIN, LONG_MIN };   // the virtual screen's top-left when the clocks were last placed
+
 void PlaceWindow(size_t i) {
     Clock& c = *g_clocks[i];
     c.winRc = c.mon.rc;
@@ -519,6 +521,27 @@ void PlaceWindow(size_t i) {
     MapWindowPoints(HWND_DESKTOP, g_clockParent, &p, 1);
     SetWindowPos(c.hwnd, SlotAbove(i), p.x, p.y, c.winRc.right - c.winRc.left, c.winRc.bottom - c.winRc.top,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    g_placedOrigin = { GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN) };
+}
+
+// On a display change. The desktop window spans the virtual screen, so it moves when the top-left
+// monitor comes or goes, and the clocks, its children, move with it: until the refresh re-places them,
+// a clock would show over another monitor, at its own monitor's size and colour. So every clock that
+// is about to move, or whose monitor is gone or changed, is hidden at once; the refresh shows it again.
+void HideDisplacedClocks() {
+    const bool moved = GetSystemMetrics(SM_XVIRTUALSCREEN) != g_placedOrigin.x ||
+                       GetSystemMetrics(SM_YVIRTUALSCREEN) != g_placedOrigin.y;
+    for (auto& c : g_clocks) {
+        if (!c->hwnd || !IsWindowVisible(c->hwnd)) continue;
+        MONITORINFO mi{ sizeof(mi) };
+        const HMONITOR hm = MonitorFromRect(&c->mon.rc, MONITOR_DEFAULTTONULL);
+        const bool gone = !hm || !GetMonitorInfoW(hm, &mi) || !EqualRect(&mi.rcMonitor, &c->mon.rc);
+        if (!moved && !gone) continue;
+        StopAnimation(*c);
+        ShowWindow(c->hwnd, SW_HIDE);
+        Log(L"display change: hid the clock on %s until it is placed again (%s)", c->mon.device.c_str(),
+            gone ? L"its monitor changed" : L"the desktop moved");
+    }
 }
 
 POINT InWindow(const Clock& c, const RECT& rc) { return { rc.left - c.winRc.left, rc.top - c.winRc.top }; }
@@ -1275,6 +1298,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DPICHANGED:
     case WM_TIMECHANGE:
         if (msg == WM_DPICHANGED) UpdateTray();   // the tray icon is drawn for this window's DPI
+        if (msg == WM_DISPLAYCHANGE) HideDisplacedClocks();
         SetTimer(hwnd, TIMER_REFRESH, 500, nullptr);
         return 0;
     case WM_WTSSESSION_CHANGE:
