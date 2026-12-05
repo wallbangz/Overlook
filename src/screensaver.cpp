@@ -449,7 +449,10 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         SetForegroundWindow(g_saver.windows.front());
         bool media = false;
         for (auto& c : g_saver.clocks) media |= c->s.nowPlaying;
-        if (media) g_mediaOn = MediaWatchStart(g_saver.windows.front(), WM_APP_MEDIA);
+        if (media) {
+            MediaSetApps(g_s.nowPlayingApps);   // the same apps as the desktop clock (none set = every app)
+            g_mediaOn = MediaWatchStart(g_saver.windows.front(), WM_APP_MEDIA);
+        }
     }
     SaverRenderAll(false);
     SaverScheduleMinute();
