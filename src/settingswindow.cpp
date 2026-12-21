@@ -1209,7 +1209,8 @@ bool Window::NavMarker(float& top, float& bottom) const {
         const float cy = (c.box.top + c.box.bottom) / 2;
         top = cy - 8; bottom = cy + 8;
         if (Moving(navMove_)) {
-            const float p = Progress(navMove_), lead = EaseIn(p), trail = EaseMove(p);
+            const float p = Progress(navMove_), lead = EaseIn(p);
+            const float trail = std::min(lead, EaseMove(p));   // (that curve ends ahead of EaseIn: the marker would shrink)
             const bool down = top > navTop0_;
             top = navTop0_ + (top - navTop0_) * (down ? trail : lead);
             bottom = navBottom0_ + (bottom - navBottom0_) * (down ? lead : trail);
