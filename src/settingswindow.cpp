@@ -2741,10 +2741,10 @@ void Window::DrawCtl(int i, bool inContent) {
             FillRound(sw, 10, Faded(c.enabled ? t_.accent : t_.disabled, p));
             if (rowHot && !t_.contrast) FillRound(sw, 10, Faded(t_.dark ? Rgb(255, 255, 255, 0.08f) : Rgb(0, 0, 0, 0.08f), p));
         }
-        // The knob: wider while held down, and squashed a little (longer, flatter) on its way across.
+        // The knob: wider while held down, and squashed (longer, flatter) on its way across.
         const float squash = 4 * p * (1 - p);
-        const float k = (rowHot ? 6.f : 5.f) + p, rx = k + 2 * held + 2 * squash, ry = k - squash;
-        const float kx = sw.left + 10 + p * (sw.right - sw.left - 20) + 2 * held * (1 - 2 * p);   // (held: it widens inwards)
+        const float k = (rowHot ? 6.f : 5.f) + p, rx = k + 3 * held + 4 * squash, ry = k - 1.5f * squash;
+        const float kx = sw.left + 10 + p * (sw.right - sw.left - 20) + 3 * held * (1 - 2 * p);   // (held: it widens inwards)
         const D2D1_COLOR_F kc = Mix(c.enabled ? t_.toggleOff : t_.disabled, t_.onAccent, p);
         brush_->SetColor(kc);
         if (rx == ry) rt_->FillEllipse(D2D1::Ellipse({ kx, cy }, k, k), brush_.Get());
