@@ -4,6 +4,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Added
+- **Fixed-width digits** (Settings › Clock, `FixedDigits`, off by default; per monitor): every digit of the time takes the same width, so the time no longer shifts sideways as digits change, and the colon of a time like 07:05 stays exactly under the middle of the date. A `1` then has more room around it.
+
 ### Changed
 - The clock reads and decodes the wallpaper on a thread of its own. Before, decoding a large picture (0.1 to 0.2 s for an 8K one) or a slow answer from Explorer could hold up the desktop's mouse and keyboard for that long, since the clock's windows live inside the desktop. Two monitors showing the same picture now decode it once.
 

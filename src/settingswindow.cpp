@@ -296,6 +296,7 @@ void Window::BuildControls() {
         row({ i }, 0, L"AM");
     }
     row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") }, 0, L"07");
+    row({ add(Kind::Toggle, 0, L"FixedDigits", L"Fixed-width digits", L"The time keeps still as digits change, with its colon in the middle") }, 0, L"11");
     header(0, L"Date");
     {
         const int i = add(Kind::EditCombo, 0, L"DateFormat", L"Date format", L"");

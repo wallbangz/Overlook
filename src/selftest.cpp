@@ -570,6 +570,28 @@ int RunWeatherTest(const std::wstring& outDirArg) {
                 c.note = Fmt(L"; the whole time then leans up to %+.1f px (%s)", lean * dpi / 96.f, leanAt.c_str());
                 checks.push_back(std::move(c));
             }
+            {   // FixedDigits: the colon on the centre line, and nothing moves from one minute to the next.
+                Check c; c.what = Fmt(L"Colon (FixedDigits=1), 24-hour 07:05, every minute, %u DPI", dpi);
+                Settings s = b.Defaults();
+                s.fixedDigits = true;
+                float lo = 1e9f, hi = -1e9f, lean = 0; std::wstring leanAt;
+                for (int m = 0; m < 24 * 60; ++m) {
+                    const std::wstring t = timeText(m / 60, m % 60, s);
+                    FrameLayout f;
+                    float off = 0;
+                    if (!r.Prepare(s, dpi, L" ", t, L"", f) || f.colonIndex != 2) { rc = 1; continue; }
+                    r.CentreLines(f);
+                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off, 1u << f.colonIndex)) record(c, t, off);
+                    else rc = 1;
+                    const float x = r.TimeCharX(f, 3) - f.g.anchorX;   // the minutes' first slot, from the centre
+                    lo = std::min(lo, x); hi = std::max(hi, x);
+                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off) && std::fabs(off) > std::fabs(lean)) { lean = off; leanAt = t; }
+                }
+                c.note = Fmt(L"; the minutes' place varies by %.2f px; the whole time leans up to %+.1f px (%s)", hi - lo,
+                             lean * dpi / 96.f, leanAt.c_str());
+                if (hi - lo > 0.1f) { ++c.bad; c.badList += L" (the digits move)"; }
+                checks.push_back(std::move(c));
+            }
             {   // Every date of a year, as the default DateFormat writes it.
                 Check c; c.what = Fmt(L"Date, every day of 2027, %u DPI", dpi);
                 const Settings s = b.Defaults();
@@ -617,17 +639,18 @@ int RunWeatherTest(const std::wstring& outDirArg) {
         }
 
         // A sheet of hard times: the ink box centred, half-way, the centre of mass centred
-        // (OpticalCentring 0 / 50 / 100) and the colon centred (CentreOn=colon), with the centre line drawn.
+        // (OpticalCentring 0 / 50 / 100) the colon centred (CentreOn=colon) and FixedDigits, with the centre line drawn.
         for (UINT dpi : { 120u, 192u }) {
             std::vector<GalleryRow> sheet;
             for (const wchar_t* t : { L"13:23", L"17:38", L"10:41", L"11:11", L"20:08", L"21:47" }) {
-                for (double oc : { 0.0, 50.0, 100.0, -1.0 }) {
+                for (double oc : { 0.0, 50.0, 100.0, -1.0, -2.0 }) {
                     Settings so = b.Defaults();
                     so.opticalCentring = oc < 0 ? 0 : oc;
-                    so.centreOnColon = oc < 0;
+                    so.centreOnColon = oc == -1;
+                    so.fixedDigits = oc == -2;
                     FrameLayout f;
                     GalleryRow row;
-                    row.label = oc < 0 ? Fmt(L"%s  CentreOn=colon", t) : Fmt(L"%s  OpticalCentring=%.0f", t, oc);
+                    row.label = oc == -2 ? Fmt(L"%s  FixedDigits=1", t) : oc < 0 ? Fmt(L"%s  CentreOn=colon", t) : Fmt(L"%s  OpticalCentring=%.0f", t, oc);
                     if (PrepareFitted(r, so, dpi, L"Sunday, November 22", t, nullptr, synthNow, false, f, nullptr, nullptr, L"")) {
                         f.guide = true;
                         row.bmp = r.RenderFrame(f, RGB(255, 255, 255), false);

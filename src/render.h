@@ -49,7 +49,8 @@ struct FrameLayout {
     double legibility = 0;       // AdaptiveLegibility's boost for this frame, 0..1
     bool guide = false;          // self-test: draw the centre line
     double opticalCentring = 0;  // the setting the time was placed with
-    int colonIndex = -1;         // CentreOn=colon: the time character on the centre line (-1 = the time's ink)
+    int colonIndex = -1;         // CentreOn=colon, FixedDigits: the time character on the centre line (-1 = the time's ink)
+    bool fixedDigits = false;    // the time is centred by its equal digit slots, not its ink
     std::wstring dateText, weatherText, mediaText;   // what the lines say (CentreLines' cache key)
     std::wstring styleKey;       // fonts, sizes, widths and DPI the lines were laid out with (same)
 };
@@ -179,7 +180,8 @@ public:
     bool LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask = ~0u);
     // Step 1b, after Prepare: moves the date, weather and now-playing lines so their ink, not
     // their advance box, is centred (a leading icon or a trailing "°" otherwise pulls a line
-    // aside). The time is trued up too: its ink, or with CentreOn=colon its colon.
+    // aside). The time is trued up too: its ink, or with CentreOn=colon (or FixedDigits, when the
+    // colon is its middle character) its colon.
     void CentreLines(FrameLayout& f);
 
     // Notification-area icon (Segoe Fluent Icons clock glyph).
@@ -189,6 +191,8 @@ private:
     ComPtr<IDWriteTextLayout> MakeLayout(const std::wstring& text, const std::wstring& family, DWRITE_FONT_WEIGHT w,
                                          float size, float trackingPct, const std::wstring& features);
 
+    // The time's layout; with FixedDigits every digit is centred in a slot as wide as the widest one.
+    ComPtr<IDWriteTextLayout> MakeTimeLayout(const std::wstring& text, const Settings& s);
     ComPtr<IDWriteTextLayout> MakeWeatherLayout(const std::wstring& text, const Settings& s, std::vector<FrameLayout::Icon>& icons);
     void DrawSunIcon(ID2D1SolidColorBrush* brush, float x, float baseline, float capH, bool sunrise, float dpi);
     void DrawWeatherIcon(ID2D1SolidColorBrush* brush, float x, float baseline, float capH, wchar_t kind);
@@ -242,6 +246,8 @@ private:
     ComPtr<IDWriteInMemoryFontFileLoader> loader_;
     ComPtr<IDWriteFontCollection1> fonts_;
     std::wstring timeFamily_, dateFamily_;
+    struct DigitWidths { std::wstring key; float adv[11] = {}; float slot = 0; };   // 0-9 and the colon, DIPs
+    DigitWidths digitWidths_;                              // MakeTimeLayout, for the last size + features
     std::vector<std::pair<std::wstring, Ink>> inkCache_;   // the time's ink, by text + style (a few entries)
     // CentreLines: each line's ink centre relative to its (whole-pixel) origin, DIPs, by line + text +
     // style, so a frame that is redrawn unchanged doesn't render and read back its lines again.

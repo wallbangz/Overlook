@@ -57,7 +57,7 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 
 | Page | What you can change |
 |---|---|
-| **Clock** | 24-hour or 12-hour time with AM/PM, leading zero, date format and language (with a preview of today), Start with Windows |
+| **Clock** | 24-hour or 12-hour time with AM/PM, leading zero, fixed-width digits (the time keeps still, its colon in the middle), date format and language (with a preview of today), Start with Windows |
 | **Look** | A live preview of the clock over the monitor's wallpaper, vertical position, time and date size, text colour, auto-contrast (dark text on bright wallpapers), tint, opacity, the weather and now-playing lines' opacity, shadow, adapting to busy wallpapers, the minute transition |
 | **Weather** | Your city and °C or °F. **Show the weather line** opens its own page (**Weather › Weather line**): on or off, and the extras: chance of rain, feels like, wind, UV, air quality, sunrise and sunset. **Weather effects** opens its own page (**Weather › Effects**): on or off, the real weather or one effect of your choice (the clock then says so under its text), opacity, lightning, running on battery or over Remote Desktop |
 | **Now playing** | The now-playing line on or off, which apps it listens to, how long it stays after you pause |

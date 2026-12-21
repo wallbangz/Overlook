@@ -306,6 +306,9 @@ L"OpticalCentring=0\r\n"
 L"; What sits on the centre line: ink = every line's outline (default); colon = the time's colon, so it\r\n"
 L"; never moves and only changed digits slide, but a lopsided time (11:08, 20:11) sits off-centre\r\n"
 L"CentreOn=ink\r\n"
+L"; Every digit takes the same width, so the time doesn't shift as digits change and the colon of a time\r\n"
+L"; like 07:05 stays on the centre line. OpticalCentring is then ignored.\r\n"
+L"FixedDigits=0\r\n"
 L"\r\n"
 L"; Start with Windows (HKCU Run key). Also in the settings window (Clock).\r\n"
 L"StartWithWindows=0\r\n"
@@ -487,6 +490,7 @@ const KeyDef kKeys[] = {
     S(L"TimeFeatures", &St::timeFeatures),
     N(L"OpticalCentring", &St::opticalCentring, 0, 100),
     X(L"CentreOn", &St::centreOnColon, L"ink", kMon),   // ink | colon
+    B(L"FixedDigits", &St::fixedDigits),
     S(L"DateFeatures", &St::dateFeatures),
 
     // App-wide: [Clock] only (LoadSettingsFrom)

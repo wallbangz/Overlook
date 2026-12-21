@@ -108,6 +108,7 @@ struct Settings {
     std::wstring timeFeatures;       // OpenType features for the time, e.g. "tnum,ss01"
     double opticalCentring = 0.0;    // 0 = time's ink box centred, 100 = its centre of mass; between = a blend
     bool   centreOnColon = false;    // CentreOn=colon: the time's colon on the centre line (OpticalCentring then unused)
+    bool   fixedDigits   = false;    // every digit of the time as wide as the widest, centred by those slots
     std::wstring dateFeatures;
 
     // App
