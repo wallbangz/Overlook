@@ -4,6 +4,10 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+## [0.5.0-beta.2] - 2026-12-21
+
+A second beta of 0.5.0: fixes for the screensaver, and a switch that keeps the clock centred. Settings from 0.4.0 and 0.5.0-beta.1 carry over unchanged.
+
 ### Added
 - **Fixed-width digits** (Settings › Clock, `FixedDigits`, off by default; per monitor): every digit of the time takes the same width, so the time no longer shifts sideways as digits change, and the colon of a time like 07:05 stays exactly under the middle of the date. A `1` then has more room around it.
 
@@ -207,7 +211,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.1...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.2...HEAD
+[0.5.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.1...v0.5.0-beta.2
 [0.5.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0-beta.1
 [0.4.0]: https://github.com/wallbangz/Overlook/compare/v0.3.2...v0.4.0
 [0.4.0-beta.5]: https://github.com/wallbangz/Overlook/compare/v0.4.0-beta.4...v0.4.0-beta.5
