@@ -12,6 +12,8 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - After a display change (a monitor unplugged, or Win+P), another monitor's clock no longer shows for a moment in the wrong place, size and colour.
 - The screensaver's now-playing line listens to the same apps as the desktop clock (`NowPlayingApps`). Before, it showed any app, a video in a browser included.
 - **Use as screensaver…** works when Overlook is in a folder that can't be written, such as under `C:\Program Files`. `Overlook.scr` then goes in `%APPDATA%\Overlook`, where the settings already are, and is refreshed from there after an update. (#7, thanks @tjsuominen)
+- The screensaver keeps its weather up to date: it takes over each new reading the clock fetches, and fetches one itself when no clock has for 35 minutes. Before, it kept the reading it started with, and the weather line went away once that was 3 hours old.
+- The screensaver follows display changes. When a monitor was reconnected, or changed its resolution or scale, while it ran, part of the desktop could show and the clock could be the wrong size or in the wrong place.
 
 ## [0.5.0-beta.1] - 2026-12-04
 

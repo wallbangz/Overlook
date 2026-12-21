@@ -519,6 +519,24 @@ bool WeatherLatest(const std::wstring& city, WeatherReading& out) {
     return true;
 }
 
+bool WeatherReloadCache(const std::wstring& city) {
+    auto ticks = [](const FILETIME& ft) { return (long long)((ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime); };
+    // The stamp first: it is written last (SaveCachedReading), so once it is new the rest is too.
+    long long stamp = 0, have = 0;
+    if (!WToInt(IniGet(CachePath(), L"Reading", L"FetchedUtc"), stamp) || stamp <= 0) return false;
+    {
+        Lock l;
+        if (g_reading.valid && SameCity(g_readingCity, city)) have = ticks(g_reading.fetchedUtc);
+    }
+    WeatherReading r;
+    if (stamp <= have || !LoadCachedReading(city, r)) return false;
+    Lock l;
+    if (g_reading.valid && SameCity(g_readingCity, city) && ticks(g_reading.fetchedUtc) >= ticks(r.fetchedUtc)) return false;
+    g_reading = std::move(r);
+    g_readingCity = Trim(city);
+    return true;
+}
+
 std::wstring WeatherLastError() {
     Lock l;
     return g_lastError;

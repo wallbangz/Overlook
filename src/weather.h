@@ -51,6 +51,10 @@ bool WeatherFetchAsync(HWND notify, UINT msg, const WeatherRequest& req);
 // Thread-safe. Returns false if there is none for the current city.
 bool WeatherLatest(const std::wstring& city, WeatherReading& out);
 
+// For the screensaver, a process next to the clock's: takes over the cache file's reading if it is newer
+// than the one in memory (the clock fetched since). True if it did.
+bool WeatherReloadCache(const std::wstring& city);
+
 // Describes the most recent failure (for the log), empty if the last fetch succeeded.
 std::wstring WeatherLastError();
 

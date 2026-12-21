@@ -21,20 +21,40 @@ using namespace app;
 // Any key, click or real mouse move ends it. "On resume, display logon screen" is Windows' own.
 namespace app {
 
-const UINT_PTR kSaverMinuteTimer = 2;   // on the first window (kAnimTimer is 1, on each)
+const UINT_PTR kSaverMinuteTimer = 2;   // on g_saver.ctl, like the ones below (kAnimTimer is 1, on each window)
 const int kSaverMouseSlack = 10;        // px the pointer may wander (jitter) before it counts
 
 struct SaverState {
     bool preview = false;
     POINT mouse{};                                  // pointer position at start (/s)
     ULONGLONG startedAt = 0;                        // GetTickCount64() at start
+    HWND ctl = nullptr;                             // gets the timers and messages: a hidden window (/s), or the preview's
     std::vector<HWND> windows;                      // one per monitor (/s), or the preview's
+    // The displays (/s): what the clocks were built for, and a change being followed.
+    std::vector<MonitorInfo> monitors;              // as SaverBuildClocks last saw them
+    RECT virt{};                                    // the virtual screen then
+    bool arranging = false;                         // windows are being made or removed (their messages come back here)
+    bool settling = false;                          // from a display change until the clocks are built for it
+    bool rebuild = false;                           // a window was made or removed since the clocks were built
+    bool hadForeground = false;                     // before the display change
+    int backdropTries = 0;                          // more looks at a wallpaper Explorer couldn't name yet
+    // The weather (/s): fetched here when the clock isn't doing it.
+    bool weatherBusy = false;
+    int weatherFailures = 0;
+    ULONGLONG weatherNextTry = 0;                   // GetTickCount64()
     std::vector<std::unique_ptr<Clock>> clocks;     // the windows that show a clock
 };
 SaverState g_saver;
 
 const UINT_PTR kSaverDebugDriftTimer = 3;   // DebugMode: a drift step every few seconds
 const ULONGLONG kSaverDebugStepSec = 5;
+const UINT_PTR kSaverDisplayTimer = 4;      // the displays have settled after a change
+const UINT kSaverDisplayMs = 500;           // (a monitor coming back sends several changes)
+const UINT kSaverBackdropRetryMs = 2000;
+const int kSaverBackdropTries = 3;
+// The clock fetches every 30 minutes; only a reading older than that has nobody refreshing it (no clock
+// running, or one that waits because the session is locked).
+const ULONGLONG kSaverWeatherMaxAgeSec = 35 * 60;
 
 // Seconds between drift steps: ScreensaverDriftMinutes, or a few seconds in DebugMode (to watch it).
 ULONGLONG SaverStepSec(const Settings& s) {
@@ -293,9 +313,9 @@ bool PreviewForShot(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& o
 }
 
 void SaverScheduleMinute() {
-    if (g_saver.windows.empty()) return;
+    if (!g_saver.ctl) return;
     SYSTEMTIME t; GetLocalTime(&t);
-    SetCoalescableTimer(g_saver.windows.front(), kSaverMinuteTimer, (59 - t.wSecond) * 1000 + (1000 - t.wMilliseconds) + 40,
+    SetCoalescableTimer(g_saver.ctl, kSaverMinuteTimer, (59 - t.wSecond) * 1000 + (1000 - t.wMilliseconds) + 40,
                         nullptr, TIMERV_NO_COALESCING);
 }
 
@@ -303,6 +323,217 @@ void SaverQuit(const wchar_t* why) {
     if (g_saver.preview) return;
     Log(L"screensaver: ended by %s", why);
     PostQuitMessage(0);
+}
+
+// ------------------------------------------------------------------ the screensaver's weather
+
+// Every minute: takes over the reading a running clock saved, or fetches one when nobody has for a while.
+// The clock is a process of its own, so its readings only reach this one through the cache file.
+void SaverWeather() {
+    if (g_saver.preview || g_s.weatherCity.empty() || g_saver.clocks.empty()) return;
+    if (WeatherReloadCache(g_s.weatherCity)) Log(L"screensaver: took over the clock's new weather reading");
+    WeatherReading r;
+    if (WeatherLatest(g_s.weatherCity, r) && r.fahrenheit == g_s.weatherFahrenheit) {
+        const ULONGLONG at = (ULONGLONG(r.fetchedUtc.dwHighDateTime) << 32) | r.fetchedUtc.dwLowDateTime, now = NowUtc();
+        if (now < at || (now - at) / 10000000 < kSaverWeatherMaxAgeSec) return;
+    }
+    if (g_saver.weatherBusy || GetTickCount64() < g_saver.weatherNextTry) return;
+    WeatherRequest q;
+    q.city = g_s.weatherCity;
+    q.fahrenheit = g_s.weatherFahrenheit;
+    q.rainHours = (int)g_s.rainHours;
+    q.airQuality = false;
+    for (auto& c : g_saver.clocks) q.airQuality |= c->s.airQuality;
+    g_saver.weatherBusy = WeatherFetchAsync(g_saver.ctl, WM_APP_WEATHER, q);
+    if (g_saver.weatherBusy) Log(L"screensaver: fetching the weather");
+}
+
+void SaverWeatherDone(bool ok) {
+    g_saver.weatherBusy = false;
+    if (ok) {
+        g_saver.weatherFailures = 0;
+        g_saver.weatherNextTry = 0;
+        SaverRenderAll(true);
+        return;
+    }
+    static const UINT kRetryMin[] = { 1, 2, 5, 10, 15 };   // as the clock does
+    const UINT delay = kRetryMin[std::min(g_saver.weatherFailures++, 4)];
+    g_saver.weatherNextTry = GetTickCount64() + delay * 60000ull;
+    Log(L"screensaver: weather failed (%s), retrying in %u min", PrivateIn(WeatherLastError(), g_s.weatherCity).c_str(), delay);
+}
+
+// ------------------------------------------------------------------ the screensaver's windows
+
+RECT VirtualScreen() {
+    const int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    return { x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+}
+
+bool SaverForeground() {
+    DWORD pid = 0;
+    const HWND w = GetForegroundWindow();
+    return w && GetWindowThreadProcessId(w, &pid) && pid == GetCurrentProcessId();
+}
+
+// A black topmost window over a monitor.
+HWND SaverWindow(const RECT& rc) {
+    // No redirection bitmap (a full-screen GDI surface per monitor, ~33 MB at 4K, under the
+    // composition one): the black is a composition layer too, shown before the window is.
+    const int mw = rc.right - rc.left, mh = rc.bottom - rc.top;
+    HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook",
+                                WS_POPUP, rc.left, rc.top, mw, mh, nullptr, nullptr, g_inst, nullptr);
+    if (hwnd && !g_r.ShowSolid(hwnd, SIZE{ mw, mh }, RGB(0, 0, 0))) {   // then GDI's black, as before
+        Log(L"screensaver: no composition black, using a redirected window");
+        g_r.ReleaseTarget(hwnd);
+        DestroyWindow(hwnd);
+        hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook", WS_POPUP,
+                               rc.left, rc.top, mw, mh, nullptr, nullptr, g_inst, nullptr);
+    }
+    if (hwnd) ShowWindow(hwnd, SW_SHOW);
+    return hwnd;
+}
+
+// Makes sure a window covers each monitor exactly: a monitor that is new, moved or resized gets a new
+// (black) one first, then the windows that fit no monitor go, with their clocks. Cheap when nothing changed.
+void SaverCover() {
+    const auto mons = EnumMonitors();
+    if (mons.empty()) return;   // between two modes: another change follows
+    g_saver.arranging = true;
+    std::vector<HWND> left = g_saver.windows, now;
+    for (const MonitorInfo& m : mons) {
+        // (its real rect: Windows moves the windows of a monitor that goes away)
+        const auto fits = std::find_if(left.begin(), left.end(), [&](HWND h) {
+            RECT r;
+            return GetWindowRect(h, &r) && EqualRect(&r, &m.rc);
+        });
+        if (fits != left.end()) {
+            now.push_back(*fits);
+            left.erase(fits);
+        } else if (const HWND h = SaverWindow(m.rc)) {
+            now.push_back(h);
+            g_saver.rebuild = true;
+        }
+    }
+    if (!now.empty()) {
+        g_saver.windows = now;
+        // The foreground moves to a window that stays before the one holding it goes.
+        if (!left.empty() && SaverForeground()) SetForegroundWindow(now.front());
+        for (HWND h : left) {
+            std::erase_if(g_saver.clocks, [h](const auto& c) { return c->hwnd == h; });
+            g_r.ReleaseTarget(h);
+            DestroyWindow(h);
+            g_saver.rebuild = true;
+        }
+    }
+    g_saver.arranging = false;
+}
+
+void SaverAddClock(HWND hwnd, const MonitorInfo& mon, const Settings& s) {
+    auto c = std::make_unique<Clock>();
+    c->mon = mon;
+    c->s = s;
+    c->hwnd = hwnd;
+    c->winRc = mon.rc;
+    g_saver.clocks.push_back(std::move(c));
+}
+
+// The clocks, each with its monitor's settings, on the windows SaverCover made. After a display change all
+// are built again, as another monitor may now be the primary one, the left one...; a window that stays
+// keeps showing its old picture until the new one is drawn.
+void SaverBuildClocks() {
+    const auto old = std::move(g_saver.clocks);
+    g_saver.clocks.clear();
+    for (auto& c : old) KillTimer(c->hwnd, kAnimTimer);
+    g_saver.monitors = EnumMonitors();
+    g_saver.virt = VirtualScreen();
+    g_saver.rebuild = false;
+    const auto wanted = WantedClocks(true);
+    for (const MonitorInfo& m : g_saver.monitors) {
+        const auto at = std::find_if(g_saver.windows.begin(), g_saver.windows.end(), [&](HWND h) {
+            RECT r;
+            return GetWindowRect(h, &r) && EqualRect(&r, &m.rc);
+        });
+        if (at == g_saver.windows.end()) continue;
+        const HWND hwnd = *at;
+        const Clock* before = nullptr;
+        for (auto& c : old) if (c->hwnd == hwnd) before = c.get();
+        bool clock = false, wall = false;
+        for (const Wanted& w : wanted) {
+            if (w.mon.handle != m.handle) continue;
+            // A monitor whose desktop clock is hidden (HideClocks, the tray menu, Show=0) stays black
+            // unless ScreensaverHiddenMonitors (the default) shows its clock here too.
+            const bool hidden = g_s.hideClocks || w.trayHidden || !w.s.show;
+            if (!hidden || g_s.screensaverHiddenMonitors) {
+                SaverAddClock(hwnd, m, w.s);
+                SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0);
+                clock = true;
+                wall = g_saver.clocks.back()->wall;
+            }
+            break;
+        }
+        // What the window showed before and shouldn't any more.
+        if (before && !clock) g_r.ReleaseTarget(hwnd);
+        if (before && (!clock || (before->wall && !wall)))
+            g_r.ShowSolid(hwnd, SIZE{ m.rc.right - m.rc.left, m.rc.bottom - m.rc.top }, RGB(0, 0, 0));
+    }
+    bool media = false;
+    for (auto& c : g_saver.clocks) media |= c->s.nowPlaying;
+    if (media && !g_mediaOn) {
+        MediaSetApps(g_s.nowPlayingApps);   // the same apps as the desktop clock (none set = every app)
+        g_mediaOn = MediaWatchStart(g_saver.ctl, WM_APP_MEDIA);
+    }
+}
+
+// A display change: every monitor is covered at once, black where the picture no longer fits; the clocks
+// follow when the changes stop coming (SaverDisplaysSettled).
+void SaverDisplayChanged() {
+    if (g_saver.preview || !g_saver.ctl) return;
+    if (!g_saver.settling) g_saver.hadForeground = SaverForeground();
+    g_saver.settling = true;
+    g_saver.backdropTries = 0;
+    GetCursorPos(&g_saver.mouse);   // Windows moves the pointer when its monitor goes: not the user
+    SetTimer(g_saver.ctl, kSaverDisplayTimer, kSaverDisplayMs, nullptr);
+    if (!g_saver.arranging) SaverCover();   // (else a message from a window being made: the timer looks again)
+}
+
+void SaverDisplaysSettled() {
+    KillTimer(g_saver.ctl, kSaverDisplayTimer);
+    SaverCover();
+    const auto mons = EnumMonitors();
+    if (mons.empty()) {   // no display at all for now
+        SetTimer(g_saver.ctl, kSaverDisplayTimer, kSaverBackdropRetryMs, nullptr);
+        return;
+    }
+    const bool same = std::equal(mons.begin(), mons.end(), g_saver.monitors.begin(), g_saver.monitors.end(),
+        [](const MonitorInfo& a, const MonitorInfo& b) {
+            return EqualRect(&a.rc, &b.rc) && a.dpi == b.dpi && a.primary == b.primary && a.device == b.device && a.name == b.name;
+        });
+    if (!same || g_saver.rebuild || g_saver.backdropTries) {
+        InvalidateWallpaperInfo();   // Explorer's answers go by the monitors' places
+        SaverBuildClocks();
+        SaverRenderAll(false);
+        Log(L"screensaver: display change, %zu window(s) and %zu clock(s) now", g_saver.windows.size(), g_saver.clocks.size());
+        // Explorer can take longer than us to follow: until it knows the monitors as they are now, look again.
+        bool missing = false;
+        for (auto& c : g_saver.clocks)
+            missing |= c->s.screensaverWallpaper && (!c->wall || !EqualRect(&c->wallScene.monitor, &c->mon.rc));
+        if (missing && g_saver.backdropTries < kSaverBackdropTries) {
+            ++g_saver.backdropTries;
+            SetTimer(g_saver.ctl, kSaverDisplayTimer, kSaverBackdropRetryMs, nullptr);
+        } else {
+            g_saver.backdropTries = 0;
+        }
+    } else {
+        Log(L"screensaver: display change, nothing different");
+    }
+    if (!g_saver.settling) return;   // (another look for a wallpaper)
+    g_saver.settling = false;
+    GetCursorPos(&g_saver.mouse);
+    // The change may have cost the foreground, and with it the keyboard that ends the screensaver.
+    if (g_saver.hadForeground && !SaverForeground()) {
+        SetForegroundWindow(g_saver.windows.front());
+        if (!SaverForeground()) SaverQuit(L"deactivation");
+    }
 }
 
 LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -314,7 +545,12 @@ LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (c->hwnd == hwnd) { c->animating = false; ShowSingle(*c); }
         } else if (wp == kSaverDebugDriftTimer) {
             SaverRenderAll(true);
+        } else if (wp == kSaverDisplayTimer) {
+            SaverDisplaysSettled();
         } else if (wp == kSaverMinuteTimer) {
+            const RECT v = VirtualScreen();
+            if (!g_saver.preview && !g_saver.settling && !EqualRect(&v, &g_saver.virt)) SaverDisplayChanged();   // (a change nobody told us of)
+            SaverWeather();
             SaverRenderAll(true);
             SaverScheduleMinute();
         }
@@ -322,12 +558,25 @@ LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_MEDIA:
         SaverRenderAll(true);
         return 0;
+    case WM_APP_WEATHER:   // a fetch of ours finished
+        SaverWeatherDone(wp != 0);
+        return 0;
+    case WM_DISPLAYCHANGE:   // (every window gets it: once is enough)
+        if (hwnd == g_saver.ctl) SaverDisplayChanged();
+        break;
+    case WM_DPICHANGED:
+        if (g_saver.preview) break;
+        SaverDisplayChanged();
+        return 0;
     case WM_SETCURSOR:
         if (!g_saver.preview) { SetCursor(nullptr); return TRUE; }
         break;
     case WM_MOUSEMOVE:
         if (!g_saver.preview) {
             POINT p; GetCursorPos(&p);
+            const RECT v = VirtualScreen();
+            if (!g_saver.settling && !EqualRect(&v, &g_saver.virt)) SaverDisplayChanged();   // (its message is on the way)
+            if (g_saver.settling) { g_saver.mouse = p; return 0; }
             if (std::abs(p.x - g_saver.mouse.x) > kSaverMouseSlack || std::abs(p.y - g_saver.mouse.y) > kSaverMouseSlack) { Log(L"screensaver: pointer %d,%d -> %d,%d", g_saver.mouse.x, g_saver.mouse.y, p.x, p.y); SaverQuit(L"mouse move"); }
         }
         return 0;
@@ -337,7 +586,8 @@ LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_ACTIVATEAPP:
         // (not in the first second: a start without the foreground, e.g. from a script, loses it at once)
-        if (!wp && GetTickCount64() - g_saver.startedAt > 1000) SaverQuit(L"deactivation");
+        // (nor while the displays change: SaverDisplaysSettled looks then)
+        if (!wp && !g_saver.arranging && !g_saver.settling && GetTickCount64() - g_saver.startedAt > 1000) SaverQuit(L"deactivation");
         break;
     case WM_SYSCOMMAND:
         if ((wp & 0xFFF0) == SC_SCREENSAVE || (wp & 0xFFF0) == SC_MONITORPOWER) return 0;   // already the saver
@@ -386,20 +636,13 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     wc.hCursor = g_saver.preview ? LoadCursorW(nullptr, IDC_ARROW) : nullptr;
     RegisterClassExW(&wc);
 
-    auto addClock = [](HWND hwnd, const MonitorInfo& mon, const Settings& s) {
-        auto c = std::make_unique<Clock>();
-        c->mon = mon;
-        c->s = s;
-        c->hwnd = hwnd;
-        c->winRc = mon.rc;
-        g_saver.clocks.push_back(std::move(c));
-    };
     if (g_saver.preview) {
         // The little monitor in Screen Saver Settings: the primary monitor's clock, scaled to its width.
         RECT rc; GetClientRect(parent, &rc);
         HWND hwnd = CreateWindowExW(0, kSaverClass, L"Overlook", WS_CHILD | WS_VISIBLE, 0, 0, rc.right, rc.bottom,
                                     parent, nullptr, g_inst, nullptr);
         if (!hwnd) return 1;
+        g_saver.ctl = hwnd;
         g_saver.windows.push_back(hwnd);
         const auto wanted = WantedClocks(true);
         MonitorInfo mon;
@@ -411,7 +654,7 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         const RECT realRc = mon.rc;
         mon.rc = rc;
         s.transitionMs = 0;
-        addClock(hwnd, mon, s);
+        SaverAddClock(hwnd, mon, s);
         if (mon.handle) {   // the wallpaper at the same scale as the clock, the monitor's middle on the window's
             const double k = double(rc.right) / monW;
             SaverBackdrop(*g_saver.clocks.back(), realRc, k, (int)lround((rc.bottom - (realRc.bottom - realRc.top) * k) / 2));
@@ -419,51 +662,26 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     } else {
         GetCursorPos(&g_saver.mouse);
         g_saver.startedAt = GetTickCount64();
-        const auto wanted = WantedClocks(true);
-        for (const MonitorInfo& m : EnumMonitors()) {
-            // No redirection bitmap (a full-screen GDI surface per monitor, ~33 MB at 4K, under the
-            // composition one): the black is a composition layer too, shown before the window is.
-            const int mw = m.rc.right - m.rc.left, mh = m.rc.bottom - m.rc.top;
-            HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook",
-                                        WS_POPUP, m.rc.left, m.rc.top, mw, mh, nullptr, nullptr, g_inst, nullptr);
-            if (hwnd && !g_r.ShowSolid(hwnd, SIZE{ mw, mh }, RGB(0, 0, 0))) {   // then GDI's black, as before
-                Log(L"screensaver: no composition black, using a redirected window");
-                g_r.ReleaseTarget(hwnd);
-                DestroyWindow(hwnd);
-                hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook", WS_POPUP,
-                                       m.rc.left, m.rc.top, mw, mh, nullptr, nullptr, g_inst, nullptr);
-            }
-            if (!hwnd) continue;
-            ShowWindow(hwnd, SW_SHOW);
-            g_saver.windows.push_back(hwnd);
-            for (const Wanted& w : wanted) {
-                if (w.mon.handle != m.handle) continue;
-                // A monitor whose desktop clock is hidden (HideClocks, the tray menu, Show=0) stays black
-                // unless ScreensaverHiddenMonitors (the default) shows its clock here too.
-                const bool hidden = g_s.hideClocks || w.trayHidden || !w.s.show;
-                if (!hidden || g_s.screensaverHiddenMonitors) { addClock(hwnd, m, w.s); SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0); }
-                break;
-            }
-        }
+        // Hidden, and there for the whole run, while the monitors' windows may be replaced. Not a message-only
+        // window: those get no display changes.
+        g_saver.ctl = CreateWindowExW(WS_EX_TOOLWINDOW, kSaverClass, L"Overlook", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, g_inst, nullptr);
+        g_saver.virt = VirtualScreen();
+        if (g_saver.ctl) SaverCover();
         if (g_saver.windows.empty()) return 1;
         SetForegroundWindow(g_saver.windows.front());
-        bool media = false;
-        for (auto& c : g_saver.clocks) media |= c->s.nowPlaying;
-        if (media) {
-            MediaSetApps(g_s.nowPlayingApps);   // the same apps as the desktop clock (none set = every app)
-            g_mediaOn = MediaWatchStart(g_saver.windows.front(), WM_APP_MEDIA);
-        }
+        SaverBuildClocks();
     }
     SaverRenderAll(false);
     SaverScheduleMinute();
     if (g_s.debugMode && !g_saver.preview)
-        SetTimer(g_saver.windows.front(), kSaverDebugDriftTimer, (UINT)kSaverDebugStepSec * 1000, nullptr);
+        SetTimer(g_saver.ctl, kSaverDebugDriftTimer, (UINT)kSaverDebugStepSec * 1000, nullptr);
     // Tell a running clock to look again, so its effects pause underneath (and resume after).
     auto tellClock = [] {
         if (HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, kSaverEventName)) { SetEvent(e); CloseHandle(e); }
         else Log(L"screensaver: no clock watching for it (%lu)", GetLastError());   // none running, or no effects
     };
     if (!g_saver.preview) tellClock();
+    SaverWeather();
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
