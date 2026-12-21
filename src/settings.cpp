@@ -34,13 +34,9 @@ std::wstring ExeDir() {
     return s == std::wstring::npos ? L"." : p.substr(0, s);
 }
 
-std::wstring SaverPath() {
-    std::wstring p = ExePath();
-    const size_t dot = p.find_last_of(L'.');
-    const size_t slash = p.find_last_of(L"\\/");
-    if (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash)) p.erase(dot);
-    return p + L".scr";
-}
+// In the settings folder: beside the exe, or in %APPDATA%\Overlook when the exe's folder can't be written.
+// Started from either, it reads the same Overlook.ini as the exe (DataDir works out to that folder).
+std::wstring SaverPath() { return ExeBase() + L".scr"; }
 
 SaverSync SyncSaverCopy(bool create, DWORD* error) { return SyncSaverCopy(ExePath(), SaverPath(), create, error); }
 
@@ -53,6 +49,8 @@ SaverSync SyncSaverCopy(const std::wstring& exe, const std::wstring& scr, bool c
     if (have && s.nFileSizeHigh == e.nFileSizeHigh && s.nFileSizeLow == e.nFileSizeLow &&
         CompareFileTime(&s.ftLastWriteTime, &e.ftLastWriteTime) == 0)
         return SaverSync::Current;
+    // (a read-only exe gives a read-only copy, which the next refresh couldn't overwrite)
+    if (have && (s.dwFileAttributes & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(scr.c_str(), s.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY);
     if (!CopyFileW(exe.c_str(), scr.c_str(), FALSE)) { if (error) *error = GetLastError(); return SaverSync::Failed; }
     return SaverSync::Copied;
 }

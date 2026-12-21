@@ -45,7 +45,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 1. Download `Overlook.zip` from [Releases](../../releases) and unzip it to a folder you'll keep, e.g. `%LOCALAPPDATA%\Overlook`. What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 2. Run `Overlook.exe`. It isn't code-signed yet, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
 3. To start it with Windows, turn on **Start with Windows** in Settings › Clock.
-4. Optional, the screensaver: open Settings > Screensaver and press **Use as screensaver…**. It copies `Overlook.exe` to `Overlook.scr` in the same folder and opens Screen Saver Settings with Overlook selected; press OK there. (By hand: copy it yourself, right-click `Overlook.scr` and choose **Install**.) The copy is refreshed when the clock starts, so updates reach it. It uses the clock's settings. To have Windows lock the PC when the screensaver ends, tick **On resume, display logon screen** in Screen Saver Settings.
+4. Optional, the screensaver: open Settings > Screensaver and press **Use as screensaver…**. It copies `Overlook.exe` to `Overlook.scr` in the same folder (or in `%APPDATA%\Overlook` if that folder is read-only) and opens Screen Saver Settings with Overlook selected; press OK there. (By hand: copy it yourself, right-click `Overlook.scr` and choose **Install**.) The copy is refreshed when the clock starts, so updates reach it. It uses the clock's settings. To have Windows lock the PC when the screensaver ends, tick **On resume, display logon screen** in Screen Saver Settings.
 
 Needs Windows 11 (x64). To remove it, choose **Exit** in the tray menu and delete the folder.
 

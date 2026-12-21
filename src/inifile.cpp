@@ -723,6 +723,10 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
                 "screensaver copy: not made unasked, made on request, kept while it matches, refreshed, a busy file fails");
         DeleteFileW(exe.c_str());
         DeleteFileW(scr.c_str());
+        // It sits with the settings, so the screensaver reads the same Overlook.ini wherever the exe is.
+        const std::wstring ini = IniPath(), saver = SaverPath();
+        r.Check(ini.size() > 4 && saver.size() > 4 && ini.substr(0, ini.size() - 4) == saver.substr(0, saver.size() - 4),
+                "screensaver copy: goes in the settings folder, under the settings' name");
     }
 
     // Colour: the clock's reader also takes what wcstoul takes in six characters (0x0FFF, +FFFFF);

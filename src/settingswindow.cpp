@@ -2945,7 +2945,7 @@ void Window::ToggleDebug() {
         if (ctls[j].key == L"DebugMode") UiaRaiseToggle(*this, (int)j, debug_);
 }
 
-// "Use as screensaver...": Overlook.scr is brought up to date beside the exe (see SyncSaverCopy), then
+// "Use as screensaver...": Overlook.scr is brought up to date in the settings folder (see SyncSaverCopy), then
 // Windows' own install verb opens Screen Saver Settings with it selected. Nothing is written to the
 // registry here; the choice is made in that dialog. A failed copy shows its reason under the button.
 void Window::UseAsScreensaver(int i) {
@@ -2955,7 +2955,7 @@ void Window::UseAsScreensaver(int i) {
         FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, err, 0, msg, ARRAYSIZE(msg), nullptr);
         std::wstring why = Trim(msg);
         if (why.empty()) why = L"error " + std::to_wstring(err);
-        saverError_ = L"Couldn’t copy Overlook.scr next to Overlook.exe: " + why;
+        saverError_ = L"Couldn’t copy Overlook.exe to Overlook.scr: " + why;
         LoadValues();
         UiaRaiseNotice(*this, i, saverError_, L"OverlookScreensaver");
         return;
