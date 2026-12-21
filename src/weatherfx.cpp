@@ -1,4 +1,5 @@
 #include "weatherfx.h"
+#include "clouds.h"
 #include "render.h"
 #include <d2d1_1helper.h>
 #include <d2d1_3.h>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <algorithm>
+#include <thread>
 #include <vector>
 
 // Everything here runs once per Show(): shapes are drawn into a few composition surfaces, then
@@ -23,16 +25,6 @@ std::atomic<bool> g_fxLost{ false };   // a rain engine's device failed: TakeDev
 
 using Keep = std::vector<ComPtr<IUnknown>>;
 constexpr double kPi = 3.14159265358979323846;
-
-// xorshift32: tiny, deterministic across builds (std:: distributions are not), so a seed
-// always draws the same scene in self-tests.
-struct Rng {
-    uint32_t s;
-    explicit Rng(unsigned seed) : s((seed ^ 0xA5A5A5A5u) * 0x9E3779B9u) { if (!s) s = 0x6D2B79F5u; Next(); Next(); }
-    uint32_t Next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
-    double Unit() { return (Next() >> 8) * (1.0 / 16777216.0); }          // [0, 1)
-    double Range(double a, double b) { return a + (b - a) * Unit(); }
-};
 
 // One cubic piece of a periodic curve: v(t) = c0 + c1 u + c2 u^2 + c3 u^3, u = t - t0.
 struct Seg { double t0, dur, c[4]; };
@@ -123,23 +115,20 @@ void Reset(IDCompositionVisual* layer, Keep* keep) {
     keep->clear();
 }
 
-// ---- Clouds: clusters of soft discs drifting with the wind across the top of the screen. ----
-// Like real cumulus: each cloud is a body with smaller lobes and a flattish base, brighter on top
-// and greyer below, with sky between clouds; the ones higher up (overhead) are bigger. The whole
+double Luminance(COLORREF c) {   // rough, gamma-encoded: only to tell light shapes from dark ones
+    return (0.2126 * GetRValue(c) + 0.7152 * GetGValue(c) + 0.0722 * GetBValue(c)) / 255;
+}
+
+// ---- Clouds: soft cumulus drifting with the wind across the top of the screen. ----
+// clouds.cpp lays them out and paints each as one picture, its noise and shading included. The whole
 // set drifts sideways, periodic in X so the loop never shows a seam, and each cloud slowly swells
-// and settles. No per-disc effect groups: each cloud's lobes are baked into one surface, so DWM
-// only moves and scales a few bitmaps.
+// and settles. No per-cloud effect groups: DWM only moves and scales a few bitmaps.
 constexpr int kDisc = 512;                       // fog's blob surface side, px; scaled up, so it stays soft
 constexpr float kDiscR = 255, kDiscC = 256;
-constexpr double kCloudR0 = 192;                 // a cloud's body radius in its baked surface, px (at most 1:1)
-constexpr double kShade[3] = { 1.0, 0.8, 0.55 }; // top, middle, base lobes: share of the cloud's opacity
+constexpr double kCloudR0 = 192;                 // a cloud's body size in its picture, px (at most 1:1)
 
 bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
-    const double W = p.width, H = p.height, k = p.dpi / 96.0, gain = p.opacity / 0.4;
-    // One lobe's core on its own (overlaps add up); a heavier sky is a little more solid.
-    const double lobeOp = std::min(0.13 * gain * (0.85 + 0.15 * p.density), 0.8);
-    // ... and hangs lower: bases down to 29 % of the height when light, 40 % when overcast.
-    const double baseMax = 0.21 + 0.12 * std::clamp((double)p.density, 0.5, 1.6);
+    const double W = p.width, H = p.height, k = p.dpi / 96.0;
 
     // Drift: the clouds repeat every P px in X, P wider than the screen plus the widest cloud,
     // and the drift container slides one period and starts over (an identical picture).
@@ -155,104 +144,64 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
     if (FAILED(layer->AddVisual(drift.Get(), TRUE, nullptr))) return false;
     keep.push_back(drift); keep.push_back(driftX);
 
-    struct Lobe { double x, y, r; int shade; };
-    struct Cloud { double cx, base, r0; bool ceiling; std::vector<Lobe> lobes; };
-    // Over 1.5 screens: at density 1 about 6 in view with small gaps; 0.5 = a few scattered
-    // clouds, 1.6 = nearly overcast.
-    const int n = std::clamp((int)std::lround(9 * p.density), 4, 16);
-    // Above normal amounts, an overcast sky also closes up overhead: a ceiling of big clouds
-    // along the top edge, behind the others (7 extra at 1.6).
-    const int nTop = p.density > 1 ? (int)std::lround((p.density - 1) * 12) : 0;
-    std::vector<Cloud> clouds;
-    for (int i = 0; i < n + nTop; ++i) {
-        Cloud c;
-        const bool ceiling = i >= n;
-        c.ceiling = ceiling;
-        if (ceiling) {
-            const int t = i - n;
-            c.cx = (t + rng.Range(0.1, 0.9)) / nTop * P;
-            c.r0 = W * rng.Range(0.08, 0.11);
-            c.base = c.r0 * 0.85 + rng.Range(0.0, 0.06) * H;   // the body just inside the top edge
-        } else {
-            c.cx = (i + 0.5 + rng.Range(-0.3, 0.3)) / n * P;    // stratified over one period, sky between
-            c.base = rng.Range(0.12, baseMax) * H;               // where its flattish base sits
-            // Perspective: a cloud higher up (overhead) is bigger than one further down.
-            const double overhead = 1 - (c.base / H - 0.12) / (baseMax - 0.12);   // 1 at the top of the range, 0 at the bottom
-            c.r0 = W * rng.Range(0.06, 0.09) * (0.75 + 0.6 * overhead);
-        }
-        // The body, then lobes spread along it: big ones in the middle, small at the ends;
-        // their bottoms near the base (flat), their tops at different heights (puffy). They
-        // overlap heavily, so the cloud reads as one mass rather than a string of dots.
-        const int m = 5 + (int)(rng.Unit() * 4);
-        c.lobes.push_back({ 0, c.base - c.r0 * 0.75, c.r0, 0 });
-        for (int j = 0; j < m; ++j) {
-            const double side = (j % 2 ? -1 : 1) * rng.Range(0.25, 1.1) * c.r0;
-            const double r = c.r0 * rng.Range(0.55, 0.9) * (1.1 - 0.3 * std::abs(side) / (1.1 * c.r0));
-            const bool low = rng.Unit() < 0.45;               // a base lobe (greyer) or a top one
-            const double y = low ? c.base - r * rng.Range(0.45, 0.65) : c.base - c.r0 * rng.Range(0.6, 1.1) - r * 0.3;
-            c.lobes.push_back({ side, y, r, low ? 2 : (rng.Unit() < 0.5 ? 0 : 1) });
-        }
-        // The base lobes behind, the bright tops in front.
-        std::stable_sort(c.lobes.begin(), c.lobes.end(), [](const Lobe& a, const Lobe& b) { return a.shade > b.shade; });
-        clouds.push_back(std::move(c));
-    }
-    // The ceiling at the back, then the big (near) clouds in front.
-    std::stable_sort(clouds.begin(), clouds.end(), [](const Cloud& a, const Cloud& b) {
-        return a.ceiling != b.ceiling ? a.ceiling : a.r0 < b.r0;
-    });
+    const std::vector<Cloud> clouds = LayOutClouds(W, H, P, p.density, rng);
 
-    // Each cloud's lobes are drawn once, at reduced scale q, into one surface of their own, and
-    // the compositor enlarges it by 1/q: the lobes never move relative to each other, so this is
-    // the same picture as one visual per lobe, at a fraction of DWM's per-frame work (a handful of
-    // large visuals instead of hundreds of overlapping translucent discs). Their profile is soft
-    // (a flat core, then a fade over the outer half), so the reduced scale doesn't show.
-    // The lobes' colours: a dense core and a feathered rim, one shade each.
-    const D2D1_COLOR_F shadeColor[3] = { Color(p.color, (float)(lobeOp * kShade[0])), Color(p.color, (float)(lobeOp * kShade[1])),
-                                         Color(p.color, (float)(lobeOp * kShade[2])) };
+    // Bright tops and grey undersides. Mid-grey shapes (a bright wallpaper) have paler tops instead
+    // of darker undersides, so they stay grey overall.
+    auto toward = [&](int r, int g, int b, double t) {
+        auto m = [t](int from, int to) { return (BYTE)std::lround(from + (to - from) * t); };
+        return RGB(m(GetRValue(p.color), r), m(GetGValue(p.color), g), m(GetBValue(p.color), b));
+    };
+    const bool grey = Luminance(p.color) < 0.6;
+    const COLORREF lit = grey ? toward(0xE8, 0xF0, 0xFC, 0.5) : p.color, shade = toward(0, 0, 0, grey ? 0.1 : 0.58);
+    const double alpha = std::min(p.opacity * (0.85 + 0.15 * p.density), 0.9);   // a heavier sky is a little more solid
+
+    // The pictures are painted on a few threads: this one serves the desktop's mouse and keyboard.
+    LARGE_INTEGER f, t0, t1;
+    QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
+    auto scaleOf = [](const Cloud& c) { return std::min(1.0, kCloudR0 / std::max(c.r0, 1.0)); };   // picture px per screen px
+    std::vector<CloudPicture> pics(clouds.size());
+    {
+        const CloudPainter painter;
+        std::atomic<size_t> nextCloud{ 0 };
+        auto work = [&] {
+            for (size_t i; (i = nextCloud++) < clouds.size();) pics[i] = painter.Paint(clouds[i], scaleOf(clouds[i]), lit, shade, alpha);
+        };
+        std::vector<std::jthread> helpers;
+        for (unsigned i = std::clamp(std::thread::hardware_concurrency(), 1u, 8u); i > 1; --i) helpers.emplace_back(work);
+        work();
+    }   // (the helpers are joined here)
+    QueryPerformanceCounter(&t1);
+
     int visuals = 0, copies = 0;
     size_t cloudBytes = 0;
     IDCompositionVisual* belowCloud = nullptr;
-    for (const Cloud& c : clouds) {
+    for (size_t i = 0; i < clouds.size(); ++i) {
+        const Cloud& c = clouds[i];
         const double swell = rng.Range(0.025, 0.045), period = rng.Range(22, 38), phase = rng.Range(0, period);
-        // The lobes' extent around (cx, 0), screen px, and the surface that holds them.
-        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-        for (const Lobe& l : c.lobes) {
-            x0 = std::min(x0, l.x - l.r); x1 = std::max(x1, l.x + l.r);
-            y0 = std::min(y0, l.y - l.r); y1 = std::max(y1, l.y + l.r);
-        }
-        const double q = std::min(1.0, kCloudR0 / std::max(c.r0, 1.0));
-        const int sw = std::max(4, (int)std::ceil((x1 - x0) * q) + 2), sh = std::max(4, (int)std::ceil((y1 - y0) * q) + 2);
-        auto surface = NewSurface(dcomp, sw, sh);
+        const CloudPicture& pic = pics[i];
+        if (!pic.w) continue;
+        const double q = scaleOf(c);
+        auto surface = NewSurface(dcomp, pic.w, pic.h);
         if (!surface) return false;
         {
             ComPtr<ID2D1DeviceContext> dc;
-            if (!Begin(surface.Get(), sw, sh, dc)) return false;
-            bool drawn = true;
-            for (const Lobe& l : c.lobes) {   // in order: the base lobes behind, the bright tops in front
-                const D2D1_COLOR_F col = shadeColor[l.shade];
-                const D2D1_GRADIENT_STOP stops[] = {
-                    { 0.00f, col }, { 0.50f, col },
-                    { 0.78f, D2D1::ColorF(col.r, col.g, col.b, col.a * 0.6f) }, { 1.00f, D2D1::ColorF(col.r, col.g, col.b, 0.f) },
-                };
-                const D2D1_POINT_2F at = D2D1::Point2F((float)((l.x - x0) * q + 1), (float)((l.y - y0) * q + 1));
-                const float r = (float)(l.r * q);
-                ComPtr<ID2D1GradientStopCollection> coll;
-                ComPtr<ID2D1RadialGradientBrush> brush;
-                if (FAILED(dc->CreateGradientStopCollection(stops, ARRAYSIZE(stops), &coll)) ||
-                    FAILED(dc->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(at, D2D1::Point2F(0, 0), r, r),
-                                                         coll.Get(), &brush))) { drawn = false; break; }
-                dc->FillEllipse(D2D1::Ellipse(at, r, r), brush.Get());
-            }
-            if (!End(surface.Get(), dc.Get()) || !drawn) return false;
+            if (!Begin(surface.Get(), pic.w, pic.h, dc)) return false;
+            ComPtr<ID2D1Bitmap> bmp;
+            const HRESULT hr = dc->CreateBitmap(D2D1::SizeU(pic.w, pic.h), pic.px.data(), pic.w * 4, D2D1::BitmapProperties(
+                                                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &bmp);
+            if (SUCCEEDED(hr)) dc->DrawBitmap(bmp.Get(), nullptr, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+            else Log(L"weatherfx: cloud bitmap %dx%d failed 0x%08X", pic.w, pic.h, hr);
+            if (!End(surface.Get(), dc.Get()) || FAILED(hr)) return false;
         }
         keep.push_back(surface);
-        cloudBytes += size_t(sw) * sh * 4;
+        cloudBytes += size_t(pic.w) * pic.h * 4;
 
         // Each cloud at x - P, x and x + P, so every position of the drift is covered. The drift
         // offset runs over [-P, 0], so the x - P copy is on screen only for a cloud near the end
         // of the period (its right edge, swollen, past P); the others never need it.
         for (int copy = -1; copy <= 1; ++copy) {
-            if (copy < 0 && c.cx + x1 * (1 + swell) + 2 < P) continue;
+            if (copy < 0 && c.cx + (pic.x + pic.w / q) * (1 + swell) + 2 < P) continue;
             const double cx = c.cx + copy * P;
             ComPtr<IDCompositionVisual> cv, v;
             ComPtr<IDCompositionScaleTransform> st, ls;
@@ -270,13 +219,14 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
             belowCloud = cv.Get();
             keep.push_back(cv); keep.push_back(st); keep.push_back(breathe);
 
-            // The baked lobes, enlarged back to screen size, their (1, 1) at (cx + x0, y0).
+            // The picture, enlarged back to screen size.
             ls->SetCenterX(0.f); ls->SetCenterY(0.f);
             ls->SetScaleX((float)(1 / q)); ls->SetScaleY((float)(1 / q));
             v->SetContent(surface.Get());
             v->SetTransform(ls.Get());
-            v->SetOffsetX((float)(cx + x0 - 1 / q));
-            v->SetOffsetY((float)(y0 - 1 / q));
+            v->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
+            v->SetOffsetX((float)(cx + pic.x));
+            v->SetOffsetY((float)pic.y);
             if (FAILED(cv->AddVisual(v.Get(), TRUE, nullptr))) return false;
             keep.push_back(v); keep.push_back(ls);
             visuals += 2;
@@ -284,11 +234,10 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
         }
     }
     bytes += cloudBytes;
-    Log(L"weatherfx: clouds: %d clouds, %d copies, %d visuals, %.1f MB baked, drift %.0f DIP/s over %.0f s", n, copies, visuals,
-        cloudBytes / 1048576.0, sign * driftDip, T);
+    Log(L"weatherfx: clouds: %zu clouds, %d copies, %d visuals, %.1f MB painted in %.0f ms, drift %.0f DIP/s over %.0f s",
+        clouds.size(), copies, visuals, cloudBytes / 1048576.0, 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart, sign * driftDip, T);
     return true;
 }
-
 // ---- Rain: storm clouds above three depth layers of streaks, drawn by RainEngine. ----
 // Like rain in photos: long, thin, motion-blurred streaks, many faint far ones that read as a
 // haze and a few brighter near ones, all leaning a little with the wind.
@@ -303,10 +252,6 @@ constexpr double kStillSlant = 4 * kPi / 180;   // a touch of lean even in still
 
 // Rain clouds are the cloud colour pushed toward storm: darker on a bright wallpaper (where the
 // shapes are already mid-grey), greyer on a dark one (where they are light).
-double Luminance(COLORREF c) {   // rough, gamma-encoded: only to tell light shapes from dark ones
-    return (0.2126 * GetRValue(c) + 0.7152 * GetGValue(c) + 0.0722 * GetBValue(c)) / 255;
-}
-
 COLORREF StormColor(COLORREF c) {
     const double f = Luminance(c) < 0.6 ? 0.62 : 0.80;
     return RGB((BYTE)(GetRValue(c) * f), (BYTE)(GetGValue(c) * f), (BYTE)(GetBValue(c) * f));
