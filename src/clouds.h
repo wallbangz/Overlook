@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-// The pictures of the weather effects' clouds: where they sit in the sky and their pixels, painted
+// The pictures of the weather effects' clouds and fog: where the clouds sit in the sky, and the pixels, painted
 // on the CPU once per scene. No Direct2D or DirectComposition here; weatherfx.cpp puts them on
 // screen and moves them.
 namespace weatherfx {
@@ -44,6 +44,10 @@ public:
     // The cloud at q picture px per screen px. lit: the sunlit tops' colour, shade: the underside's;
     // alpha: the densest part's opacity.
     CloudPicture Paint(const Cloud& c, double q, COLORREF lit, COLORREF shade, double alpha) const;
+    // A layer of ground fog, w x h px, its left edge continuing its right one: clear at the top,
+    // thickening downwards, with an uneven upper edge. aspect: its width over its height on screen;
+    // alpha: the densest part's opacity; u, v: where in the noise it takes its shape from.
+    CloudPicture PaintFog(int w, int h, double aspect, COLORREF color, double alpha, double u, double v) const;
 
 private:
     static constexpr int kSide = 256;   // the noise repeats every kSide texels both ways

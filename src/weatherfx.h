@@ -5,7 +5,7 @@
 class ClockRenderer;
 
 // Weather effects: abstract shapes (clouds, rain, ...) over the wallpaper, below the clock text
-// and the desktop icons. Each effect is drawn ONCE (on the renderer's WARP device; clouds on the CPU, clouds.h) into a few
+// and the desktop icons. Each effect is drawn ONCE (on the renderer's WARP device; clouds and fog on the CPU, clouds.h) into a few
 // small composition surfaces; DirectComposition animations then move, scale and fade them
 // forever, so DWM does the per-frame work and this process stays asleep. Rain's streaks are the
 // exception: drawn here at 60 Hz (see SetPaused).

@@ -109,6 +109,20 @@ ComPtr<IDCompositionSurface> NewSurface(IDCompositionDevice* dc, int w, int h) {
     return s;
 }
 
+// A surface holding a painted picture.
+ComPtr<IDCompositionSurface> PictureSurface(IDCompositionDevice* dcomp, const CloudPicture& pic) {
+    auto surface = NewSurface(dcomp, pic.w, pic.h);
+    ComPtr<ID2D1DeviceContext> dc;
+    if (!surface || !Begin(surface.Get(), pic.w, pic.h, dc)) return nullptr;
+    ComPtr<ID2D1Bitmap> bmp;
+    const HRESULT hr = dc->CreateBitmap(D2D1::SizeU(pic.w, pic.h), pic.px.data(), pic.w * 4, D2D1::BitmapProperties(
+                                        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &bmp);
+    if (SUCCEEDED(hr)) dc->DrawBitmap(bmp.Get(), nullptr, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    else Log(L"weatherfx: picture %dx%d failed 0x%08X", pic.w, pic.h, hr);
+    if (!End(surface.Get(), dc.Get()) || FAILED(hr)) return nullptr;
+    return surface;
+}
+
 void Reset(IDCompositionVisual* layer, Keep* keep) {
     layer->RemoveAllVisuals();
     layer->SetEffect(nullptr);
@@ -123,8 +137,6 @@ double Luminance(COLORREF c) {   // rough, gamma-encoded: only to tell light sha
 // clouds.cpp lays them out and paints each as one picture, its noise and shading included. The whole
 // set drifts sideways, periodic in X so the loop never shows a seam, and each cloud slowly swells
 // and settles. No per-cloud effect groups: DWM only moves and scales a few bitmaps.
-constexpr int kDisc = 512;                       // fog's blob surface side, px; scaled up, so it stays soft
-constexpr float kDiscR = 255, kDiscC = 256;
 constexpr double kCloudR0 = 192;                 // a cloud's body size in its picture, px (at most 1:1)
 
 bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
@@ -182,18 +194,8 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
         const CloudPicture& pic = pics[i];
         if (!pic.w) continue;
         const double q = scaleOf(c);
-        auto surface = NewSurface(dcomp, pic.w, pic.h);
+        auto surface = PictureSurface(dcomp, pic);
         if (!surface) return false;
-        {
-            ComPtr<ID2D1DeviceContext> dc;
-            if (!Begin(surface.Get(), pic.w, pic.h, dc)) return false;
-            ComPtr<ID2D1Bitmap> bmp;
-            const HRESULT hr = dc->CreateBitmap(D2D1::SizeU(pic.w, pic.h), pic.px.data(), pic.w * 4, D2D1::BitmapProperties(
-                                                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &bmp);
-            if (SUCCEEDED(hr)) dc->DrawBitmap(bmp.Get(), nullptr, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-            else Log(L"weatherfx: cloud bitmap %dx%d failed 0x%08X", pic.w, pic.h, hr);
-            if (!End(surface.Get(), dc.Get()) || FAILED(hr)) return false;
-        }
         keep.push_back(surface);
         cloudBytes += size_t(pic.w) * pic.h * 4;
 
@@ -590,14 +592,19 @@ bool BuildRain(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
     return true;
 }
 
-// ---- Fog: a pale veil over everything, thicker mist banks low down, drifting slowly. ----
-// Fog hides the distance rather than filling the sky: a faint even veil, then long soft banks
-// over the lower part of the screen (where the land would be), denser toward the bottom. The
-// banks drift sideways in a seamless loop like the clouds.
+// ---- Fog: a pale veil over everything, thicker mist low down, drifting slowly. ----
+// Fog hides the distance rather than filling the sky: a faint even veil, then two layers of mist
+// over the lower part of the screen (where the land would be), denser toward the bottom. Each is
+// one picture as wide as its loop (clouds.cpp paints it); the near one drifts faster, so the mist
+// keeps changing shape.
+constexpr double kFogScale = 0.25;   // picture px per screen px: mist has no fine detail
+
 bool BuildFog(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
     const double W = p.width, H = p.height, k = p.dpi / 96.0, gain = p.opacity / 0.4;
-    // Fog lightens: the shape colour pulled halfway to white.
-    const COLORREF col = RGB((GetRValue(p.color) + 255) / 2, (GetGValue(p.color) + 255) / 2, (GetBValue(p.color) + 255) / 2);
+    // Fog lightens: the shape colour pulled toward white, mid-grey (a bright wallpaper) further.
+    const bool grey = Luminance(p.color) < 0.6;
+    auto pale = [&](BYTE v) { return (BYTE)std::lround(v + (255 - v) * (grey ? 0.65 : 0.5)); };
+    const COLORREF col = RGB(pale(GetRValue(p.color)), pale(GetGValue(p.color)), pale(GetBValue(p.color)));
     const double dens = std::clamp((double)p.density, 0.5, 1.6);
 
     // The veil: a tiny solid surface stretched over the monitor.
@@ -606,7 +613,7 @@ bool BuildFog(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep
     {
         ComPtr<ID2D1DeviceContext> dc;
         if (!Begin(veilS.Get(), 8, 8, dc)) return false;
-        dc->Clear(Color(col, (float)std::min((Luminance(p.color) < 0.6 ? 0.07 : 0.04) * gain * dens, 0.4)));
+        dc->Clear(Color(col, (float)std::min((grey ? 0.07 : 0.04) * gain * dens, 0.4)));
         if (!End(veilS.Get(), dc.Get())) return false;
     }
     keep.push_back(veilS);
@@ -620,68 +627,54 @@ bool BuildFog(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep
     if (FAILED(layer->AddVisual(veil.Get(), TRUE, nullptr))) return false;
     keep.push_back(veil); keep.push_back(vs);
 
-    // A soft blob, stretched wide and flat into a mist bank.
-    auto blob = NewSurface(dcomp, kDisc, kDisc);
-    if (!blob) return false;
-    {
-        ComPtr<ID2D1DeviceContext> dc;
-        if (!Begin(blob.Get(), kDisc, kDisc, dc)) return false;
-        // Pale mist stands out strongly on a dark wallpaper and hardly at all on a bright one.
-        const float a = (float)std::min(gain * (Luminance(p.color) < 0.6 ? 0.35 : 0.09), 0.8);
-        const D2D1_GRADIENT_STOP gs[3] = { { 0.f, Color(col, a) }, { 0.35f, Color(col, a * 0.7f) }, { 1.f, Color(col, 0.f) } };
-        ComPtr<ID2D1GradientStopCollection> stops;
-        ComPtr<ID2D1RadialGradientBrush> brush;
-        if (SUCCEEDED(dc->CreateGradientStopCollection(gs, 3, &stops)) &&
-            SUCCEEDED(dc->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(
-                D2D1::Point2F(kDiscC, kDiscC), {}, kDiscR, kDiscR), stops.Get(), &brush)))
-            dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(kDiscC, kDiscC), kDiscR, kDiscR), brush.Get());
-        if (!End(blob.Get(), dc.Get()) || !brush) return false;
-    }
-    keep.push_back(blob);
-    bytes += size_t(kDisc) * kDisc * 4;
-
+    LARGE_INTEGER f, t0, t1;
+    QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
     Rng rng(p.seed ^ 0xF06u);
-    const double P = W * 1.5;
-    const double driftDip = std::clamp(std::abs(p.windVx) * 0.1, 4.0, 25.0);
-    const double sign = p.windVx < 0 ? -1 : 1, T = P / (driftDip * k);
-    ComPtr<IDCompositionVisual> drift;
-    if (FAILED(dcomp->CreateVisual(&drift))) return false;
-    auto driftX = LinearLoop(dcomp, sign > 0 ? -P : 0, sign > 0 ? 0 : -P, T);
-    if (!driftX) return false;
-    drift->SetOffsetX(driftX.Get());
-    if (FAILED(layer->AddVisual(drift.Get(), TRUE, veil.Get()))) return false;
-    keep.push_back(drift); keep.push_back(driftX);
+    const CloudPainter painter;
+    struct Mist { double period, height, speed, alpha; };   // of the screen's width, of its height, DIPs/s, opacity
+    const double drift = std::clamp(std::abs(p.windVx) * 0.1, 4.0, 25.0), sign = p.windVx < 0 ? -1 : 1;
+    const Mist kMist[] = { { 1.5, 0.52, drift * 0.6, grey ? 0.34 : 0.15 }, { 1.2, 0.36, drift, grey ? 0.46 : 0.17 } };   // far, near
+    IDCompositionVisual* below = veil.Get();
+    for (const Mist& m : kMist) {
+        const double P = W * m.period, top = H * (1 - m.height);
+        const int w = std::max(16, (int)std::lround(P * kFogScale)), h = std::max(16, (int)std::lround(H * m.height * kFogScale));
+        const CloudPicture pic = painter.PaintFog(w, h, P / (H * m.height), col, std::min(m.alpha * gain * dens, 0.8),
+                                                  rng.Range(0, 256), rng.Range(0, 256));
+        auto surface = PictureSurface(dcomp, pic);
+        if (!surface) return false;
+        keep.push_back(surface);
+        bytes += pic.px.size() * 4;
 
-    const int n = (int)std::lround(14 * dens);
-    IDCompositionVisual* below = nullptr;
-    int visuals = 0;
-    for (int i = 0; i < n; ++i) {
-        // Banks low on the screen, more of them toward the bottom; wide and flat.
-        const double u = rng.Unit();
-        // Centres in the bottom third (a ground fog: the sky above stays clear).
-        const double cy = H * (0.70 + 0.38 * std::sqrt(u)), cx = (i + rng.Range(0.0, 1.0)) / n * P;
-        // About 4 times wider than tall: flatter reads as stripes, taller fills the screen.
-        const double rx = W * rng.Range(0.22, 0.36), ry = H * rng.Range(0.07, 0.11);
-        for (int copy = -1; copy <= 1; ++copy) {
+        ComPtr<IDCompositionVisual> layerV;
+        if (FAILED(dcomp->CreateVisual(&layerV))) return false;
+        auto x = LinearLoop(dcomp, sign > 0 ? -P : 0, sign > 0 ? 0 : -P, P / (m.speed * k));
+        if (!x) return false;
+        layerV->SetOffsetX(x.Get());
+        layerV->SetOffsetY((float)top);
+        if (FAILED(layer->AddVisual(layerV.Get(), TRUE, below))) return false;
+        below = layerV.Get();
+        keep.push_back(layerV); keep.push_back(x);
+        // Two side by side cover the screen at every offset in [-P, 0]. They overlap nowhere: the
+        // border mode is hard, or the seam between them would show as a fine line.
+        for (int copy = 0; copy < 2; ++copy) {
             ComPtr<IDCompositionVisual> v;
             ComPtr<IDCompositionScaleTransform> st;
             if (FAILED(dcomp->CreateVisual(&v)) || FAILED(dcomp->CreateScaleTransform(&st))) return false;
-            st->SetCenterX(kDiscC); st->SetCenterY(kDiscC);
-            st->SetScaleX((float)(rx / kDiscR)); st->SetScaleY((float)(ry / kDiscR));
-            v->SetContent(blob.Get());
+            st->SetScaleX((float)(P / w)); st->SetScaleY((float)(H * m.height / h));
+            v->SetContent(surface.Get());
             v->SetTransform(st.Get());
-            v->SetOffsetX((float)(cx + copy * P - kDiscC));
-            v->SetOffsetY((float)(cy - kDiscC));
-            if (FAILED(drift->AddVisual(v.Get(), TRUE, below))) return false;
-            below = v.Get();
+            v->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
+            v->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD);
+            v->SetOffsetX((float)(copy * P));
+            if (FAILED(layerV->AddVisual(v.Get(), TRUE, nullptr))) return false;
             keep.push_back(v); keep.push_back(st);
-            ++visuals;
         }
     }
-    Log(L"weatherfx: fog: veil + %d banks (%d visuals), drift %.0f DIP/s", n, visuals, sign * driftDip);
+    QueryPerformanceCounter(&t1);
+    Log(L"weatherfx: fog: veil + 2 layers of mist, drawn in %.0f ms, drift %.0f DIP/s", 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart,
+        sign * drift);
     return true;
 }
-
 // ---- Lightning: a soft glow in the sky behind the clouds, now and then. ----
 // Not a full-screen flash (harsh to work next to, and photosensitivity guidance allows at most
 // three flashes a second): one gentle pulse, 80 ms up and ~450 ms down, at most once every

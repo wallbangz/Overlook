@@ -174,4 +174,30 @@ CloudPicture CloudPainter::Paint(const Cloud& c, double q, COLORREF lit, COLORRE
     return pic;
 }
 
+CloudPicture CloudPainter::PaintFog(int w, int h, double aspect, COLORREF color, double alpha, double u0, double v0) const {
+    CloudPicture pic;
+    pic.w = w; pic.h = h;
+    pic.px.resize(size_t(w) * h);
+    Rng rng(0xF06u);
+    // Once round the noise across the width, and whole multiples of that for the finer detail, so
+    // both ends meet. Fog lies in layers: everything is about three times wider than tall.
+    const float du = float(kSide) / w, dv = float(kSide / aspect * 3) / h;
+    for (int j = 0; j < h; ++j) {
+        const float y = (j + 0.5f) / h, v = float(v0) + j * dv;   // y: 0 at the top, 1 at the bottom
+        for (int i = 0; i < w; ++i) {
+            const float u = float(u0) + i * du;
+            const float bend = Noise(u + 60, v + 130) * 12;       // texels: curls the wisps
+            const float swell = Noise(u, v * 0.35f + 20), wisp = Noise(u + bend + 90, v * 0.8f + bend * 0.5f);
+            const float depth = y + 0.42f * swell + 0.16f * wisp;   // how far below the fog's upper edge
+            float dens = SmoothStep(0.18f, 1.05f, depth) * std::clamp(0.84f + 0.42f * wisp, 0.f, 1.f);
+            dens *= SmoothStep(0, 0.22f, y);                      // clear at the picture's top, whatever the noise did
+            // Dithered: a slope this gentle would show 8-bit steps on a dark wallpaper.
+            const float a = std::clamp(float(alpha) * dens * 255 + float(rng.Unit()) - 0.5f, 0.f, 255.f);
+            const uint32_t A = uint32_t(a + 0.5f);
+            auto part = [&](int c) { return (A * c + 127) / 255; };
+            pic.px[size_t(j) * w + i] = A << 24 | part(GetRValue(color)) << 16 | part(GetGValue(color)) << 8 | part(GetBValue(color));
+        }
+    }
+    return pic;
+}
 }   // namespace weatherfx
