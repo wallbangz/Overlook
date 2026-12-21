@@ -7,6 +7,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ### Changed
 - **Clouds look like clouds.** The weather effects' clouds, also those over rain, snow and storms, are now soft cumulus with frayed outlines, bright tops and grey, flattish bases. Before, the separate round discs each was made of could be seen, most of all on a black wallpaper. They are still drawn once and then only moved by Windows.
 - **Fog looks like fog.** The mist low on the screen is now two uneven, wispy layers that drift at different speeds, instead of soft ovals that could be told apart. On light wallpapers it is paler.
+- **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
 
 ## [0.5.0-beta.2] - 2026-12-21
 

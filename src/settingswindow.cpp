@@ -36,6 +36,8 @@ enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP
 // Left pane and content geometry, DIPs.
 const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, kCardGap = 4, kPad = 16;
 const float kPageAnimSec = 0.3f, kDrillSlide = 80, kPageRise = 40;   // page transitions (StartPageAnim)
+// Movements inside the window, s: Windows 11's own durations (a press, controls and lists, the page marker).
+const float kPressSec = 0.083f, kControlSec = 0.167f, kMarkerSec = 0.25f;
 const float kMaxCardW = 1000, kCtlH = 32;
 const float kIconCol = 52;      // a card's text column when it has an icon: 16 inset + 20 glyph + 16 gap
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
@@ -56,6 +58,29 @@ COLORREF ToRef(const D2D1_COLOR_F& c) { return RGB((int)(c.r * 255 + 0.5f), (int
 D2D1_RECT_F Inflate(D2D1_RECT_F r, float dx, float dy) { return { r.left - dx, r.top - dy, r.right + dx, r.bottom + dy }; }
 bool Inside(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
 bool Empty(const D2D1_RECT_F& r) { return r.right <= r.left || r.bottom <= r.top; }
+
+D2D1_COLOR_F Mix(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float k) {
+    return { a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, a.a + (b.a - a.a) * k };
+}
+D2D1_COLOR_F Faded(D2D1_COLOR_F c, float k) { c.a *= k; return c; }
+
+// Windows' "Animation effects" switch (Settings > Accessibility > Visual effects).
+bool AnimationsOn() {
+    BOOL on = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) && on;
+}
+
+// A cubic Bezier timing curve from (0,0) to (1,1), as in Windows' motion guidance: y at x = p.
+float Bezier(float p, float x1, float y1, float x2, float y2) {
+    if (p <= 0) return 0;
+    if (p >= 1) return 1;
+    const auto at = [](float t, float a, float b) { const float u = 1 - t; return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t; };
+    float lo = 0, hi = 1;
+    for (int i = 0; i < 18; ++i) { const float t = (lo + hi) / 2; (at(t, x1, x2) < p ? lo : hi) = t; }
+    return at((lo + hi) / 2, y1, y2);
+}
+float EaseIn(float p) { return Bezier(p, 0, 0, 0, 1); }            // something entering: fast, then settling
+float EaseMove(float p) { return Bezier(p, 0.55f, 0.55f, 0, 1); }  // something already there, moving to a new place
 
 std::wstring Fmt(double v, int decimals) {
     wchar_t buf[64];
@@ -901,6 +926,7 @@ void Window::LoadValues() {
     UpdateEnabled();
     UpdateExpanders();
     const bool focusMoved = ApplyCollapse();
+    GlideKnobs();
     Layout();
     Invalidate();
     if (focusMoved) NotifyFocus();
@@ -1113,8 +1139,7 @@ void Window::CloseSub(bool focusOpener) {
 // in and fades in, easing to a stop. Into a sub-page it comes from the right, back out from the left, and a
 // page picked in the left pane rises a little. Off with Windows' "Animation effects" setting.
 void Window::StartPageAnim(float dx, float dy) {
-    BOOL anim = TRUE;
-    if (shot_ || !hwnd || !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || !anim) { animT0_ = 0; return; }
+    if (shot_ || !hwnd || !AnimationsOn()) { animT0_ = 0; return; }
     LARGE_INTEGER t; QueryPerformanceCounter(&t);
     animT0_ = t.QuadPart ? t.QuadPart : 1;
     animDx_ = dx; animDy_ = dy;
@@ -1131,6 +1156,67 @@ bool Window::PageAnim(float& dx, float& dy, float& opacity) const {
     dx = animDx_ * (1 - e); dy = animDy_ * (1 - e);
     opacity = std::min(1.f, p / 0.45f);
     return true;
+}
+
+void Window::StartGlide(Glide& g, float from, float to, float sec) {
+    if (shot_ || !hwnd || from == to || !AnimationsOn()) sec = 0;
+    g.t0 = motion_; g.from = from; g.to = to; g.sec = sec;
+    Invalidate();
+}
+
+float Window::At(const Glide& g) const { return Moving(g) ? g.from + (g.to - g.from) * EaseMove(Progress(g)) : g.to; }
+
+bool Window::AnyMoving() const {
+    if (Moving(navMove_) || Moving(popupOpen_)) return true;
+    for (auto& k : knobs_) if (Moving(k.second.slide) || Moving(k.second.press)) return true;
+    return false;
+}
+
+void Window::TickMotion() {
+    if (!AnyMoving()) { motionQpc_ = 0; return; }
+    LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f);
+    if (motionQpc_) motion_ += std::min((double)(t.QuadPart - motionQpc_) / (double)f.QuadPart, 1 / 30.);
+    motionQpc_ = t.QuadPart;
+}
+
+// Whatever changed a switch (a click, a key, a screen reader, Reset, Undo, an editor), its knob slides over if it is
+// on the page shown. A switch seen for the first time, or on another page, is just where it belongs.
+void Window::GlideKnobs() {
+    for (size_t i = 0; i < ctls.size(); ++i) {
+        const Ctl& c = ctls[i];
+        if (c.kind != Kind::Toggle || c.page == -2) continue;
+        const bool on = ToggleOn((int)i);
+        const float to = on ? 1.f : 0.f;
+        const auto it = knobs_.find(c.id);
+        if (it == knobs_.end()) {
+            Knob k;
+            k.on = on;
+            k.slide.to = to;
+            knobs_[c.id] = k;
+        } else if (it->second.on != on) {
+            it->second.on = on;
+            const bool shown = c.page == ActivePage() && Shown(c);
+            StartGlide(it->second.slide, shown ? At(it->second.slide) : to, to, kControlSec);
+        }
+    }
+}
+
+// The marker beside the selected page. On its way to another page its leading edge runs ahead of the trailing one,
+// so it stretches, as in Windows' own Settings.
+bool Window::NavMarker(float& top, float& bottom) const {
+    for (auto& c : ctls) {
+        if (c.kind != Kind::NavItem || c.owner != page_ || !c.visible) continue;
+        const float cy = (c.box.top + c.box.bottom) / 2;
+        top = cy - 8; bottom = cy + 8;
+        if (Moving(navMove_)) {
+            const float p = Progress(navMove_), lead = EaseIn(p), trail = EaseMove(p);
+            const bool down = top > navTop0_;
+            top = navTop0_ + (top - navTop0_) * (down ? trail : lead);
+            bottom = navBottom0_ + (bottom - navBottom0_) * (down ? lead : trail);
+        }
+        return true;
+    }
+    return false;
 }
 
 void Window::Write(int i, const std::wstring& v) {
@@ -1209,6 +1295,7 @@ void Window::SetScope(int s) {
     if (sliderPending_) CommitSlider();   // into the scope it was made in
     scope_ = s;
     ctls[0].value = std::to_wstring(s);
+    knobs_.clear();   // another monitor's switches, not the same ones changing: they don't slide
     LoadValues();
     NotifyValue(0);
     UiaRaiseStructure(*this, UiaNode::Pane);   // every row's "Set for ... only", Reset and strip may differ
@@ -2348,6 +2435,7 @@ void Window::DrawFrame() {
 
 void Window::Paint() {
     if (!CreateTarget()) return;
+    TickMotion();
     rt_->BeginDraw();
     DrawFrame();
     if (rt_->EndDraw() == D2DERR_RECREATE_TARGET) { ResetTarget(); Invalidate(); }
@@ -2356,11 +2444,14 @@ void Window::Paint() {
     // to the monitor's rate; the last frame (no transform) ends it.
     float dx, dy, op;
     if (animT0_) { if (PageAnim(dx, dy, op)) Invalidate(); else { animT0_ = 0; Invalidate(); } }
+    if (AnyMoving()) Invalidate();   // (the frame that finds nothing moving has drawn everything at rest)
 }
 
 void Window::DrawPane() {
     DrawText(L"Settings for", caption_.Get(), { kPad + 2, 16, kPaneW - kPad, 38 }, t_.text2);
     for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].page == -1) DrawCtl((int)i, false);
+    float top, bottom;
+    if (NavMarker(top, bottom)) FillRound({ 8, top, 11, bottom }, 1.5f, t_.contrast ? t_.onAccent : t_.accent);
 }
 
 // The row's title owner: its first control that isn't a Reset or a chevron (a header with only a title: the chevron).
@@ -2589,7 +2680,6 @@ void Window::DrawCtl(int i, bool inContent) {
         const bool sel = c.owner == page_;
         // High contrast: the selected page in the highlight colours, a plain outline on hover.
         if (sel || hot) FillRound(r, 4, t_.selFill);
-        if (sel) FillRound({ r.left, cy - 8, r.left + 3, cy + 8 }, 1.5f, t_.contrast ? t_.onAccent : t_.accent);
         if (t_.contrast && hot && !sel) StrokeRound(r, 4, t_.text);
         const D2D1_COLOR_F nc = t_.contrast && sel ? t_.onAccent : t_.text;
         wchar_t ic[2] = { pages_[c.owner].icon, 0 };
@@ -2639,19 +2729,25 @@ void Window::DrawCtl(int i, bool inContent) {
         DrawText(on ? L"On" : L"Off", bodyRight_.Get(), { sw.left - 48, r.top - 4, sw.left - 12, r.bottom + 4 }, tc,
                  DWRITE_TEXT_ALIGNMENT_TRAILING);
         const bool rowHot = hot_ == i && c.enabled;
-        if (on) {
-            FillRound(sw, 10, c.enabled ? t_.accent : t_.disabled);
-            if (rowHot && !t_.contrast) FillRound(sw, 10, t_.dark ? Rgb(255, 255, 255, 0.08f) : Rgb(0, 0, 0, 0.08f));
-            brush_->SetColor(t_.onAccent);
-            const float k = rowHot ? 7.f : 6.f;
-            rt_->FillEllipse(D2D1::Ellipse({ sw.right - 10, cy }, k, k), brush_.Get());
-        } else {
-            if (rowHot) FillRound(sw, 10, t_.dark ? Rgb(255, 255, 255, 0.06f) : Rgb(0, 0, 0, 0.04f));
-            StrokeRound(sw, 10, c.enabled ? t_.toggleOff : t_.disabled);
-            brush_->SetColor(c.enabled ? t_.toggleOff : t_.disabled);
-            const float k = rowHot ? 6.f : 5.f;
-            rt_->FillEllipse(D2D1::Ellipse({ sw.left + 10, cy }, k, k), brush_.Get());
+        const auto kn = knobs_.find(c.id);
+        const float p = kn != knobs_.end() && Moving(kn->second.slide) ? At(kn->second.slide) : on ? 1.f : 0.f;   // 0 off .. 1 on
+        const float held = kn != knobs_.end() ? At(kn->second.press) : 0.f;
+        if (p < 1) {   // the outline of off, fading out under the fill of on
+            if (rowHot) FillRound(sw, 10, Faded(t_.dark ? Rgb(255, 255, 255, 0.06f) : Rgb(0, 0, 0, 0.04f), 1 - p));
+            StrokeRound(sw, 10, Faded(c.enabled ? t_.toggleOff : t_.disabled, 1 - p));
         }
+        if (p > 0) {
+            FillRound(sw, 10, Faded(c.enabled ? t_.accent : t_.disabled, p));
+            if (rowHot && !t_.contrast) FillRound(sw, 10, Faded(t_.dark ? Rgb(255, 255, 255, 0.08f) : Rgb(0, 0, 0, 0.08f), p));
+        }
+        // The knob: wider while held down, and squashed a little (longer, flatter) on its way across.
+        const float squash = 4 * p * (1 - p);
+        const float k = (rowHot ? 6.f : 5.f) + p, rx = k + 2 * held + 2 * squash, ry = k - squash;
+        const float kx = sw.left + 10 + p * (sw.right - sw.left - 20) + 2 * held * (1 - 2 * p);   // (held: it widens inwards)
+        const D2D1_COLOR_F kc = Mix(c.enabled ? t_.toggleOff : t_.disabled, t_.onAccent, p);
+        brush_->SetColor(kc);
+        if (rx == ry) rt_->FillEllipse(D2D1::Ellipse({ kx, cy }, k, k), brush_.Get());
+        else rt_->FillRoundedRectangle(D2D1::RoundedRect({ kx - rx, cy - ry, kx + rx, cy + ry }, ry, ry), brush_.Get());
         if (focused) FocusRing(sw, 10);
         break;
     }
@@ -2783,12 +2879,25 @@ void Window::DrawPopup() {
     if (popup_.ctl < 0) return;
     const Ctl& c = ctls[popup_.ctl];
     const D2D1_RECT_F r = popup_.rc;
+    // Opening: the list grows out of its control and fades in, its items already in place inside it.
+    D2D1_RECT_F v = r;   // the part shown
+    const bool grows = Moving(popupOpen_);
+    const D2D1_TEXT_ANTIALIAS_MODE textMode = rt_->GetTextAntialiasMode();
+    if (grows) {
+        const float p = Progress(popupOpen_), e = EaseIn(p);
+        v.top = popup_.y0 + (r.top - popup_.y0) * e;
+        v.bottom = popup_.y1 + (r.bottom - popup_.y1) * e;
+        rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);   // (ClearType needs an opaque background)
+        rt_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                             D2D1::IdentityMatrix(), std::min(1.f, p / 0.5f)), nullptr);
+    }
     // A soft shadow under the list.
     for (int k = 1; k <= 4; ++k)
-        FillRound(Inflate({ r.left, r.top + 2, r.right, r.bottom + 2 }, (float)k * 1.5f, (float)k * 1.5f), 8 + k * 1.5f,
+        FillRound(Inflate({ v.left, v.top + 2, v.right, v.bottom + 2 }, (float)k * 1.5f, (float)k * 1.5f), 8 + k * 1.5f,
                   Rgb(0, 0, 0, t_.dark ? 0.09f : 0.035f));
-    FillRound(r, 8, t_.popup);
-    StrokeRound(r, 8, t_.contrast ? t_.text : t_.dark ? Rgb(20, 20, 20) : Rgb(220, 220, 220));
+    FillRound(v, 8, t_.popup);
+    StrokeRound(v, 8, t_.contrast ? t_.text : t_.dark ? Rgb(20, 20, 20) : Rgb(220, 220, 220));
+    if (grows) rt_->PushAxisAlignedClip(Inflate(v, -1, -1), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     const int n = (int)c.options.size();
     if (popup_.shown < n) {   // a scrolling list: a thin thumb on the right
         const float trackH = r.bottom - r.top - 8;
@@ -2815,6 +2924,11 @@ void Window::DrawPopup() {
         } else {
             DrawText(label, body_.Get(), { it.left + 12, it.top, it.right - 12, it.bottom }, tc);
         }
+    }
+    if (grows) {
+        rt_->PopAxisAlignedClip();
+        rt_->PopLayer();
+        rt_->SetTextAntialiasMode(textMode);
     }
 }
 
@@ -3090,6 +3204,11 @@ void Window::OpenPopup(int i) {
         if (r.top < 8) { r.top = 8; r.bottom = r.top + hgt; }
     }
     popup_.rc = r;
+    // It grows from one row's height at the edge beside the control (or over it, for a list as tall as the window).
+    popup_.y0 = r.top >= b.bottom ? r.top : r.bottom <= b.top ? r.bottom - popup_.itemH
+              : std::clamp(b.top, r.top, std::max(r.top, r.bottom - popup_.itemH));
+    popup_.y1 = popup_.y0 + popup_.itemH;
+    StartGlide(popupOpen_, 0, 1, kControlSec);
     hot_ = -1;
     Invalidate();
     NotifyValue(i);
@@ -3104,6 +3223,7 @@ void Window::ClosePopup(bool accept) {
     const bool pick = accept && opt != popup_.sel;
     if (pick) UiaRaiseItemSelected(*this, i, opt);   // (while the item still exists)
     popup_.ctl = -1;
+    popupOpen_ = Glide();
     Invalidate();
     if (pick) SelectOption(i, opt);
     NotifyValue(i);
@@ -3181,8 +3301,10 @@ void Window::SetPage(int p) {
     if (sliderPending_) CommitSlider();
     const bool navFocused = focus_ >= 0 && ctls[focus_].kind == Kind::NavItem;
     const bool pageFocused = focus_ >= 0 && (ctls[focus_].page >= 0 || focus_ == crumb_);
+    const bool marked = NavMarker(navTop0_, navBottom0_);   // from where it is now, also half way to another page
     page_ = p;
     scroll_ = 0;
+    if (marked && !t_.contrast) StartGlide(navMove_, 0, 1, kMarkerSec);   // (high contrast: it only shows on the selected item)
     Layout();
     if (navFocused || pageFocused)
         for (size_t i = 0; i < ctls.size(); ++i)
@@ -3344,6 +3466,8 @@ void Window::OnMouseDown(float x, float y, bool dbl) {
     SetFocusCtl(i, false);
     pressed_ = i;
     SetCapture(hwnd);
+    if (c.kind == Kind::Toggle)   // the knob widens while held (WM_CAPTURECHANGED lets go)
+        if (const auto k = knobs_.find(c.id); k != knobs_.end()) StartGlide(k->second.press, At(k->second.press), 1, kPressSec);
     if (c.kind == Kind::Slider) { drag_ = i; SliderFromX(i, x); }
     if (c.kind == Kind::Combo || c.kind == Kind::EditCombo) { pressed_ = -1; ReleaseCapture(); OpenPopup(i); }
 }
@@ -3612,6 +3736,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CAPTURECHANGED:
         if (drag_ >= 0) { drag_ = -1; CommitSlider(); }
         thumbDrag_ = false;
+        for (auto& k : knobs_) if (k.second.press.to > 0) StartGlide(k.second.press, At(k.second.press), 0, kPressSec);
         return 0;
     case WM_SETFOCUS: Invalidate(); NotifyFocus(); return 0;
     case WM_KILLFOCUS: Invalidate(); return 0;

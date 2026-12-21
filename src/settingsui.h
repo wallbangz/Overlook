@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <map>
 #include <memory>
 #include <wrl/client.h>
 #include <d2d1_1.h>
@@ -238,6 +239,19 @@ private:
     int SubChevron(int lc) const;                      // the chevron opening a sub-page from lc's card, or -1
     void StartPageAnim(float dx, float dy);           // the new page's content slides in from (dx, dy) and fades in
     bool PageAnim(float& dx, float& dy, float& opacity) const;   // false when no page animation runs
+    // Small movements inside the window (a switch's knob, the page marker, a list opening). They only change what
+    // is drawn: values, focus, hit areas and UI Automation have their final state from the start. Their clock
+    // (motion_) moves on with each painted frame, by 1/30 s at most, so the work a click causes (saving, the
+    // clock's reload) comes before a movement instead of swallowing it.
+    struct Glide { double t0 = 0; float from = 0, to = 0, sec = 0; };   // sec 0: at rest on `to`
+    void StartGlide(Glide& g, float from, float to, float sec);   // at once when Windows' animations are off
+    bool Moving(const Glide& g) const { return g.sec > 0 && motion_ - g.t0 < g.sec; }
+    bool AnyMoving() const;
+    float Progress(const Glide& g) const { return Moving(g) ? (float)((motion_ - g.t0) / g.sec) : 1.f; }   // 0..1, linear
+    float At(const Glide& g) const;                    // the eased value now
+    void TickMotion();                                 // once per painted frame
+    void GlideKnobs();                                 // after the values were read: switches that changed slide over
+    bool NavMarker(float& top, float& bottom) const;   // the selected page's marker in the left pane, as shown now
     void BuildControls();
     void BuildMonitorRows();
     void BuildScopes();
@@ -346,6 +360,13 @@ private:
     float savedScroll_ = 0;        // the parent page's scroll position
     LONGLONG animT0_ = 0;          // page animation: its start (QueryPerformanceCounter), 0 = none
     float animDx_ = 0, animDy_ = 0;   // and where the content starts from, in DIPs
+    double motion_ = 0;            // the movements' clock, s (TickMotion)
+    LONGLONG motionQpc_ = 0;       // the last frame's time while something moves, 0 = nothing did
+    struct Knob { bool on = false; Glide slide, press; };   // slide: 0 off .. 1 on; press: 1 = held down
+    std::map<int, Knob> knobs_;    // by Ctl::id
+    Glide navMove_;                // the page marker: 0..1 from navTop0_/navBottom0_ to the selected page
+    float navTop0_ = 0, navBottom0_ = 0;
+    Glide popupOpen_;              // the open list: 0..1 from Popup::y0/y1 to its full height
     int page_ = 0;
     int focus_ = -1;
     bool kbdCues_ = false;         // focus rings only after the keyboard was used
@@ -356,7 +377,8 @@ private:
     float scroll_ = 0, scrollMax_ = 0;
     bool thumbDrag_ = false; float thumbGrab_ = 0;
     // first/shown: a list taller than the window scrolls (shown items from first)
-    struct Popup { int ctl = -1; int hot = -1; int sel = -1; D2D1_RECT_F rc{}; float itemH = 0; int first = 0, shown = 0; } popup_;
+    struct Popup { int ctl = -1; int hot = -1; int sel = -1; D2D1_RECT_F rc{}; float itemH = 0; int first = 0, shown = 0;
+                   float y0 = 0, y1 = 0; } popup_;   // y0, y1: the strip beside its control the list grows from
     bool debug_ = false;           // DebugMode=1: the Debug page and the DEBUG MODE footer
     int debugNav_ = -1, debugLabel_ = -1, copyLink_ = -1;
     std::wstring saverError_;      // the Screensaver page's note while the last copy failed
