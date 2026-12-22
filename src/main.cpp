@@ -1080,8 +1080,10 @@ LRESULT CALLBACK ClockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 // Overlook.ini is there but another program has it locked: try again soon, then less and less often.
 void RetrySettings() {
+    // Logged once, not at every try: the log is in the folder this program watches, so each line would bring the
+    // next try forward to 0.3 s from now, with another line.
+    if (!g_iniRetryMs) Log(L"settings: Overlook.ini can't be read now; trying again until it can");
     g_iniRetryMs = std::clamp(g_iniRetryMs * 2, 500u, 60000u);
-    Log(L"settings: Overlook.ini can't be read now; next try in %u ms", g_iniRetryMs);
     SetTimer(g_ctl, TIMER_RELOAD, g_iniRetryMs, nullptr);
 }
 
