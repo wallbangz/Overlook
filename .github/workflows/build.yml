@@ -77,11 +77,16 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: .github/scripts/changelog-section.ps1 -Version $env:TAG -Out release-notes.md
 
+      # With a file to attach, gh creates the release as a draft, uploads the zip and only then publishes it.
+      # Betas need that order too: with GitHub's immutable releases on, nothing can be added after publishing.
+      # A tag that already has a published release makes this fail and leaves that release as it is.
       - name: Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
-        with:
-          files: Overlook.zip
-          body_path: release-notes.md
-          generate_release_notes: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          args=(--verify-tag --title "$TAG" --notes-file release-notes.md --generate-notes)
           # vX.Y.Z-beta.N tags are pre-releases: never "Latest", so the stable update check skips them
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          if [[ $TAG == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" Overlook.zip "${args[@]}"
