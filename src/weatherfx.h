@@ -7,8 +7,8 @@ class ClockRenderer;
 // Weather effects: abstract shapes (clouds, rain, ...) over the wallpaper, below the clock text
 // and the desktop icons. Each effect is drawn ONCE (on the renderer's WARP device; clouds, fog and the sun on the CPU, clouds.h
 // and sky.h) into a few small composition surfaces; DirectComposition animations then move, scale and fade them
-// forever, so DWM does the per-frame work and this process stays asleep. Rain's streaks are the
-// exception: drawn here at 60 Hz (see SetPaused).
+// forever, so DWM does the per-frame work and this process stays asleep. What falls (rain, snow, hail; fall.h)
+// is the exception: drawn here at 60 Hz (see SetPaused).
 namespace weatherfx {
 
 // Sun: a clear sky. By day a sun; at night, in the Paper style only, a moon and stars.
@@ -26,7 +26,9 @@ struct Params {
     float windVx = 0;            // horizontal drift, DIPs per second (+ = to the right)
     float density = 1;           // 1 = normal; scales the number of particles
     bool lightning = false;      // thunderstorm: soft glows in the sky now and then, Paper: a bolt (rain only)
-    bool icy = false;            // freezing drizzle/rain: paler, slower, heavier drops (rain only)
+    bool icy = false;            // freezing drizzle/rain: paler, slower, heavier drops with ice pellets (rain only)
+    bool fine = false;           // drizzle, or snow grains: small and close together (Paper: no difference)
+    bool hail = false;           // hailstones in the rain (rain only; Paper: no difference)
     unsigned seed = 1;           // the same seed draws the same scene (self-tests)
 };
 
@@ -53,10 +55,10 @@ void DropUnused();
 // Removes the effect at once and frees its surfaces. Commits.
 void Clear(ClockRenderer& r, HWND hwnd);
 
-// Rain is drawn by a thread of its own (60 Hz into a swap chain) rather than animated by DWM:
+// Rain, snow and hail are drawn by a thread of their own (60 Hz into a swap chain) rather than animated by DWM:
 // paused stops its drawing while the window's effect is out of the tree (ClockRenderer::SetFxShown).
 void SetPaused(HWND hwnd, bool paused);
-// True once after a rain thread's device failed; the owner then rebuilds as for a lost
+// True once after such a thread's device failed; the owner then rebuilds as for a lost
 // composition device (ClockRenderer::ResetDevices).
 bool TakeDeviceLost();
 

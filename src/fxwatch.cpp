@@ -14,28 +14,30 @@ namespace app {
 
 // ------------------------------------------------------------------ weather effects
 
-// The effect, its style, how much of it (density: 1 = normal), its variants (lightning, icy) and day or
+// The effect, its style, how much of it (density: 1 = normal), its variants (lightning, icy, fine, hail) and day or
 // night, from WeatherEffectsForce or the WMO code. Lightning also needs WeatherEffectsLightning.
 void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p) {
     using K = weatherfx::Kind;
-    struct Choice { const wchar_t* force; int code; K kind; float density; bool lightning, icy; };
+    struct Choice { const wchar_t* force; int code; K kind; float density; bool lightning, icy, fine, hail; };
     // Every effect, by its WeatherEffectsForce name and by WMO code. Drizzle (51-57) is light,
     // rain (61-67) and showers (80-82) go light/moderate/heavy by their codes, freezing drizzle
-    // and rain (56/57/66/67) are icy, thunderstorms (95-99) are heavy with lightning; snow
+    // and rain (56/57/66/67) are icy, thunderstorms (95-99) are heavy with lightning, 96 and 99 with hail; snow
     // (71/73/75), snow grains (77, fine and light), snow showers (85/86); 1 mainly clear,
     // 2 partly cloudy, 3 overcast; fog and rime fog (45/48); 0 clear sky, with WeatherEffectsSun.
     static const Choice kChoices[] = {
         { L"sun", 0, K::Sun, 1.0f },
         { L"clouds-light", 1, K::Clouds, 0.5f }, { L"clouds", 2, K::Clouds, 1.0f }, { L"clouds-heavy", 3, K::Clouds, 1.6f },
         { L"fog", 45, K::Fog, 1.0f }, { nullptr, 48, K::Fog, 1.3f },
-        { nullptr, 51, K::Rain, 0.35f }, { nullptr, 53, K::Rain, 0.5f }, { nullptr, 55, K::Rain, 0.65f },
+        { nullptr, 51, K::Rain, 0.35f, false, false, true }, { nullptr, 53, K::Rain, 0.5f, false, false, true },
+        { nullptr, 55, K::Rain, 0.65f, false, false, true },
         { nullptr, 56, K::Rain, 0.4f, false, true }, { nullptr, 57, K::Rain, 0.65f, false, true },
         { L"rain-light", 61, K::Rain, 0.6f }, { L"rain", 63, K::Rain, 1.0f }, { L"rain-heavy", 65, K::Rain, 1.5f },
         { nullptr, 66, K::Rain, 0.6f, false, true }, { L"sleet", 67, K::Rain, 1.2f, false, true },
         { nullptr, 80, K::Rain, 0.7f }, { nullptr, 81, K::Rain, 1.1f }, { nullptr, 82, K::Rain, 1.6f },
-        { L"thunder", 95, K::Rain, 1.5f, true }, { nullptr, 96, K::Rain, 1.6f, true }, { nullptr, 99, K::Rain, 1.6f, true },
+        { L"thunder", 95, K::Rain, 1.5f, true },
+        { L"hail", 96, K::Rain, 1.1f, true, false, false, true }, { nullptr, 99, K::Rain, 1.6f, true, false, false, true },
         { L"snow-light", 71, K::Snow, 0.5f }, { L"snow", 73, K::Snow, 1.0f }, { L"snow-heavy", 75, K::Snow, 1.6f },
-        { nullptr, 77, K::Snow, 0.4f }, { nullptr, 85, K::Snow, 0.7f }, { nullptr, 86, K::Snow, 1.4f },
+        { nullptr, 77, K::Snow, 0.4f, false, false, true }, { nullptr, 85, K::Snow, 0.7f }, { nullptr, 86, K::Snow, 1.4f },
     };
     const Choice* pick = nullptr;
     // A forced effect wins over the real weather, but the debug menu's simulated weather wins
@@ -58,6 +60,8 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     p.density = pick->density;
     p.lightning = pick->lightning && s.weatherEffectsLightning;
     p.icy = pick->icy;
+    p.fine = pick->fine;
+    p.hail = pick->hail;
 }
 
 // Effects are DComp animations: while one runs DWM recomposes every vblank, so they stop

@@ -1,5 +1,6 @@
 #include "selftest.h"
 #include "app.h"
+#include "fall.h"
 #include "render.h"
 #include "icons.h"
 #include "settings.h"
@@ -391,8 +392,9 @@ bool CheckEffects(std::wstring& report) {
         { L"forced sun at night, sun off", 63, false, false, L"smooth", L"sun", K::Sun, St::Smooth, true },
         { L"forced sun, no reading, paper", -1, true, false, L"paper", L"sun", K::Sun, St::Paper, true },
         { L"forced rain on a clear day", 0, true, true, L"smooth", L"rain", K::Rain, St::Smooth, true },
+        { L"forced hail", 0, true, false, L"smooth", L"hail", K::Rain, St::Smooth, true },
         { L"unknown style", 73, true, false, L"cardboard", L"", K::Snow, St::Smooth, true },
-        { L"unknown forced effect", 45, false, false, L"paper", L"hail", K::Fog, St::Paper, false },
+        { L"unknown forced effect", 45, false, false, L"paper", L"frogs", K::Fog, St::Paper, false },
     };
     static const wchar_t* const kNames[] = { L"none", L"clouds", L"rain", L"snow", L"fog", L"sun" };
     bool ok = true;
@@ -411,10 +413,24 @@ bool CheckEffects(std::wstring& report) {
         report += Fmt(L"    %s  %s: %s, %s, %s\r\n", good ? L"ok  " : L"FAIL", r.what, kNames[(int)p.kind],
                       p.style == St::Paper ? L"paper" : L"smooth", p.isDay ? L"day" : L"night");
     }
+    // The codes whose drops or flakes have a look of their own.
+    struct Look { int code; bool fine, hail; };
+    static const Look kLooks[] = { { 53, true, false }, { 77, true, false }, { 63, false, false }, { 95, false, false }, { 96, false, true }, { 99, false, true } };
+    for (const auto& [code, fine, hail] : kLooks) {
+        Settings s;
+        s.weatherEffects = true;
+        WeatherReading wr;
+        wr.valid = true; wr.code = code; wr.isDay = true;
+        weatherfx::Params p;
+        app::FxKindFor(s, &wr, p);
+        const bool good = p.fine == fine && p.hail == hail;
+        ok = ok && good;
+        report += Fmt(L"    %s  code %d:%s%s\r\n", good ? L"ok  " : L"FAIL", code, p.fine ? L" fine" : L"", p.hail ? L" hail" : L"");
+    }
     return ok;
 }
 
-// The painted pictures of the sun and the Paper style: something in each, premultiplied, and clear at the
+// The painted pictures of the sun, the Paper style and what falls: something in each, premultiplied, and clear at the
 // sides, where the compositor's edge would show.
 bool CheckSky(std::wstring& report) {
     using namespace weatherfx;
@@ -458,6 +474,26 @@ bool CheckSky(std::wstring& report) {
             check(fog ? L"paper fog" : L"paper clouds", w, h, sprites);
         }
     }
+    struct Fall { const wchar_t* what; Kind kind; Style style; bool icy, fine, hail; };
+    static const Fall kFalls[] = {
+        { L"rain", Kind::Rain, Style::Smooth, false, false, false }, { L"drizzle", Kind::Rain, Style::Smooth, false, true, false },
+        { L"sleet", Kind::Rain, Style::Smooth, true, false, false }, { L"hail", Kind::Rain, Style::Smooth, false, false, true },
+        { L"snow", Kind::Snow, Style::Smooth, false, false, false }, { L"snow grains", Kind::Snow, Style::Smooth, false, true, false },
+        { L"paper rain", Kind::Rain, Style::Paper, false, false, false },
+    };
+    for (const Fall& f : kFalls)
+        for (const float dpi : { 96.f, 288.f }) {
+            Params p;
+            p.kind = f.kind; p.style = f.style; p.icy = f.icy; p.fine = f.fine; p.hail = f.hail;
+            p.width = 1920; p.height = 1080; p.dpi = dpi; p.windVx = 400;
+            const FallScene scene = MakeFall(p, 960, 540, 0.5, false);
+            std::vector<SkySprite> sprites;
+            for (const CloudPicture& pic : scene.pics) {
+                sprites.push_back({ pic, 0.5 });
+                if (pic.w > 1024) { ok = false; report += L"    FAIL  a falling piece is wider than the atlas\r\n"; }
+            }
+            check(f.what, p.width, p.height, sprites);
+        }
     return ok;
 }
 

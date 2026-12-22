@@ -9,10 +9,13 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **A second style for the weather effects: Paper** (Settings › Weather › Effects › Style, `WeatherEffectsStyle`): flat shapes that look cut out of paper, in the wallpaper's own tones. Clouds, rain, snow, sleet, fog and a lightning bolt, and with the sun switched on, a big sun by day and a moon with stars on clear nights. The style until now, **Smooth**, is unchanged and stays the default.
 
 ### Changed
+- **Rain and snow look like the real thing** (weather effects, Smooth style). Every drop and flake now has its own place and speed; before, one small patch was repeated side by side, which could be seen on wide screens. Snowflakes are uneven and wander as they fall, with now and then a near one out of focus, instead of round dots. On light wallpapers they are a softer blue-grey.
+- **Drizzle and hail have a look of their own.** Drizzle is fine, short and slow, and thunderstorms with hail have white stones falling through the rain. Before, they looked like thin rain and like any thunderstorm. **Effect** has a new choice, **Hail**.
 - **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
 - **More of the settings window moves.** What the mouse is on lights up and fades out again instead of snapping. The live preview's first picture fades in. **Check for updates** turns into a spinning ring while it checks. **Animation effects** off turns these off too; the button then says *Checking…*.
 
 ### Fixed
+- Weather effects: the desktop's mouse and keyboard no longer hitch for about 0.1 s when rain or a thunderstorm starts.
 - Overlook could crash when its settings window was closed while a screen reader, or another program that uses UI Automation, was reading it.
 - The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
 - Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.

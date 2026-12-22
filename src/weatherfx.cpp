@@ -1,11 +1,12 @@
 #include "weatherfx.h"
 #include "clouds.h"
+#include "fall.h"
 #include "render.h"
 #include "sky.h"
 #include <d2d1_1helper.h>
 #include <d2d1_3.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_3.h>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -18,13 +19,13 @@
 
 // Everything here runs once per Show(): shapes are drawn into a few composition surfaces, then
 // bound to looping DirectComposition animations. DWM evaluates the curves each frame; this
-// process never wakes for the effect. Rain is the exception (RainEngine below): its streaks are
+// process never wakes for the effect. What falls is the exception (FallEngine below): rain, snow and hail are
 // drawn by this process at 60 Hz into one swap chain, which costs DWM far less than three
 // full-screen tile layers animated at the display's refresh rate.
 namespace weatherfx {
 namespace {
 
-std::atomic<bool> g_fxLost{ false };   // a rain engine's device failed: TakeDeviceLost
+std::atomic<bool> g_fxLost{ false };   // a falling effect's device failed: TakeDeviceLost
 
 using Keep = std::vector<ComPtr<IUnknown>>;
 constexpr double kPi = 3.14159265358979323846;
@@ -486,24 +487,7 @@ bool BuildSun(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep
     return true;
 }
 
-// ---- Rain: storm clouds above three depth layers of streaks, drawn by RainEngine. ----
-// Like rain in photos: long, thin, motion-blurred streaks, many faint far ones that read as a
-// haze and a few brighter near ones, all leaning a little with the wind.
-struct RainLayer { int tileW, tileH; double speed, length, width, alpha, perMP; };
-constexpr RainLayer kRain[] = {   // far .. near; tile heights co-prime-ish so the pattern rarely lines up
-    { 520, 509,  900, 40, 1.0, 0.35, 70 },
-    { 560, 613, 1300, 62, 1.4, 0.55, 38 },
-    { 600, 727, 1800, 92, 1.9, 0.80, 16 },
-};
-// Paper: fewer, thicker, shorter dashes, each in one flat tone. (With so few, a repeat would show: large tiles.)
-constexpr RainLayer kPaperRain[] = {
-    { 1900, 1433, 480, 25, 3.4, 0.34, 24 },
-    { 2140, 1571, 620, 27, 4.2, 0.42, 20 },
-    { 2380, 1707, 760, 30, 5.0, 0.50, 14 },
-};
-constexpr double kMaxSlant = 25 * kPi / 180;
-constexpr double kStillSlant = 4 * kPi / 180;   // a touch of lean even in still air: dead-vertical reads as scratches
-
+// ---- What falls: rain, snow, hail. Laid out and painted by fall.cpp, drawn by FallEngine under a cover of clouds. ----
 // Rain clouds are the cloud colour pushed toward storm: darker on a bright wallpaper (where the
 // shapes are already mid-grey), greyer on a dark one (where they are light).
 COLORREF StormColor(COLORREF c) {
@@ -511,43 +495,79 @@ COLORREF StormColor(COLORREF c) {
     return RGB((BYTE)(GetRValue(c) * f), (BYTE)(GetGValue(c) * f), (BYTE)(GetBValue(c) * f));
 }
 
-// The streaks are drawn by this process, not animated by DWM: three full-screen layers of tiles
+// The pieces are drawn by this process, not animated by DWM: three full-screen layers of tiles
 // scrolled by DirectComposition cost the compositor a full-screen blend per layer at every refresh
 // (240 times a second on a fast display), enough to keep the GPU's memory clock up. Instead one
-// small thread draws the streaks of all three layers into one swap chain at half resolution, 60
-// times a second, and the compositor only enlarges it. Each distinct streak is drawn once into an
-// atlas; a frame is one sprite batch of the streaks in view (a few hundred small rectangles), so
-// the software device never touches the empty pixels between them. Positions follow the clock,
-// not a frame count, so the fall keeps its speed when a frame is late.
-constexpr double kRainScale = 0.5;   // swap chain px per screen px; the compositor enlarges it (linear)
-constexpr double kRainHz = 60;
-constexpr DWORD kRainStopMs = 100;     // the most the UI thread waits for the drawing thread to end
-constexpr UINT32 kAtlasW = 1024;
+// small thread draws all depth layers into one swap chain at half resolution, 60 times a second,
+// and the compositor only enlarges it. The pictures of the pieces are in one atlas; a frame is one
+// sprite batch of the pieces in view (a few hundred small rectangles), so the software device never
+// touches the empty pixels between them. Positions follow the clock, not a frame count, so the fall
+// keeps its speed when a frame is late.
+constexpr double kFallScale = 0.5;   // swap chain px per screen px; the compositor enlarges it (linear)
+constexpr double kFallHz = 60;
+constexpr DWORD kFallStopMs = 100;     // the most the UI thread waits for the drawing thread to end
+constexpr UINT32 kAtlasW = 1024;       // (the widest picture is far narrower)
 
-std::vector<class RainEngine*> g_rainEngines;   // UI thread only: SetPaused finds them by window
+std::vector<class FallEngine*> g_fallEngines;   // UI thread only: SetPaused finds them by window
 
+// Everything slow happens on the engine's thread, the D3D device (about 0.1 s) and the pictures included: the
+// clock's thread shares its input with the desktop and only makes the empty composition surface that the
+// swap chain is bound to. What falls appears with the first frame, early in the scene's fade-in.
 // The thread keeps the engine alive for as long as it runs: a call into a hung graphics driver may not
 // return for many seconds, and whatever it then touches must still be there.
-class RainEngine final : public std::enable_shared_from_this<RainEngine> {
+class FallEngine final : public std::enable_shared_from_this<FallEngine> {
 public:
-    // One streak of a tile: its sprite in the atlas, and where the sprite's top-left sits relative
-    // to the tile's origin (swap chain px).
-    struct Streak { D2D1_RECT_U src; float x, y; };
-    struct Layer { double tileW, tileH, vx, vy; std::vector<Streak> streaks; };   // swap chain px, px/s
-
-    explicit RainEngine(HWND hwnd) : hwnd_(hwnd) {}
-    ~RainEngine() {
+    // light: over a light wallpaper. The canvas is w x h px, kFallScale of them per screen px.
+    FallEngine(HWND hwnd, const Params& p, bool light, int w, int h) : hwnd_(hwnd), p_(p), light_(light), bw_(w), bh_(h) {}
+    ~FallEngine() {
         if (thread_) CloseHandle(thread_);   // (this may be running on that thread, as it ends)
         if (timer_) CloseHandle(timer_);
         if (wake_) CloseHandle(wake_);
+        if (surface_) CloseHandle(surface_);
     }
-    RainEngine(const RainEngine&) = delete;
-    RainEngine& operator=(const RainEngine&) = delete;
+    FallEngine(const FallEngine&) = delete;
+    FallEngine& operator=(const FallEngine&) = delete;
 
+    // Starts the thread (UI thread). *content: what a visual shows it with.
+    bool Start(IDCompositionDevice* dcomp, IUnknown** content) {
+        QueryPerformanceFrequency(&freq_);
+        QueryPerformanceCounter(&t0_);
+        HRESULT hr = DCompositionCreateSurfaceHandle(COMPOSITIONOBJECT_ALL_ACCESS, nullptr, &surface_);
+        if (SUCCEEDED(hr)) hr = dcomp->CreateSurfaceFromHandle(surface_, content);
+        if (FAILED(hr)) { Log(L"weatherfx: falling: composition surface failed 0x%08X", hr); return false; }
+        wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!timer_) timer_ = CreateWaitableTimerW(nullptr, FALSE, nullptr);   // (before Windows 10 1803)
+        if (!wake_ || !timer_) { Log(L"weatherfx: falling: no timer (%lu)", GetLastError()); return false; }
+        auto self = std::make_unique<std::shared_ptr<FallEngine>>(shared_from_this());   // the thread's own reference
+        thread_ = CreateThread(nullptr, 0, [](void* p) -> DWORD {
+            const std::unique_ptr<std::shared_ptr<FallEngine>> own(static_cast<std::shared_ptr<FallEngine>*>(p));
+            (*own)->Main();
+            return 0;
+        }, self.get(), 0, nullptr);
+        if (!thread_) { Log(L"weatherfx: falling: no thread (%lu)", GetLastError()); return false; }
+        (void)self.release();   // the thread's now
+        g_fallEngines.push_back(this);
+        return true;
+    }
+    // Ends the drawing (UI thread). The thread is normally done within a frame. This thread shares input with
+    // the desktop, so it doesn't wait for one still setting up or stuck in the driver: that one frees the engine when it returns.
+    void Stop() {
+        std::erase(g_fallEngines, this);
+        if (!thread_) return;
+        stop_ = true;
+        SetEvent(wake_);
+        if (running_ && WaitForSingleObject(thread_, kFallStopMs) != WAIT_OBJECT_0) Log(L"weatherfx: drawing thread still busy; leaving it to finish");
+    }
+    HWND Hwnd() const { return hwnd_; }
+    void SetPaused(bool paused) {
+        if (paused_.exchange(paused) != paused) SetEvent(wake_);
+    }
+
+private:
     // Its own D3D device, D2D factory and context: the thread never shares a D3D context or a
     // single-threaded D2D factory with the clock's renderer. Only the swap chain goes to DComp.
-    bool Init(int w, int h) {
-        bw_ = w; bh_ = h;
+    bool Init() {
         // The GPU when there is one: 60 frames a second in software cost far more CPU than the
         // drawing itself (WARP clears and presents every pixel). WARP if not.
         ComPtr<ID3D11Device> d3d;
@@ -564,7 +584,7 @@ public:
         if (SUCCEEDED(hr)) hr = adapter->GetParent(IID_PPV_ARGS(&factory));
         if (SUCCEEDED(hr)) {
             DXGI_SWAP_CHAIN_DESC1 d{};
-            d.Width = w; d.Height = h;
+            d.Width = bw_; d.Height = bh_;
             d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
             d.SampleDesc.Count = 1;
             d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -572,7 +592,9 @@ public:
             d.Scaling = DXGI_SCALING_STRETCH;
             d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
             d.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-            hr = factory->CreateSwapChainForComposition(d3d.Get(), &d, nullptr, &swap_);
+            ComPtr<IDXGIFactoryMedia> media;
+            hr = factory.As(&media);
+            if (SUCCEEDED(hr)) hr = media->CreateSwapChainForCompositionSurfaceHandle(d3d.Get(), surface_, &d, nullptr, &swap_);
         }
         D2D1_FACTORY_OPTIONS fo{};
         if (SUCCEEDED(hr)) hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &fo, (void**)d2d_.GetAddressOf());
@@ -587,73 +609,72 @@ public:
         if (SUCCEEDED(hr)) hr = dc_->CreateBitmapFromDxgiSurface(back.Get(), D2D1::BitmapProperties1(
                                     D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                                     D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &target_);
-        if (SUCCEEDED(hr)) {
-            wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-            timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-            if (!timer_) timer_ = CreateWaitableTimerW(nullptr, FALSE, nullptr);   // (before Windows 10 1803)
-            if (!wake_ || !timer_) hr = E_FAIL;
+        if (FAILED(hr)) {
+            Log(L"weatherfx: falling: setup failed 0x%08X", hr);
+            NoteLost(hr);
+            return false;
         }
-        if (FAILED(hr)) { Log(L"weatherfx: rain engine setup failed 0x%08X", hr); return false; }
         dc_->SetDpi(96, 96);
         return true;
     }
-    ID2D1DeviceContext3* Dc() { return dc_.Get(); }
-    IDXGISwapChain1* Swap() { return swap_.Get(); }
-    void SetAtlas(ID2D1Bitmap1* atlas, std::vector<Layer>&& layers) { atlas_ = atlas; layers_ = std::move(layers); }
+    void NoteLost(HRESULT hr) {   // (nobody misses an engine that was stopped)
+        if ((hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) && !stop_) g_fxLost = true;
+    }
 
-    // Draws the first frame here (so the fade-in has something to show), then hands the device to
-    // the thread, which draws from then on, until Stop.
-    bool Start() {
-        QueryPerformanceFrequency(&freq_);
-        QueryPerformanceCounter(&t0_);
-        if (!Draw(0)) return false;
-        auto self = std::make_unique<std::shared_ptr<RainEngine>>(shared_from_this());   // the thread's own reference
-        thread_ = CreateThread(nullptr, 0, [](void* p) -> DWORD {
-            const std::unique_ptr<std::shared_ptr<RainEngine>> own(static_cast<std::shared_ptr<RainEngine>*>(p));
-            (*own)->Run();
-            return 0;
-        }, self.get(), 0, nullptr);
-        if (!thread_) return false;
-        (void)self.release();   // the thread's now
-        g_rainEngines.push_back(this);
+    // Lays out and paints what falls, and puts the pictures in the atlas.
+    bool MakeScene() {
+        scene_ = MakeFall(p_, bw_, bh_, kFallScale, light_);
+        // Shelf packing: pictures left to right, a new row when one is full.
+        UINT32 cx = 0, cy = 0, rowH = 0;
+        for (const CloudPicture& pic : scene_.pics) {
+            const UINT32 w = pic.w, h = pic.h;
+            if (cx + w > kAtlasW) { cx = 0; cy += rowH; rowH = 0; }
+            cells_.push_back(D2D1::RectU(cx, cy, cx + w, cy + h));
+            cx += w; rowH = std::max(rowH, h);
+        }
+        const UINT32 atlasH = std::max<UINT32>(1, cy + rowH);
+        std::vector<uint32_t> px(size_t(kAtlasW) * atlasH);
+        for (size_t i = 0; i < cells_.size(); ++i)
+            for (int y = 0; y < scene_.pics[i].h; ++y)
+                std::copy_n(&scene_.pics[i].px[size_t(y) * scene_.pics[i].w], scene_.pics[i].w, &px[(size_t(cells_[i].top) + y) * kAtlasW + cells_[i].left]);
+        const HRESULT hr = dc_->CreateBitmap(D2D1::SizeU(kAtlasW, atlasH), px.data(), kAtlasW * 4, D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &atlas_);
+        if (FAILED(hr)) { Log(L"weatherfx: falling: atlas setup failed 0x%08X", hr); return false; }
+        for (CloudPicture& pic : scene_.pics) pic.px = {};   // (in the atlas now)
         return true;
     }
-    // Ends the drawing (UI thread). The thread is normally done within a frame. This thread shares input with
-    // the desktop, so it doesn't wait for one stuck in the driver: that one frees the engine when it returns.
-    void Stop() {
-        std::erase(g_rainEngines, this);
-        if (!thread_) return;
-        stop_ = true;
-        SetEvent(wake_);
-        if (WaitForSingleObject(thread_, kRainStopMs) != WAIT_OBJECT_0) Log(L"weatherfx: rain thread still busy; leaving it to finish");
-    }
-    HWND Hwnd() const { return hwnd_; }
-    bool Hardware() const { return hw_; }
-    void SetPaused(bool paused) {
-        if (paused_.exchange(paused) != paused) SetEvent(wake_);
+
+    void Main() {
+        // A C++ exception (no memory for the pictures) must not end the clock.
+        try {
+            if (!Init() || stop_ || !MakeScene() || stop_) return;
+        } catch (const std::exception&) { Log(L"weatherfx: falling: out of memory"); return; }
+        LARGE_INTEGER now; QueryPerformanceCounter(&now);
+        Log(L"weatherfx: falling: %zu pieces in %zu layers, drawn at %dx%d, %.0f Hz on the %s, ready after %.0f ms", scene_.Count(),
+            scene_.layers.size(), bw_, bh_, kFallHz, hw_ ? L"GPU" : L"CPU (WARP)", 1000.0 * (now.QuadPart - t0_.QuadPart) / freq_.QuadPart);
+        t0_ = now;
+        running_ = true;
+        if (Draw(0)) Run();   // (the first frame even while paused: there is something to show again)
     }
 
-private:
     bool Draw(double t) {
         dest_.clear(); src_.clear();
-        for (const Layer& l : layers_) {   // far first, near last
-            // The tiles' origin, moved along with the fall and wrapped into [0, tile).
-            double ox = std::fmod(l.vx * t, l.tileW), oy = std::fmod(l.vy * t, l.tileH);
-            if (ox < 0) ox += l.tileW;
-            if (oy < 0) oy += l.tileH;
-            const int nx = (int)std::ceil(bw_ / l.tileW) + 1, ny = (int)std::ceil(bh_ / l.tileH) + 1;
-            for (int j = -1; j < ny; ++j)
-                for (int i = -1; i < nx; ++i) {
-                    const float x0 = (float)(ox + i * l.tileW), y0 = (float)(oy + j * l.tileH);
-                    for (const Streak& s : l.streaks) {
-                        const float x = x0 + s.x, y = y0 + s.y;
-                        const float w = float(s.src.right - s.src.left), h = float(s.src.bottom - s.src.top);
-                        if (x >= bw_ || y >= bh_ || x + w <= 0 || y + h <= 0) continue;
-                        dest_.push_back(D2D1::RectF(x, y, x + w, y + h));
-                        src_.push_back(s.src);
+        for (const FallLayer& l : scene_.layers)   // far first, near last
+            for (const FallPiece& o : l.pieces) {
+                const CloudPicture& pic = scene_.pics[o.pic];
+                double x = o.x + o.vx * t + pic.x, y = std::fmod(o.y + o.vy * t + pic.y, l.tileH);
+                for (const FallPiece::Sway& s : o.sway) if (s.amp > 0) x += s.amp * std::sin(s.rate * t + s.phase);
+                x = std::fmod(x, l.tileW);
+                // The first copy starts left of and above the canvas; a tile is seldom smaller than that.
+                for (double cy = y > 0 ? y - l.tileH : y; cy < bh_; cy += l.tileH) {
+                    if (cy + pic.h <= 0) continue;
+                    for (double cx = x > 0 ? x - l.tileW : x; cx < bw_; cx += l.tileW) {
+                        if (cx + pic.w <= 0) continue;
+                        dest_.push_back(D2D1::RectF((float)cx, (float)cy, (float)(cx + pic.w), (float)(cy + pic.h)));
+                        src_.push_back(cells_[o.pic]);
                     }
                 }
-        }
+            }
         dc_->SetTarget(target_.Get());
         dc_->BeginDraw();
         dc_->Clear(D2D1::ColorF(0, 0, 0, 0));
@@ -667,23 +688,21 @@ private:
         HRESULT hr = dc_->EndDraw();
         if (SUCCEEDED(hr)) hr = swap_->Present(0, 0);
         if (FAILED(hr)) {
-            Log(L"weatherfx: rain frame failed 0x%08X", hr);
-            if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-                if (!stop_) g_fxLost = true;   // (nobody misses one that was stopped)
-            }
+            Log(L"weatherfx: frame failed 0x%08X", hr);
+            NoteLost(hr);
             return false;
         }
         return true;
     }
 
     void Run() {
-        const LONGLONG period = freq_.QuadPart / (LONGLONG)kRainHz;   // QPC ticks per frame
+        const LONGLONG period = freq_.QuadPart / (LONGLONG)kFallHz;   // QPC ticks per frame
         LONGLONG next = t0_.QuadPart + period, busy = 0, since = t0_.QuadPart;
         int frames = 0;
         auto report = [&](const wchar_t* why) {
             LARGE_INTEGER now; QueryPerformanceCounter(&now);
             const double secs = double(now.QuadPart - since) / freq_.QuadPart;
-            if (frames) Log(L"weatherfx: rain %s: %d frames in %.1f s (%.1f fps), %.2f ms each", why, frames, secs,
+            if (frames) Log(L"weatherfx: falling %s: %d frames in %.1f s (%.1f fps), %.2f ms each", why, frames, secs,
                             frames / std::max(secs, 1e-3), 1000.0 * busy / freq_.QuadPart / frames);
             frames = 0; busy = 0; since = now.QuadPart;
         };
@@ -716,122 +735,33 @@ private:
     }
 
     HWND hwnd_;
-    std::atomic<bool> stop_{ false }, paused_{ false };
-    int bw_ = 0, bh_ = 0;
+    const Params p_;
+    const bool light_;
+    const int bw_, bh_;
+    std::atomic<bool> stop_{ false }, paused_{ false }, running_{ false };   // running: set up, drawing frames
+    HANDLE surface_ = nullptr;   // the composition surface the swap chain draws into
     bool hw_ = false;
     ComPtr<IDXGISwapChain1> swap_;
     ComPtr<ID2D1Factory1> d2d_;
     ComPtr<ID2D1DeviceContext3> dc_;
     ComPtr<ID2D1SpriteBatch> batch_;
     ComPtr<ID2D1Bitmap1> target_, atlas_;
-    std::vector<Layer> layers_;
+    FallScene scene_;
+    std::vector<D2D1_RECT_U> cells_;
     std::vector<D2D1_RECT_F> dest_;   // (kept between frames: no allocation per frame)
     std::vector<D2D1_RECT_U> src_;
     HANDLE thread_ = nullptr, wake_ = nullptr, timer_ = nullptr;
     LARGE_INTEGER freq_{}, t0_{};
 };
 
-bool BuildRain(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes, HWND hwnd) {
-    const bool paper = p.style == Style::Paper;
-    const double k = p.dpi / 96.0, gain = p.opacity / 0.4 * (paper && OnLight(p) ? 1.2 : 1);
-    // Everything is drawn at r swap chain px per DIP; the old tiles' streak count per DIP is kept
-    // (they were drawn at ts <= 125 %, so their count per tile followed ts, not the monitor's scale).
-    const double r = k * kRainScale, ts = std::min(k, 1.25);
-    const int bw = std::max(16, (int)std::ceil(p.width * kRainScale)), bh = std::max(16, (int)std::ceil(p.height * kRainScale));
-    // Freezing rain and sleet: slower, shorter, chunkier drops with an icy tint.
-    const double speedK = p.icy ? 0.62 : 1, lengthK = p.icy ? 0.45 : 1, widthK = p.icy ? (paper ? 1.2 : 1.7) : 1;
-    const COLORREF ice = Luminance(p.color) < 0.6 ? RGB(0x3C, 0x5F, 0x82) : RGB(0xC8, 0xE6, 0xFF);
-    auto mix = [](BYTE a, BYTE b, double t) { return (BYTE)std::lround(a + (b - a) * t); };
-    COLORREF col = p.icy ? RGB(mix(GetRValue(p.color), GetRValue(ice), 0.45), mix(GetGValue(p.color), GetGValue(ice), 0.45),
-                                     mix(GetBValue(p.color), GetBValue(ice), 0.45))
-                         : p.color;
-    if (paper && !p.icy) col = Mix(col, OnLight(p) ? RGB(40, 70, 110) : RGB(120, 150, 215), 0.4);   // bluer than the clouds
-
-    const auto engine = std::make_shared<RainEngine>(hwnd);
+bool BuildFall(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes, HWND hwnd) {
+    const int bw = std::max(16, (int)std::ceil(p.width * kFallScale)), bh = std::max(16, (int)std::ceil(p.height * kFallScale));
+    const auto engine = std::make_shared<FallEngine>(hwnd, p, OnLight(p), bw, bh);
     ComPtr<IUnknown> hold;
     hold.Attach(new AtRelease([engine] { engine->Stop(); }));   // emptying the layer stops the drawing
-    if (!engine->Init(bw, bh)) return false;
-    ID2D1DeviceContext3* dc = engine->Dc();
-
-    // The streaks of each layer's tile, as before: head at (x, y), tail back up the direction of
-    // travel. Each gets a cell in the atlas (shelf-packed), its own length, width and opacity.
-    struct Draft { double hx, hy, tx, ty, w, opacity; int layer; float alpha; double dirX, dirY; };
-    std::vector<Draft> drafts;
-    std::vector<RainEngine::Layer> layers;
-    Rng rng(p.seed);
-    int total = 0;
-    for (const RainLayer& L0 : paper ? kPaperRain : kRain) {
-        RainLayer L = L0;
-        L.speed *= speedK; L.length *= lengthK; L.width *= widthK;
-        const double W = std::max(16.0, std::round(L.tileW * r)), H = std::max(16.0, std::round(L.tileH * r));
-        const double vy = L.speed * r;   // swap chain px/s
-        // Streaks lean along their velocity; a strong wind is capped so rain never goes sideways.
-        const double still = p.windVx < 0 ? -kStillSlant : kStillSlant;
-        const double ang = std::clamp(std::atan2(p.windVx * k, L.speed * k) + still, -kMaxSlant, kMaxSlant);
-        const double vx = vy * std::tan(ang), dirX = std::sin(ang), dirY = std::cos(ang);
-        const int count = (int)std::lround(p.density * (L.tileW * ts * L.tileH * ts / 1e6) * L.perMP);
-        for (int i = 0; i < count; ++i) {
-            const double x = rng.Range(0, W), y = rng.Range(0, H);
-            const double len = L.length * r * rng.Range(0.6, 1.4), w = L.width * r * rng.Range(0.85, 1.15);
-            const double opacity = paper ? 1 : rng.Range(0.45, 1.0);
-            drafts.push_back({ x, y, x - dirX * len, y - dirY * len, w, opacity, (int)layers.size(),
-                               (float)std::min(L.alpha * gain, 1.0), dirX, dirY });
-        }
-        layers.push_back({ W, H, vx, vy, {} });
-        total += count;
-        Log(L"weatherfx: rain layer %.0fx%.0f px, %d streaks, %.0f px/s, slant %.1f deg", W, H, count, vy / kRainScale, ang * 180 / kPi);
-    }
-
-    // Shelf packing: cells left to right, a new row when one is full.
-    struct Cell { UINT32 x, y, w, h; float ox, oy; };   // ox, oy: the cell's top-left relative to the streak's head
-    std::vector<Cell> cells;
-    UINT32 cx = 0, cy = 0, rowH = 0;
-    for (const Draft& d : drafts) {
-        const double pad = d.w / 2 + 1.5;
-        const double x0 = std::min(d.hx, d.tx) - pad, y0 = std::min(d.hy, d.ty) - pad;
-        const UINT32 w = (UINT32)std::ceil(std::max(d.hx, d.tx) + pad - x0), h = (UINT32)std::ceil(std::max(d.hy, d.ty) + pad - y0);
-        if (cx + w > kAtlasW) { cx = 0; cy += rowH; rowH = 0; }
-        cells.push_back({ cx, cy, w, h, (float)(x0 - d.hx), (float)(y0 - d.hy) });
-        cx += w; rowH = std::max(rowH, h);
-    }
-    const UINT32 atlasH = std::max<UINT32>(1, cy + rowH);
-
-    ComPtr<ID2D1Bitmap1> atlas;
-    ComPtr<ID2D1Factory> factory;
-    dc->GetFactory(&factory);
-    ComPtr<ID2D1StrokeStyle> caps;
-    HRESULT hr = dc->CreateBitmap(D2D1::SizeU(kAtlasW, atlasH), nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
-                                  D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &atlas);
-    if (SUCCEEDED(hr)) hr = factory->CreateStrokeStyle(
-        D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &caps);
-    if (FAILED(hr)) { Log(L"weatherfx: rain: atlas setup failed 0x%08X", hr); return false; }
-    dc->SetTarget(atlas.Get());
-    dc->BeginDraw();
-    dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-    for (size_t i = 0; i < drafts.size() && SUCCEEDED(hr); ++i) {
-        const Draft& d = drafts[i];
-        const Cell& c = cells[i];
-        // The cell, clipped so a stroke never bleeds into its neighbours.
-        const float hx = c.x - c.ox, hy = c.y - c.oy;   // the head inside the atlas
-        const D2D1_POINT_2F head = D2D1::Point2F(hx, hy), tail = D2D1::Point2F((float)(hx + d.tx - d.hx), (float)(hy + d.ty - d.hy));
-        const D2D1_GRADIENT_STOP gs[2] = { { 0.f, Color(col, paper ? d.alpha : 0.f) }, { 1.f, Color(col, d.alpha) } };
-        ComPtr<ID2D1GradientStopCollection> stops;
-        ComPtr<ID2D1LinearGradientBrush> brush;
-        hr = dc->CreateGradientStopCollection(gs, 2, &stops);
-        if (SUCCEEDED(hr)) hr = dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(tail, head), stops.Get(), &brush);
-        if (SUCCEEDED(hr)) {
-            brush->SetOpacity((float)d.opacity);
-            dc->PushAxisAlignedClip(D2D1::RectF((float)c.x, (float)c.y, (float)(c.x + c.w), (float)(c.y + c.h)), D2D1_ANTIALIAS_MODE_ALIASED);
-            dc->DrawLine(tail, head, brush.Get(), (float)d.w, caps.Get());
-            dc->PopAxisAlignedClip();
-        }
-        layers[d.layer].streaks.push_back({ D2D1::RectU(c.x, c.y, c.x + c.w, c.y + c.h), (float)d.hx + c.ox, (float)d.hy + c.oy });
-    }
-    const HRESULT end = dc->EndDraw();
-    dc->SetTarget(nullptr);
-    if (FAILED(hr) || FAILED(end)) { Log(L"weatherfx: rain: atlas drawing failed 0x%08X", FAILED(hr) ? hr : end); return false; }
-    engine->SetAtlas(atlas.Get(), std::move(layers));
-    bytes += size_t(kAtlasW) * atlasH * 4 + size_t(bw) * bh * 4 * 2;
+    ComPtr<IUnknown> content;
+    if (!engine->Start(dcomp, &content)) return false;
+    bytes += size_t(bw) * bh * 4 * 2;
 
     // One visual shows the swap chain, enlarged to the monitor.
     ComPtr<IDCompositionVisual> v;
@@ -840,11 +770,8 @@ bool BuildRain(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
     st->SetScaleX((float)(double(p.width) / bw)); st->SetScaleY((float)(double(p.height) / bh));
     v->SetTransform(st.Get());
     v->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
-    if (FAILED(v->SetContent(engine->Swap())) || FAILED(layer->AddVisual(v.Get(), TRUE, nullptr))) return false;
-    if (!engine->Start()) return false;
-    keep.push_back(v); keep.push_back(st); keep.push_back(hold);
-    Log(L"weatherfx: rain: %d streaks in 3 layers, atlas %ux%u, drawn at %dx%d, %.0f Hz on the %s", total, kAtlasW, atlasH, bw, bh,
-        kRainHz, engine->Hardware() ? L"GPU" : L"CPU (WARP)");
+    if (FAILED(v->SetContent(content.Get())) || FAILED(layer->AddVisual(v.Get(), TRUE, nullptr))) return false;
+    keep.push_back(v); keep.push_back(st); keep.push_back(content); keep.push_back(hold);
     return true;
 }
 
@@ -1029,18 +956,13 @@ bool BuildLightning(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep
     return true;
 }
 
-// ---- Snow: soft flakes in three depth layers, drifting down and swaying. ----
-// Snow falls slowly and wanders: near flakes are bigger, faster and sway wider than far ones.
+// ---- Paper's snow, and the ice pellets of its sleet: crisp round shapes in three depth layers. ----
+// Drawn once into tiles that DWM scrolls. Near flakes are bigger, faster and sway wider than far ones.
 // Flakes stay clear of the tile's left and right edges, so each column of tiles can sway on
 // its own phase (no flake is cut between two columns) and the layer never moves in lockstep.
 struct SnowLayer { int tileW, tileH; double speed, rMin, rMax, alpha, perMP, sway, swayPeriod; };
-constexpr SnowLayer kSnow[] = {   // far .. near
-    { 500, 509, 32, 2.2, 3.4, 0.55, 140, 10, 6.5 },
-    { 540, 613, 50, 3.6, 5.4, 0.75,  68, 16, 5.0 },
-    { 580, 727, 78, 5.6, 8.8, 0.95,  26, 24, 3.8 },
-};
-// Paper: fewer, bigger, crisp round flakes (wider tiles: with so few, a repeat would show).
-constexpr SnowLayer kPaperSnow[] = {
+// Few and big (wide tiles: with so few, a repeat would show).
+constexpr SnowLayer kPaperSnow[] = {   // far .. near
     {  980, 701, 32, 3.0,  5.0, 0.50, 30, 14, 6.5 },
     { 1060, 787, 46, 4.2,  7.0, 0.62, 17, 18, 5.3 },
     { 1140, 859, 64, 6.0, 10.0, 0.72,  8, 22, 4.4 },
@@ -1052,10 +974,10 @@ constexpr SnowLayer kPellets[] = {
     { 580, 727, 420, 2.8, 4.0, 1.00, 20, 4, 1.7 },
 };
 
-bool BuildSnow(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes,
+bool BuildPaperSnow(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes,
                bool pellets = false) {
-    // Paper flakes and pellets over a light wallpaper are white, each with a soft shadow that keeps it visible there.
-    const bool paper = p.style == Style::Paper, white = paper && OnLight(p);
+    // Over a light wallpaper they are white, each with a soft shadow that keeps it visible there.
+    const bool white = OnLight(p);
     const COLORREF color = white ? RGB(255, 255, 255) : p.color;
     constexpr double kFlakeShadow = 1.6;   // its shadow's radius, of the flake's
     const double k = p.dpi / 96.0, gain = p.opacity / 0.4 * (white ? 1.4 : 1);
@@ -1063,7 +985,7 @@ bool BuildSnow(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
     Rng rng(p.seed ^ (pellets ? 0x1CEu : 0x5A0Bu));
     IDCompositionVisual* belowLayer = nullptr;
     int total = 0;
-    for (const SnowLayer& L : pellets ? kPellets : paper ? kPaperSnow : kSnow) {
+    for (const SnowLayer& L : pellets ? kPellets : kPaperSnow) {
         const int W = std::max(16, (int)std::lround(L.tileW * ts)), H = std::max(16, (int)std::lround(L.tileH * ts));
         const double Ws = W * f, Hs = H * f;
         const double vy = L.speed * k;
@@ -1078,10 +1000,7 @@ bool BuildSnow(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
             ComPtr<ID2D1DeviceContext> dc;
             if (!Begin(tile.Get(), W, H, dc)) return false;
             const float a = (float)std::min(L.alpha * gain, 1.0);
-            // Pellets are ice: a harder edge than a flake. Paper is flat up to its edge.
-            const D2D1_GRADIENT_STOP gs[3] = { { 0.f, Color(color, a) },
-                                               { paper ? 0.92f : pellets ? 0.7f : 0.45f, Color(color, paper ? a : a * 0.85f) },
-                                               { 1.f, Color(color, 0.f) } };
+            const D2D1_GRADIENT_STOP gs[3] = { { 0.f, Color(color, a) }, { 0.92f, Color(color, a) }, { 1.f, Color(color, 0.f) } };   // flat up to the edge
             const D2D1_GRADIENT_STOP dark[2] = { { 0.4f, Color(RGB(16, 20, 48), a * 0.34f) }, { 1.f, Color(RGB(16, 20, 48), 0.f) } };
             ComPtr<ID2D1GradientStopCollection> stops, darkStops;
             ComPtr<ID2D1RadialGradientBrush> brush, shadow;
@@ -1097,8 +1016,7 @@ bool BuildSnow(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
                 for (int i = 0; i < count; ++i) {
                     const double x = rng.Range(margin, W - margin), y = rng.Range(0, H);
                     const float r = (float)(rng.Range(L.rMin, L.rMax) * ts);
-                    const float opacity = (float)rng.Range(0.55, 1.0);
-                    brush->SetOpacity(paper ? 1.f : opacity);
+                    (void)rng.Unit();   // (keeps the flakes where they were)
                     brush->SetRadiusX(r); brush->SetRadiusY(r);
                     // Wrapped vertically only: the tile scrolls down; sideways it never wraps.
                     for (int oy = -1; oy <= 1; ++oy) {
@@ -1136,7 +1054,7 @@ bool BuildSnow(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
         const bool drift = std::fabs(vx) > 1;
         const int cols = (int)std::ceil(p.width / Ws) + 2, rows = (int)std::ceil(p.height / Hs) + 2;
         const double amp = L.sway * ts;   // tile px
-        const bool stagger = paper && !drift;   // each column starts at its own height, so the few flakes don't line up
+        const bool stagger = !drift;   // each column starts at its own height, so the few flakes don't line up
         IDCompositionVisual* belowCol = nullptr;
         for (int i = 0; i < cols; ++i) {
             ComPtr<IDCompositionVisual> col;
@@ -1217,9 +1135,9 @@ std::wstring Describe(const Params& p) {
     static const wchar_t* kNames[] = { L"none", L"clouds", L"rain", L"snow", L"fog", L"sun" };
     const int kind = std::clamp((int)p.kind, 0, 5);
     wchar_t buf[160];
-    swprintf_s(buf, L"%s%s%s%s %dx%d@%ddpi #%02X%02X%02X a%d w%d d%d s%u", kNames[kind],
+    swprintf_s(buf, L"%s%s%s%s%s%s %dx%d@%ddpi #%02X%02X%02X a%d w%d d%d s%u", kNames[kind],
                p.style == Style::Paper ? L"+paper" : L"",
-               p.icy ? L"+icy" : L"", p.lightning ? L"+lightning" : L"", p.width, p.height,
+               p.icy ? L"+icy" : L"", p.fine ? L"+fine" : L"", p.hail ? L"+hail" : L"", p.lightning ? L"+lightning" : L"", p.width, p.height,
                (int)std::lround(p.dpi), GetRValue(p.color), GetGValue(p.color), GetBValue(p.color),
                (int)std::lround(p.opacity * 100), (int)std::lround(p.windVx), (int)std::lround(p.density * 100), p.seed);
     return buf;
@@ -1296,14 +1214,14 @@ bool Show(ClockRenderer& r, HWND hwnd, const Params& day, double fadeSeconds) {
             if (p.kind == Kind::Rain) {
                 // On a bright wallpaper mid-grey streaks would vanish: they take the storm tone too.
                 if (OnLight(p)) particles.color = StormColor(p.color);
-                ok = BuildRain(dcomp, fall.Get(), *keep, particles, bytes, hwnd);
-                if (ok && p.icy) {   // sleet: ice pellets among the drops, in their own container
+                ok = BuildFall(dcomp, fall.Get(), *keep, particles, bytes, hwnd);
+                if (ok && p.icy && paper) {   // Paper's sleet: ice pellets among the dashes, in their own container
                     ComPtr<IDCompositionVisual> ice;
                     Params pel = particles;
                     // Bright ice on a dark wallpaper; on a bright one the icy streak tone carries it.
                     if (!OnLight(p)) pel.color = RGB(0xF4, 0xFA, 0xFF);
                     ok = SUCCEEDED(dcomp->CreateVisual(&ice)) && SUCCEEDED(layer->AddVisual(ice.Get(), TRUE, fall.Get())) &&
-                         BuildSnow(dcomp, ice.Get(), *keep, pel, bytes, true);
+                         BuildPaperSnow(dcomp, ice.Get(), *keep, pel, bytes, true);
                     if (ice) keep->push_back(ice);
                 }
                 if (ok && p.lightning) {
@@ -1318,9 +1236,9 @@ bool Show(ClockRenderer& r, HWND hwnd, const Params& day, double fadeSeconds) {
                     if (storm) keep->push_back(storm);
                 }
             } else {
-                // Snow clouds keep the plain cloud tone, and the flakes the shape colour: light on
-                // a dark wallpaper, mid-grey on a bright one (where white flakes would vanish).
-                ok = BuildSnow(dcomp, fall.Get(), *keep, particles, bytes);
+                // Snow clouds keep the plain cloud tone.
+                ok = paper ? BuildPaperSnow(dcomp, fall.Get(), *keep, particles, bytes)
+                           : BuildFall(dcomp, fall.Get(), *keep, particles, bytes, hwnd);
             }
             ok = ok && clouds(cover.Get());
         }
@@ -1347,7 +1265,7 @@ bool Show(ClockRenderer& r, HWND hwnd, const Params& day, double fadeSeconds) {
 }
 
 void SetPaused(HWND hwnd, bool paused) {
-    for (RainEngine* e : g_rainEngines)
+    for (FallEngine* e : g_fallEngines)
         if (e->Hwnd() == hwnd) e->SetPaused(paused);
 }
 
