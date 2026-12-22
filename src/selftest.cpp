@@ -464,7 +464,9 @@ bool CheckSky(std::wstring& report) {
         check(L"paper bolt", w, h, { PaintPaperBolt(u, fx) });
         for (const bool fog : { false, true }) {
             Rng rng(1);
-            const std::vector<PaperShape> shapes = fog ? LayOutPaperFog(w, h, P, 1.3, rng) : LayOutPaperClouds(w, h, P, 1.6, rng);
+            PaperFog mist;
+            if (fog) mist = LayOutPaperFog(w, h, P, 1.3, rng);
+            const std::vector<PaperShape> shapes = fog ? mist.wisps : LayOutPaperClouds(w, h, P, 1.6, rng);
             for (const PaperShape& s : shapes)   // (no outline cut off by the screen's top edge)
                 if (s.y0 < 0) { ok = false; report += Fmt(L"    FAIL  %dx%d: a paper shape starts %.0f px above the screen\r\n", w, h, -s.y0); }
             std::vector<SkySprite> sprites;
@@ -472,6 +474,18 @@ bool CheckSky(std::wstring& report) {
                 sprites.push_back(PaintPaper(shapes, i, P, u, fog ? FogTone(fx, false, shapes[i].row, 2.5)
                                                                   : CloudTone(fx, false, true, shapes[i].row, 2.5)));
             check(fog ? L"paper fog" : L"paper clouds", w, h, sprites);
+            for (const PaperSheet& s : mist.sheets) {
+                const SkySprite pic = PaintPaperSheet(s, h, P, u, FogTone(fx, false, s.row, 2.5));
+                const std::vector<uint32_t>& px = pic.pic.px;
+                const size_t W = pic.pic.w;
+                // Clear along its top, one flat colour along its bottom, and the same at both ends.
+                bool fine = px.size() == W * pic.pic.h && pic.pic.y + pic.pic.h + pic.below == h;
+                for (size_t x = 0; fine && x < W; ++x) fine = px[x] >> 24 <= 1 && px[px.size() - 1 - x] == px.back() && px.back() >> 24;
+                const auto level = [&](size_t x) { int y = 0; while (y < pic.pic.h && px[y * W + x] >> 24 < px.back() >> 24) ++y; return y; };
+                if (fine) fine = std::abs(level(0) - level(W - 1)) <= 1;
+                ok = ok && fine;
+                report += Fmt(L"    %s  %dx%d paper fog, sheet %d: %.1f MB\r\n", fine ? L"ok  " : L"FAIL", w, h, s.row, px.size() * 4 / 1048576.0);
+            }
         }
     }
     struct Fall { const wchar_t* what; Kind kind; Style style; bool icy, fine, hail; };

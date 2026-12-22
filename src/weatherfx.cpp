@@ -127,24 +127,31 @@ ComPtr<IDCompositionSurface> PictureSurface(IDCompositionDevice* dcomp, const Cl
     return surface;
 }
 
-// A visual showing `surface`, whose pictures hold q px per screen px, with its top-left at (x, y) in `parent`;
-// it goes above `below` (null: it is the parent's first).
-bool AddPicture(IDCompositionDevice* dcomp, IDCompositionVisual* parent, Keep& keep, IDCompositionSurface* surface,
-                double x, double y, double q, IDCompositionVisual* below, IDCompositionVisual** out = nullptr) {
+// A visual showing `surface`, sx and sy times its size, with its top-left at (x, y) in `parent`; it goes above
+// `below` (null: it is the parent's first). hard: for pictures side by side, or the seam would show as a fine line.
+bool AddStretched(IDCompositionDevice* dcomp, IDCompositionVisual* parent, Keep& keep, IDCompositionSurface* surface,
+                  double x, double y, double sx, double sy, bool hard, IDCompositionVisual* below, IDCompositionVisual** out = nullptr) {
     ComPtr<IDCompositionVisual> v;
     ComPtr<IDCompositionScaleTransform> st;
     if (FAILED(dcomp->CreateVisual(&v)) || FAILED(dcomp->CreateScaleTransform(&st))) return false;
     st->SetCenterX(0.f); st->SetCenterY(0.f);
-    st->SetScaleX((float)(1 / q)); st->SetScaleY((float)(1 / q));
+    st->SetScaleX((float)sx); st->SetScaleY((float)sy);
     v->SetContent(surface);
     v->SetTransform(st.Get());
     v->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
+    if (hard) v->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD);
     v->SetOffsetX((float)x);
     v->SetOffsetY((float)y);
     if (FAILED(parent->AddVisual(v.Get(), TRUE, below))) return false;
     keep.push_back(v); keep.push_back(st);
     if (out) *out = v.Get();   // (alive as long as `keep`)
     return true;
+}
+
+// The same for a picture that holds q px per screen px.
+bool AddPicture(IDCompositionDevice* dcomp, IDCompositionVisual* parent, Keep& keep, IDCompositionSurface* surface,
+                double x, double y, double q, IDCompositionVisual* below, IDCompositionVisual** out = nullptr) {
+    return AddStretched(dcomp, parent, keep, surface, x, y, 1 / q, 1 / q, false, below, out);
 }
 
 // Something to do when a layer is emptied, as a COM object to fit in Keep.
@@ -190,6 +197,7 @@ bool OnLight(const Params& p) { return Luminance(p.color) < 0.6; }   // mid-grey
 constexpr double kCloudR0 = 192;                 // a cloud's body size in its picture, px (at most 1:1)
 
 double CloudPeriod(const Params& p) { return p.width * 1.5; }   // px: wider than the screen plus the widest cloud
+double PaperPeriod(const Params& p) { return std::round(CloudPeriod(p)); }   // whole, so a sheet of fog meets itself exactly
 double CloudScale(const Cloud& c) { return std::min(1.0, kCloudR0 / std::max(c.r0, 1.0)); }   // picture px per screen px
 
 // A sky's pictures: the Smooth style's clouds, laid out and painted, or the sprites of sky.h for the rest.
@@ -235,13 +243,20 @@ void PaintSmoothClouds(const Params& p, bool background, SkyScene* scene) {
 
 void PaintPaperSky(const Params& p, bool background, SkyScene* scene) {   // clouds or fog
     const bool fog = p.kind == Kind::Fog, light = OnLight(p);
-    const double P = CloudPeriod(p), gain = p.opacity / 0.4;
-    const std::vector<PaperShape> shapes = fog ? LayOutPaperFog(p.width, p.height, P, p.density, scene->rng)
-                                               : LayOutPaperClouds(p.width, p.height, P, p.density, scene->rng);
-    scene->sprites.resize(shapes.size());
-    PaintAll(shapes.size(), background, [&](size_t i) {
+    const double P = PaperPeriod(p), gain = p.opacity / 0.4;
+    PaperFog mist;
+    if (fog) mist = LayOutPaperFog(p.width, p.height, P, p.density, scene->rng);
+    const std::vector<PaperShape> shapes = fog ? std::move(mist.wisps) : LayOutPaperClouds(p.width, p.height, P, p.density, scene->rng);
+    const double unit = SkyUnit(p.width, p.height);
+    scene->sprites.resize(shapes.size() + mist.sheets.size());
+    PaintAll(scene->sprites.size(), background, [&](size_t i) {
+        if (i >= shapes.size()) {
+            const PaperSheet& s = mist.sheets[i - shapes.size()];
+            scene->sprites[i] = PaintPaperSheet(s, p.height, P, unit, FogTone(p.color, light, s.row, gain));
+            return;
+        }
         const int row = shapes[i].row;
-        scene->sprites[i] = PaintPaper(shapes, i, P, SkyUnit(p.width, p.height),
+        scene->sprites[i] = PaintPaper(shapes, i, P, unit,
                                        fog ? FogTone(p.color, light, row, gain) : CloudTone(p.color, light, p.kind == Kind::Rain, row, gain));
     });
 }
@@ -397,11 +412,12 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
 
 // ---- The Paper style's clouds, and its fog low on the screen. ----
 // Rows of flat shapes at different speeds, the far one slowest. A shape is one picture that only moves:
-// no swelling, and nothing else to animate than one offset per row.
+// no swelling, and nothing else to animate than one offset per row. Of a sheet of fog only the rolling edge
+// is a picture; the rest of it is one flat colour that stands still.
 bool BuildPaper(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
     const auto scene = SkyReady(p);
     const bool fog = p.kind == Kind::Fog;
-    const double k = p.dpi / 96.0, P = CloudPeriod(p), sign = p.windVx < 0 ? -1 : 1;
+    const double k = p.dpi / 96.0, P = PaperPeriod(p), sign = p.windVx < 0 ? -1 : 1;
     const double nearDip = fog ? std::clamp(std::abs(p.windVx) * 0.1, 4.0, 25.0) : std::clamp(std::abs(p.windVx) * 0.12, 6.0, 40.0);   // DIPs/s
     const int rows = fog ? kPaperFogRows : kPaperCloudRows;
     int pictures = 0;
@@ -424,6 +440,19 @@ bool BuildPaper(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& ke
             if (!surface) return false;
             keep.push_back(surface);
             paperBytes += s.pic.px.size() * 4;
+            if (s.below > 0) {
+                // Two side by side cover the screen at every offset in [-P, 0].
+                for (int copy = 0; copy < 2; ++copy, ++pictures)
+                    if (!AddStretched(dcomp, drift.Get(), keep, surface.Get(), copy * P, s.pic.y, 1, 1, true, below, &below)) return false;
+                CloudPicture flat{ 8, 8 };
+                flat.px.assign(8 * 8, s.pic.px.back());
+                auto rest = PictureSurface(dcomp, flat);
+                if (!rest || !AddStretched(dcomp, layer, keep, rest.Get(), 0, s.pic.y + s.pic.h, p.width / 8.0, s.below / 8, true, belowRow, &belowRow))
+                    return false;
+                belowRow->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);   // (no softer towards its edges)
+                keep.push_back(rest);
+                continue;
+            }
             // At x - P, x and x + P, as the smooth clouds; only the copies the drift, over [-P, 0], can bring on screen.
             for (int copy = -1; copy <= 1; ++copy) {
                 const double left = s.cx + s.pic.x + copy * P, right = left + s.pic.w / s.q;

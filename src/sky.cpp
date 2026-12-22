@@ -8,9 +8,9 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kMaxR0 = 192;                      // a cloud's body size in its picture, px (as weatherfx.cpp's kCloudR0)
-constexpr double kMaxBankScale = 1.5;               // a bank of fog's picture px per unit: they are long, and would take over 50 MB at 4K
 constexpr double kShadowBlur = 11, kShadowDrop = 7;  // the paper's shadow: how soft and how far below, in units
 constexpr int kShadowR = 16, kShadowG = 20, kShadowB = 48;
+constexpr double kSunX = 310, kSunY = 150;           // where a sun is, from the top right corner, in units
 
 uint32_t Bgra(double a, double r, double g, double b) {   // a 0..1; r, g, b already times a, 0..255
     auto c = [](double v) { return (uint32_t)std::clamp(v + 0.5, 0.0, 255.0); };
@@ -45,8 +45,7 @@ double Outside(const PaperShape& s, double x, double y) {
         const double qx = std::abs(x - (b.x0 + b.x1) / 2) - (b.x1 - b.x0) / 2 + b.r,
                      qy = std::abs(y - (b.y0 + b.y1) / 2) - (b.y1 - b.y0) / 2 + b.r;
         const double e = std::hypot(std::max(qx, 0.0), std::max(qy, 0.0)) + std::min(std::max(qx, qy), 0.0) - b.r;
-        const double merge = s.melt > 0 ? std::max(s.melt - std::abs(d - e), 0.0) / s.melt : 0;
-        d = std::min(d, e) - merge * merge * s.melt / 4;
+        d = std::min(d, e);
     }
     return d;
 }
@@ -58,7 +57,7 @@ void Measure(PaperShape& s) {
         s.y0 = std::min(s.y0, y0); s.y1 = std::max(s.y1, y1);
     };
     for (const CloudPuff& c : s.discs) add(c.x - c.r, c.y - c.r, c.x + c.r, c.y + c.r);
-    for (const PaperShape::Bar& b : s.bars) add(b.x0 - s.melt / 4, b.y0 - s.melt / 4, b.x1 + s.melt / 4, b.y1 + s.melt / 4);
+    for (const PaperShape::Bar& b : s.bars) add(b.x0, b.y0, b.x1, b.y1);
 }
 
 // A picture of one flat shape around (0, 0) with the paper's shadow, `half` screen px to each side.
@@ -81,6 +80,15 @@ template <class F> CloudPicture Flat(double half, double q, COLORREF color, doub
     return pic;
 }
 
+// Fills a square picture's inner circle, clear all round: pixel(x, y, r), all from -1 to 1 across it.
+template <class F> void Round(CloudPicture& pic, F&& pixel) {
+    for (int j = 0; j < pic.h; ++j)
+        for (int i = 0; i < pic.w; ++i) {
+            const double x = (i + 0.5) / pic.w * 2 - 1, y = (j + 0.5) / pic.h * 2 - 1, r = std::hypot(x, y);
+            if (r < 1 - 2.0 / pic.w) pic.px[size_t(j) * pic.w + i] = pixel(x, y, r);
+        }
+}
+
 }   // namespace
 
 COLORREF Mix(COLORREF a, COLORREF b, double t) {
@@ -91,18 +99,19 @@ COLORREF Mix(COLORREF a, COLORREF b, double t) {
 double SkyUnit(int w, int h) { return std::min((double)w, h * 16.0 / 9) / 1920; }
 
 std::vector<SkySprite> PaintSoftSun(int w, int h, bool light, double gain) {
-    const double u = SkyUnit(w, h), R = 500 * u;
-    const int side = std::max(16, (int)std::min(2 * R, 640.0));   // (nothing in it is sharp)
+    const double u = SkyUnit(w, h);
     const COLORREF c = light ? RGB(255, 244, 206) : RGB(255, 212, 142), core = Mix(c, RGB(255, 255, 255), light ? 0.35 : 0.3);
     std::vector<SkySprite> out(2);
-    for (SkySprite& s : out) {
+    for (SkySprite& s : out) {   // the beams, and the halo with the core over them
+        const double R = (&s == &out[0] ? 280 : 500) * u;
+        const int side = std::max(16, (int)std::min(2 * R, 640.0));   // (nothing in it is sharp)
         s.q = side / (2 * R);
-        s.cx = w - 310 * u; s.cy = 150 * u;
+        s.cx = w - kSunX * u; s.cy = kSunY * u;
         s.pic.w = s.pic.h = side;
         s.pic.x = s.pic.y = -R;
         s.pic.px.resize(size_t(side) * side);
     }
-    out[0].turn = 0.14;   // the beams, behind the halo
+    out[0].turn = 0.14;
 
     // Eleven beams of uneven strength, fading in from the core and out again.
     constexpr int kEdges = 22;
@@ -110,20 +119,18 @@ std::vector<SkySprite> PaintSoftSun(int w, int h, bool light, double gain) {
     double strength[kEdges + 1];
     for (int i = 0; i < kEdges; ++i) strength[i] = i % 2 ? 0 : 0.35 + 0.65 * rng.Unit();
     strength[kEdges] = strength[0];
-    static constexpr Stop kBeam[] = { { 0, 0 }, { 0.1, 0.6 }, { 0.2, 1 }, { 0.5, 0.4 }, { 1, 0 } };
+    static constexpr Stop kBeam[] = { { 0, 0 }, { 0.17, 0.6 }, { 0.29, 1 }, { 0.55, 0.42 }, { 1, 0 } };
     static constexpr Stop kHalo[] = { { 0, 0.96 }, { 0.075, 0.9 }, { 0.105, 0.58 }, { 0.14, 0.36 }, { 0.24, 0.17 },
                                       { 0.42, 0.07 }, { 0.7, 0.018 }, { 1, 0 } };
-    const double beams = (light ? 0.34 : 0.10) * gain, halo = (light ? 1 : 0.88) * gain;
-    for (int j = 0; j < side; ++j)
-        for (int i = 0; i < side; ++i) {
-            const double x = (i + 0.5) / side * 2 - 1, y = (j + 0.5) / side * 2 - 1, r = std::hypot(x, y);
-            if (r >= 1 - 2.0 / side) continue;   // (clear all round)
-            const double at = (std::atan2(y, x) / (2 * kPi) + 0.5) * kEdges;
-            const int k = std::min((int)at, kEdges - 1);
-            const size_t px = size_t(j) * side + i;
-            out[0].pic.px[px] = Dithered(std::min(beams * Along(kBeam, r), 1.0) * std::lerp(strength[k], strength[k + 1], at - k), c, rng);
-            out[1].pic.px[px] = Dithered(std::min(halo * Along(kHalo, r), 1.0), Mix(core, c, std::clamp((r - 0.075) / 0.03, 0.0, 1.0)), rng);
-        }
+    const double beams = (light ? 0.22 : 0.075) * gain, halo = (light ? 1 : 0.88) * gain;
+    Round(out[0].pic, [&](double x, double y, double r) {
+        const double at = (std::atan2(y, x) / (2 * kPi) + 0.5) * kEdges;
+        const int k = std::min((int)at, kEdges - 1);
+        return Dithered(std::min(beams * Along(kBeam, r), 1.0) * std::lerp(strength[k], strength[k + 1], at - k), c, rng);
+    });
+    Round(out[1].pic, [&](double, double, double r) {
+        return Dithered(std::min(halo * Along(kHalo, r), 1.0), Mix(core, c, std::clamp((r - 0.075) / 0.03, 0.0, 1.0)), rng);
+    });
     return out;
 }
 
@@ -171,29 +178,36 @@ std::vector<PaperShape> LayOutPaperClouds(int w, int h, double P, double density
     return out;
 }
 
-// Three rows of long round-ended banks, each two or three bars deep, low on the screen.
-std::vector<PaperShape> LayOutPaperFog(int w, int h, double P, double density, Rng& rng) {
-    static constexpr struct { double y, thick, length; } kRows[kPaperFogRows] = { { 0.69, 36, 560 }, { 0.80, 48, 760 }, { 0.92, 64, 980 } };
-    const double u = SkyUnit(w, h);
-    std::vector<PaperShape> out;
-    for (int row = 0; row < kPaperFogRows; ++row) {
-        const auto& L = kRows[row];
-        const int n = std::clamp((int)std::lround(5 * density * P / (2880 * u)), 2, 40);
-        for (int i = 0; i < n; ++i) {
-            PaperShape s;
-            s.row = row;
-            s.cx = (i + 0.5 + rng.Range(-0.2, 0.2)) / n * P;
-            const double t = L.thick * u, half = L.length * u / 2 * rng.Range(0.8, 1.2);
-            const double y = h * (L.y + rng.Range(-0.02, 0.02)), side = rng.Unit() < 0.5 ? -1 : 1;
-            s.lx = 0; s.ly = -0.16 * t; s.melt = 1.2 * t;
-            const int bars = 2 + (int)(rng.Unit() * 2);
-            for (int b = 0; b < bars; ++b) {   // the middle bar longest, the others out to either side
-                const double len = half * (b == 1 ? 1.0 : rng.Range(0.55, 0.75)), at = b == 1 ? 0 : side * (b ? -1 : 1) * half * rng.Range(0.1, 0.3);
-                const double top = y + (b - 1) * t * 0.86;
-                s.bars.push_back({ at - len, top, at + len, top + t, t / 2 });
+// Three sheets of mist, one before the other, each with a gently rolling top edge; and between them, just
+// above the edges, wisps: two thin round-ended bars each.
+PaperFog LayOutPaperFog(int w, int h, double P, double density, Rng& rng) {
+    static constexpr double kDepth[] = { 0.31, 0.213, 0.116 };        // how much of the screen each sheet covers
+    static constexpr struct { int waves; double part; } kWaves[] = { { 2, 0.40 }, { 3, 0.32 }, { 5, 0.19 }, { 8, 0.09 } };
+    const double u = SkyUnit(w, h), across = P / (2880 * u), thicker = std::sqrt(std::clamp(density, 0.5, 1.6));
+    PaperFog out;
+    for (int i = 0; i < 3; ++i) {
+        PaperSheet s;
+        s.row = 2 * i;
+        s.y = h * (1 - kDepth[i] * thicker);
+        s.rise = 38 * u;
+        for (size_t k = 0; k < std::size(s.waves); ++k)
+            s.waves[k] = { 2 * kPi * std::max(1L, std::lround(kWaves[k].waves * across)) / P, kWaves[k].part * s.rise, rng.Range(0, 2 * kPi) };
+        out.sheets.push_back(s);
+        if (i == 2) break;
+        const int n = std::clamp((int)std::lround(3 * across), 2, 30);
+        const double t = (i ? 32 : 26) * u;
+        for (int k = 0; k < n; ++k) {
+            PaperShape b;
+            b.row = 2 * i + 1;
+            b.cx = (k + 0.5 + rng.Range(-0.18, 0.18)) / n * P;
+            b.ly = -0.16 * t;
+            const double y = s.y - (i ? 36 : 58) * u + rng.Range(-6, 6) * u, side = rng.Unit() < 0.5 ? -1 : 1;
+            for (int bar = 0; bar < 2; ++bar) {   // one a little below the other, and out to the other side
+                const double half = rng.Range(150, 260) * u, at = (bar ? side : -side) * rng.Range(90, 150) * u, top = y + bar * t * 1.4 - t / 2;
+                b.bars.push_back({ at - half, top, at + half, top + t, t / 2 });
             }
-            Measure(s);
-            out.push_back(std::move(s));
+            Measure(b);
+            out.wisps.push_back(std::move(b));
         }
     }
     return out;
@@ -217,10 +231,11 @@ PaperTone CloudTone(COLORREF fx, bool light, bool storm, int row, double gain) {
 }
 
 PaperTone FogTone(COLORREF fx, bool light, int row, double gain) {
+    const int sheet = row / 2;   // a wisp is a little denser than the sheet behind it
     PaperTone t{};
     t.face = Mix(fx, RGB(255, 255, 255), light ? 0.72 : 0.2);
     t.edge = Mix(t.face, light ? fx : RGB(0, 0, 0), 0.25);
-    t.alpha = std::min((light ? 0.44 + 0.10 * row : 0.16 + 0.05 * row) * gain, 0.9);
+    t.alpha = std::min((light ? 0.40 + 0.06 * sheet : 0.13 + 0.01 * sheet) * (row % 2 ? 1.15 : 1) * gain, 0.9);
     t.shadow = light ? 0.25 : 0.5;
     return t;
 }
@@ -231,7 +246,7 @@ SkySprite PaintPaper(const std::vector<PaperShape>& shapes, size_t i, double P, 
     out.row = s.row; out.cx = s.cx;
     double r0 = 1;
     for (const CloudPuff& d : s.discs) r0 = std::max(r0, d.r);
-    const double q = out.q = std::min(1.0, s.discs.empty() ? kMaxBankScale / unit : kMaxR0 / r0), blur = kShadowBlur * unit, drop = kShadowDrop * unit;
+    const double q = out.q = std::min(1.0, kMaxR0 / r0), blur = kShadowBlur * unit, drop = kShadowDrop * unit;
 
     // The shapes after it in its row lie over it: the nearest ones, round the end of the period too.
     struct Over { const PaperShape* s; double dx; };
@@ -272,16 +287,45 @@ SkySprite PaintPaper(const std::vector<PaperShape>& shapes, size_t i, double P, 
     return out;
 }
 
+SkySprite PaintPaperSheet(const PaperSheet& s, int h, double P, double unit, const PaperTone& tone) {
+    const double blur = kShadowBlur * unit, drop = kShadowDrop * unit, edge = 8 * unit;   // how much of the edge shows
+    const int top = (int)std::floor(s.y - s.rise - 3 * blur), bottom = (int)std::ceil(s.y + s.rise + 1.2 * edge) + 2;
+    SkySprite out;
+    out.row = s.row;
+    out.below = std::max(h - bottom, 1);
+    CloudPicture& pic = out.pic;
+    pic.w = std::max(3, (int)std::lround(P)); pic.h = bottom - top;
+    pic.x = 0; pic.y = top;
+    pic.px.resize(size_t(pic.w) * pic.h);
+    for (int px = 0; px < pic.w; ++px) {
+        const double x = px + 0.5;
+        double at = s.y, slope = 0;
+        for (const auto& v : s.waves) { at += v.height * std::sin(v.turns * x + v.phase); slope += v.height * v.turns * std::cos(v.turns * x + v.phase); }
+        const double across = 1 / std::sqrt(1 + slope * slope);   // from a distance straight down to one across the edge
+        for (int py = 0; py < pic.h; ++py) {
+            const double d = (at - (top + py + 0.5)) * across;
+            const double body = Cover(d, 1), face = Cover(d + edge * across, 1);
+            const double shadow = body < 1 ? tone.shadow * Shade(d + drop * across, blur) * (1 - body) : 0;
+            auto part = [&](int rim, int lit, int dark) { return tone.alpha * ((rim + (lit - rim) * face) * body + dark * shadow); };
+            pic.px[size_t(py) * pic.w + px] = Bgra(tone.alpha * (body + shadow), part(GetRValue(tone.edge), GetRValue(tone.face), kShadowR),
+                                                   part(GetGValue(tone.edge), GetGValue(tone.face), kShadowG),
+                                                   part(GetBValue(tone.edge), GetBValue(tone.face), kShadowB));
+        }
+    }
+    return out;
+}
+
 std::vector<SkySprite> PaintPaperSun(int w, int h, bool light, double gain) {
-    // Each wheel moves on by one scallop a minute, the two against each other.
+    // Each wheel moves on by one scallop a minute, the two against each other. As big as the Smooth style's
+    // sun: the disc as its core, the wheels as the bright part of its halo.
     static constexpr struct { double r; int scallops; double depth, turns, alpha; } kWheels[] = {
-        { 330, 16, 13, 1, 0.20 }, { 245, 14, 11, -1, 0.34 }, { 158, 0, 0, 0, 0.80 },
+        { 124, 14, 6, 1, 0.20 }, { 90, 12, 5, -1, 0.34 }, { 55, 0, 0, 0, 0.80 },
     };
     const double u = SkyUnit(w, h);
     std::vector<SkySprite> out;
     for (const auto& c : kWheels) {
         SkySprite s;
-        s.cx = w - 220 * u; s.cy = 130 * u;
+        s.cx = w - kSunX * u; s.cy = kSunY * u;
         const double half = (c.r + c.depth + 3 * kShadowBlur) * u + 2;
         s.q = std::min(1.0, 512 / half);   // at most 1024 px a side
         s.pic = Flat(half, s.q, light ? RGB(238, 176, 84) : RGB(240, 190, 112), std::min(c.alpha * (light ? 1 : 0.8) * gain, 0.95),

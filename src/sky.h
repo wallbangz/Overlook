@@ -2,7 +2,7 @@
 #include "clouds.h"
 
 // The pictures of the weather effects' sun, and of the Paper style: flat cut-outs with a soft shadow
-// (clouds, banks of fog, a sun, a moon, stars, lightning). Like clouds.h, painted on the CPU once per
+// (clouds, sheets of fog, a sun, a moon, stars, lightning). Like clouds.h, painted on the CPU once per
 // scene, with no Direct2D or DirectComposition; weatherfx.cpp puts them on screen and moves them.
 namespace weatherfx {
 
@@ -14,6 +14,7 @@ struct SkySprite {
     double q = 1;
     double cx = 0, cy = 0;      // screen px
     int row = 0;                // paper clouds and fog: which row it drifts with, 0 = the far one
+    double below = 0;           // a sheet of fog: its last row of pixels goes on this far below it, screen px
     double turn = 0;            // a sun's rays: radians round (cx, cy) at each minute
     bool cog = false;           // ... after which the picture looks the same again
 };
@@ -34,15 +35,23 @@ struct PaperShape {
     double lx = 0, ly = 0;                      // the paler face, moved this far to show the edge below
     std::vector<CloudPuff> discs;               // x relative to cx, y from the screen's top, as in Cloud
     std::vector<Bar> bars;                      // likewise
-    double melt = 0;                            // rounds the inner corners between the bars, screen px
     double x0 = 0, x1 = 0, y0 = 0, y1 = 0;      // what it covers without its shadow, likewise
 };
 
-constexpr int kPaperCloudRows = 2, kPaperFogRows = 3;   // far .. near
+// A sheet of mist: everything below a rolling edge.
+struct PaperSheet {
+    struct Wave { double turns, height, phase; };   // turns: radians per screen px
+    int row = 0;
+    double y = 0, rise = 0;                     // the edge's middle, and how far it goes up and down at most, screen px
+    Wave waves[4]{};
+};
+struct PaperFog { std::vector<PaperSheet> sheets; std::vector<PaperShape> wisps; };
 
-// The clouds, or the banks of fog, of a sky w x h px that repeats every P px in x; row by row, left to right.
+constexpr int kPaperCloudRows = 2, kPaperFogRows = 5;   // far .. near; fog: sheets in the even rows, wisps in the odd ones
+
+// The clouds, or the fog, of a sky w x h px that repeats every P px in x; row by row, clouds and wisps left to right.
 std::vector<PaperShape> LayOutPaperClouds(int w, int h, double P, double density, Rng& rng);
-std::vector<PaperShape> LayOutPaperFog(int w, int h, double P, double density, Rng& rng);
+PaperFog LayOutPaperFog(int w, int h, double P, double density, Rng& rng);
 
 struct PaperTone { COLORREF face, edge; double alpha, shadow; };   // shadow: how dark it is, within alpha
 // The tones of a row, from the weather effects' colour `fx` (light: over a light wallpaper). gain: 1 at the
@@ -53,6 +62,8 @@ PaperTone FogTone(COLORREF fx, bool light, int row, double gain);
 // shapes[i] of such a sky. Where the next shapes of its row lie over it, it is left out, so a row has one
 // opacity throughout; the rows are see-through to each other.
 SkySprite PaintPaper(const std::vector<PaperShape>& shapes, size_t i, double P, double unit, const PaperTone& tone);
+// One period of a sheet's edge, w x h px screen: from (0, pic.y) on. P is a whole number.
+SkySprite PaintPaperSheet(const PaperSheet& sheet, int h, double P, double unit, const PaperTone& tone);
 
 // Two scalloped wheels behind a disc.
 std::vector<SkySprite> PaintPaperSun(int w, int h, bool light, double gain);

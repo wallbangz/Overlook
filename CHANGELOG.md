@@ -5,8 +5,8 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ## [Unreleased]
 
 ### Added
-- **A sun on clear days** (Settings › Weather › Effects, off by default, `WeatherEffectsSun`): a soft sun with faint beams in the top right corner. Its beams turn a little as the minute changes and then rest, so a clear day still costs almost nothing. **Effect** can also show the sun whatever the weather.
-- **A second style for the weather effects: Paper** (Settings › Weather › Effects › Style, `WeatherEffectsStyle`): flat shapes that look cut out of paper, in the wallpaper's own tones. Clouds, rain, snow, sleet, fog and a lightning bolt, and with the sun switched on, a big sun by day and a moon with stars on clear nights. The style until now, **Smooth**, is unchanged and stays the default.
+- **A sun on clear days** (Settings › Weather › Effects, off by default, `WeatherEffectsSun`): a soft sun with short, faint beams in the top right corner. Its beams turn a little as the minute changes and then rest, so a clear day still costs almost nothing. **Effect** can also show the sun whatever the weather.
+- **A second style for the weather effects: Paper** (Settings › Weather › Effects › Style, `WeatherEffectsStyle`): flat shapes that look cut out of paper, in the wallpaper's own tones. Clouds, rain, snow, sleet, fog and a lightning bolt, and with the sun switched on, a sun by day and a moon with stars on clear nights. The style until now, **Smooth**, is unchanged and stays the default.
 - **Profiles** (Settings › General, `Profile`): keep several setups and switch between them there or from the tray menu. A profile holds the Clock, Look, Weather, Now playing and Screensaver settings for every monitor; what is on General stays the same. Your settings until now are the profile *Default*, and a new one starts as a copy of the one in use.
 - **Restore default settings** (Settings › General): one button puts every setting back as on first install, for all monitors. It asks first and keeps your settings as a profile called *Before restore*, and **Undo changes** brings them back while the window is open.
 
