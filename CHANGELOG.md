@@ -12,6 +12,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.
 - Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
 - Settings could be lost if another program had `Overlook.ini` locked at the moment a setting was changed: the file was then written with that one setting only. Now nothing is written, with a warning sound, and the clock keeps its settings and reads the file again as soon as it can.
+- A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
 
 ## [0.5.0-beta.3] - 2026-12-22
 
