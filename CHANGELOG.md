@@ -6,6 +6,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Changed
 - **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
+- **More of the settings window moves.** What the mouse is on lights up and fades out again instead of snapping. The live preview's first picture fades in. **Check for updates** turns into a spinning ring while it checks. **Animation effects** off turns these off too; the button then says *Checking…*.
 
 ## [0.5.0-beta.3] - 2026-12-22
 

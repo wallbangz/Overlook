@@ -250,6 +250,10 @@ private:
     float Progress(const Glide& g) const { return Moving(g) ? (float)((motion_ - g.t0) / g.sec) : 1.f; }   // 0..1, linear
     float At(const Glide& g) const;                    // the eased value now
     void TickMotion();                                 // once per painted frame
+    void SyncHover();                                  // before a frame: what the mouse left fades out, what it reached fades in
+    float Hover(int i) const;                          // 0..1, how lit control i is by the mouse (at once in high contrast)
+    void SyncBusy();                                   // before a frame: the update button and the check it started
+    void DrawBusyButton(const Ctl& c, const D2D1_RECT_F& r, float hover, bool focused);
     void GlideKnobs();                                 // after the values were read: switches that changed slide over
     bool NavMarker(float& top, float& bottom) const;   // the selected page's marker in the left pane, as shown now
     void BuildControls();
@@ -272,7 +276,7 @@ private:
     void DrawFrame();                                  // one frame into rt_ (the window's target or a WIC bitmap's)
     void DrawLinkCard(int i);
     int RowOwner(const Item& it) const;                // the control whose label the row shows
-    bool RowHot(int lc) const;
+    float RowHover(int lc) const;                      // 0..1, how lit the row's card is
     void DrawGroup(const Page& p, const Item& header, float dy);   // an open expander's card
     bool HasFocus() const { return shot_ || GetFocus() == hwnd; }
     std::wstring StripText(const Item& it) const;      // a row's bottom strip, "" = none
@@ -366,6 +370,14 @@ private:
     std::map<int, Knob> knobs_;    // by Ctl::id
     Glide navMove_;                // the page marker: 0..1 from navTop0_/navBottom0_ to the selected page
     float navTop0_ = 0, navBottom0_ = 0;
+    std::map<int, Glide> hover_;   // by control index (-100: the scroll bar): 1 = under the mouse
+    int hoverWas_ = -1;            // hot_ as of the last frame
+    Glide previewIn_;              // the first picture of a monitor fading in over the placeholder
+    bool checking_ = false;        // an update check is running (as of LoadValues)
+    bool busyOn_ = false;          // its button shows that
+    bool busySpins_ = false;       // ... as a turning ring; else, with animations off, as a word
+    double busySince_ = 0;         // motion_ when it started to
+    Glide busy_;                   // 0 the button .. 1 the ring
     Glide popupOpen_;              // the open list: 0..1 from Popup::y0/y1 to its full height
     int page_ = 0;
     int focus_ = -1;

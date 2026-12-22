@@ -29,7 +29,7 @@ namespace sw {
 namespace {
 
 const wchar_t kClass[] = L"OverlookSettings";
-enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2, TIMER_THEME = 3 };
+enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2, TIMER_THEME = 3, TIMER_SPIN = 4 };
 enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP_PREVIEW = WM_APP + 43,
               WM_APP_POPUP = WM_APP + 44 };   // (+41: UI Automation Invoke)
 
@@ -37,7 +37,8 @@ enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP
 const float kPaneW = 280, kNavTop = 100, kNavH = 36, kNavGap = 4, kTitleH = 76, kCardGap = 4, kPad = 16;
 const float kPageAnimSec = 0.3f, kDrillSlide = 80, kPageRise = 40;   // page transitions (StartPageAnim)
 // Movements inside the window, s: Windows 11's own durations (a press, controls and lists, the page marker).
-const float kPressSec = 0.083f, kControlSec = 0.167f, kMarkerSec = 0.25f;
+const float kPressSec = 0.083f, kHoverSec = 0.083f, kControlSec = 0.167f, kMarkerSec = 0.25f, kPreviewSec = 0.25f;
+const float kBusyMinSec = 0.6f;   // the update button's ring stays this long, so a quick answer isn't a flicker
 const float kMaxCardW = 1000, kCtlH = 32;
 const float kIconCol = 52;      // a card's text column when it has an icon: 16 inset + 20 glyph + 16 gap
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
@@ -898,6 +899,7 @@ void Window::LoadValues() {
     // The update check's status line and buttons (the result of a check arrives as a reload).
     const UpdateStatus u = UpdateCurrent();
     const std::wstring status = UpdateStatusText(u);
+    checking_ = u.state == UpdateState::Checking;
     int checkBtn = -1;
     const bool digest = u.newer && !u.latest.zipUrl.empty() && !u.latest.zipSha256.empty();
     for (size_t i = 0; i < ctls.size(); ++i) {
@@ -1167,16 +1169,44 @@ void Window::StartGlide(Glide& g, float from, float to, float sec) {
 float Window::At(const Glide& g) const { return Moving(g) ? g.from + (g.to - g.from) * EaseMove(Progress(g)) : g.to; }
 
 bool Window::AnyMoving() const {
-    if (Moving(navMove_) || Moving(popupOpen_)) return true;
+    if (Moving(navMove_) || Moving(popupOpen_) || Moving(previewIn_) || Moving(busy_)) return true;
+    for (auto& h : hover_) if (Moving(h.second)) return true;
     for (auto& k : knobs_) if (Moving(k.second.slide) || Moving(k.second.press)) return true;
     return false;
 }
 
 void Window::TickMotion() {
-    if (!AnyMoving()) { motionQpc_ = 0; return; }
+    if (!AnyMoving() && !(busyOn_ && busySpins_)) { motionQpc_ = 0; return; }
     LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f);
     if (motionQpc_) motion_ += std::min((double)(t.QuadPart - motionQpc_) / (double)f.QuadPart, 1 / 30.);
     motionQpc_ = t.QuadPart;
+}
+
+void Window::SyncHover() {
+    if (hot_ == hoverWas_) return;
+    for (auto it = hover_.begin(); it != hover_.end();)   // (those that have faded out)
+        it = !Moving(it->second) && it->second.to == 0 ? hover_.erase(it) : std::next(it);
+    if (hoverWas_ != -1) { Glide& g = hover_[hoverWas_]; StartGlide(g, At(g), 0, kHoverSec); }
+    if (hot_ != -1) { Glide& g = hover_[hot_]; StartGlide(g, At(g), 1, kHoverSec); }
+    hoverWas_ = hot_;
+}
+
+float Window::Hover(int i) const {
+    if (t_.contrast || shot_) return hot_ == i ? 1.f : 0.f;
+    const auto it = hover_.find(i);
+    return it == hover_.end() ? 0.f : At(it->second);
+}
+
+// "Check for updates" turns into a ring while the check runs. The ring is only on the About page: elsewhere there
+// is nothing to draw, and coming back finds it as it should be.
+void Window::SyncBusy() {
+    if (page_ != kAboutPage || sub_ >= 0) { busyOn_ = false; busy_ = Glide(); return; }
+    const bool want = checking_ || (busyOn_ && busySpins_ && motion_ - busySince_ < kBusyMinSec);
+    if (want == busyOn_) return;
+    if (want) { busySpins_ = AnimationsOn(); busySince_ = motion_; }
+    busyOn_ = want;
+    if (busySpins_) StartGlide(busy_, At(busy_), want ? 1.f : 0.f, kControlSec);
+    else busy_ = Glide();
 }
 
 // Whatever changed a switch (a click, a key, a screen reader, Reset, Undo, an editor), its knob slides over if it is
@@ -2436,6 +2466,8 @@ void Window::DrawFrame() {
 
 void Window::Paint() {
     if (!CreateTarget()) return;
+    SyncHover();
+    SyncBusy();
     TickMotion();
     rt_->BeginDraw();
     DrawFrame();
@@ -2446,6 +2478,7 @@ void Window::Paint() {
     float dx, dy, op;
     if (animT0_) { if (PageAnim(dx, dy, op)) Invalidate(); else { animT0_ = 0; Invalidate(); } }
     if (AnyMoving()) Invalidate();   // (the frame that finds nothing moving has drawn everything at rest)
+    else if (busyOn_ && busySpins_) SetTimer(hwnd, TIMER_SPIN, 16, nullptr);   // the ring alone: 60 frames a second will do
 }
 
 void Window::DrawPane() {
@@ -2462,11 +2495,13 @@ int Window::RowOwner(const Item& it) const {
     return it.ctls[0];
 }
 
-// A card that lights up under the mouse: a switch's, or a header that is only a title and a chevron.
-bool Window::RowHot(int lc) const {
+// A card that lights up under the mouse: a switch's, or a header that is only a title and a chevron. A card that
+// opens a sub-page lights up with its chevron, which is what the mouse finds on it.
+float Window::RowHover(int lc) const {
     const Ctl& c = ctls[lc];
-    if (hot_ >= 0 && hot_ != lc && ctls[hot_].kind == Kind::Chevron && ctls[hot_].subPage >= 0) return SubChevron(lc) == hot_;
-    return hot_ == lc && c.enabled && (c.kind == Kind::Toggle || (c.kind == Kind::Chevron && c.cardHit));
+    float h = c.enabled && (c.kind == Kind::Toggle || (c.kind == Kind::Chevron && c.cardHit)) ? Hover(lc) : 0.f;
+    if (const int sub = SubChevron(lc); sub >= 0 && sub != lc) h = std::max(h, Hover(sub));
+    return h;
 }
 
 // An open expander is one rounded card: the header, then its rows on a slightly different fill with a
@@ -2477,9 +2512,9 @@ void Window::DrawGroup(const Page& p, const Item& h, float dy) {
     D2D1_COLOR_F ov = t_.cardHover;   // the hover lightening, on top of the card (translucent with Mica)
     if (mica_) ov.a = std::max(0.f, t_.cardHover.a - t_.card.a);
     FillRound(g, 6, t_.card);
-    if (RowHot(RowOwner(h))) {
+    if (const float lit = RowHover(RowOwner(h)); lit > 0) {
         rt_->PushAxisAlignedClip(hr, D2D1_ANTIALIAS_MODE_ALIASED);
-        FillRound({ hr.left, hr.top, hr.right, hr.bottom + 8 }, 6, ov);
+        FillRound({ hr.left, hr.top, hr.right, hr.bottom + 8 }, 6, Faded(ov, lit));
         rt_->PopAxisAlignedClip();
     }
     ComPtr<ID2D1RoundedRectangleGeometry> geo;
@@ -2491,8 +2526,8 @@ void Window::DrawGroup(const Page& p, const Item& h, float dy) {
         D2D1_RECT_F r = c.rc; r.top += dy; r.bottom += dy;
         brush_->SetColor(t_.subRow);
         rt_->FillRectangle({ Snap(r.left), Snap(r.top), Snap(r.right), Snap(r.bottom) }, brush_.Get());
-        if (!c.ctls.empty() && RowHot(RowOwner(c))) {
-            brush_->SetColor(ov);
+        if (const float lit = c.ctls.empty() ? 0.f : RowHover(RowOwner(c)); lit > 0) {
+            brush_->SetColor(Faded(ov, lit));
             rt_->FillRectangle({ Snap(r.left), Snap(r.top), Snap(r.right), Snap(r.bottom - c.extraH) }, brush_.Get());
         }
         brush_->SetColor(t_.divider);
@@ -2571,11 +2606,10 @@ void Window::DrawContent() {
         }
         const int lc = RowOwner(it);
         const Ctl& c = ctls[lc];
-        const bool rowHot = RowHot(lc);
         const bool child = it.inExp != 0;
         if (it.expId && !Empty(it.grp)) DrawGroup(p, it, dy);   // the whole open card: fills, dividers, outline
         else if (!child) {
-            FillRound(r, 6, rowHot ? t_.cardHover : t_.card);
+            FillRound(r, 6, Mix(t_.card, t_.cardHover, RowHover(lc)));
             StrokeRound(r, 6, t_.cardStroke);
         }
         // The card above its strip.
@@ -2635,8 +2669,7 @@ void Window::DrawContent() {
         const float trackH = cr.bottom - cr.top - 8, viewH = cr.bottom - cr.top;
         const float thumbH = std::max(32.f, trackH * viewH / (viewH + scrollMax_));
         const float top = cr.top + 4 + (trackH - thumbH) * (scroll_ / scrollMax_);
-        const bool wide = thumbDrag_ || hot_ == -100;
-        const float wdt = wide ? 6.f : 3.f;
+        const float wdt = thumbDrag_ ? 6.f : 3 + 3 * Hover(-100);
         FillRound({ w_ - 6 - wdt, top, w_ - 6, top + thumbH }, wdt / 2, t_.text2);
     }
 }
@@ -2647,7 +2680,7 @@ void Window::DrawLinkCard(int i) {
     const Ctl& c = ctls[i];
     const D2D1_RECT_F r = ViewRect(i);
     const bool hot = hot_ == i, pressed = pressed_ == i && hot, focused = focus_ == i && kbdCues_ && HasFocus();
-    FillRound(r, 6, pressed ? t_.cardPress : hot ? t_.cardHover : t_.card);
+    FillRound(r, 6, pressed ? t_.cardPress : Mix(t_.card, t_.cardHover, Hover(i)));
     StrokeRound(r, 6, t_.cardStroke);
     if (t_.contrast && hot) StrokeRound(r, 6, t_.text);
     const float textL = r.left + kIconCol, textR = r.right - kPad - 16 - 16;
@@ -2673,6 +2706,7 @@ void Window::DrawCtl(int i, bool inContent) {
     if (!c.visible) return;
     const D2D1_RECT_F r = ViewRect(i);
     const bool hot = hot_ == i && c.enabled, focused = focus_ == i && kbdCues_ && HasFocus();
+    const float lit = c.enabled ? Hover(i) : 0.f;   // hot, fading in and out
     const D2D1_COLOR_F tc = c.enabled ? t_.text : t_.disabled;
     const float cy = (r.top + r.bottom) / 2;
     (void)inContent;
@@ -2680,7 +2714,7 @@ void Window::DrawCtl(int i, bool inContent) {
     case Kind::NavItem: {
         const bool sel = c.owner == page_;
         // High contrast: the selected page in the highlight colours, a plain outline on hover.
-        if (sel || hot) FillRound(r, 4, t_.selFill);
+        if (sel || lit > 0) FillRound(r, 4, Faded(t_.selFill, sel ? 1.f : lit));
         if (t_.contrast && hot && !sel) StrokeRound(r, 4, t_.text);
         const D2D1_COLOR_F nc = t_.contrast && sel ? t_.onAccent : t_.text;
         wchar_t ic[2] = { pages_[c.owner].icon, 0 };
@@ -2696,7 +2730,7 @@ void Window::DrawCtl(int i, bool inContent) {
     }
     case Kind::Combo: case Kind::EditCombo: case Kind::Edit: {
         const bool editing = editing_ == i;
-        const D2D1_COLOR_F fill = editing ? (t_.dark ? Rgb(31, 31, 31) : Rgb(255, 255, 255)) : hot ? t_.ctlHover : t_.ctlFill;
+        const D2D1_COLOR_F fill = editing ? (t_.dark ? Rgb(31, 31, 31) : Rgb(255, 255, 255)) : Mix(t_.ctlFill, t_.ctlHover, lit);
         FillRound(r, 4, t_.contrast ? t_.bg : fill);
         StrokeRound(r, 4, c.enabled ? t_.ctlStroke : t_.cardStroke);
         if (t_.contrast) StrokeRound(r, 4, tc);
@@ -2729,21 +2763,20 @@ void Window::DrawCtl(int i, bool inContent) {
         const D2D1_RECT_F sw{ r.right - 40, cy - 10, r.right, cy + 10 };
         DrawText(on ? L"On" : L"Off", bodyRight_.Get(), { sw.left - 48, r.top - 4, sw.left - 12, r.bottom + 4 }, tc,
                  DWRITE_TEXT_ALIGNMENT_TRAILING);
-        const bool rowHot = hot_ == i && c.enabled;
         const auto kn = knobs_.find(c.id);
         const float p = kn != knobs_.end() && Moving(kn->second.slide) ? At(kn->second.slide) : on ? 1.f : 0.f;   // 0 off .. 1 on
         const float held = kn != knobs_.end() ? At(kn->second.press) : 0.f;
         if (p < 1) {   // the outline of off, fading out under the fill of on
-            if (rowHot) FillRound(sw, 10, Faded(t_.dark ? Rgb(255, 255, 255, 0.06f) : Rgb(0, 0, 0, 0.04f), 1 - p));
+            if (lit > 0) FillRound(sw, 10, Faded(t_.dark ? Rgb(255, 255, 255, 0.06f) : Rgb(0, 0, 0, 0.04f), lit * (1 - p)));
             StrokeRound(sw, 10, Faded(c.enabled ? t_.toggleOff : t_.disabled, 1 - p));
         }
         if (p > 0) {
             FillRound(sw, 10, Faded(c.enabled ? t_.accent : t_.disabled, p));
-            if (rowHot && !t_.contrast) FillRound(sw, 10, Faded(t_.dark ? Rgb(255, 255, 255, 0.08f) : Rgb(0, 0, 0, 0.08f), p));
+            if (lit > 0 && !t_.contrast) FillRound(sw, 10, Faded(t_.dark ? Rgb(255, 255, 255, 0.08f) : Rgb(0, 0, 0, 0.08f), lit * p));
         }
         // The knob: wider while held down, and squashed (longer, flatter) on its way across.
         const float squash = 4 * p * (1 - p);
-        const float k = (rowHot ? 6.f : 5.f) + p, rx = k + 3 * held + 4 * squash, ry = k - 1.5f * squash;
+        const float k = 5 + lit + p, rx = k + 3 * held + 4 * squash, ry = k - 1.5f * squash;
         const float kx = sw.left + 10 + p * (sw.right - sw.left - 20) + 3 * held * (1 - 2 * p);   // (held: it widens inwards)
         const D2D1_COLOR_F kc = Mix(c.enabled ? t_.toggleOff : t_.disabled, t_.onAccent, p);
         brush_->SetColor(kc);
@@ -2764,14 +2797,14 @@ void Window::DrawCtl(int i, bool inContent) {
         brush_->SetColor(t_.contrast ? t_.text : t_.ctlStroke);
         rt_->DrawEllipse(D2D1::Ellipse({ x, cy }, 9.5f, 9.5f), brush_.Get(), 1 / scale_);
         brush_->SetColor(c.enabled ? t_.accent : t_.disabled);
-        const float k = drag_ == i ? 5.f : hot ? 7.f : 6.f;
+        const float k = drag_ == i ? 5.f : 6 + lit;
         rt_->FillEllipse(D2D1::Ellipse({ x, cy }, k, k), brush_.Get());
         if (focused) FocusRing({ r.left, r.top - 2, r.right, r.bottom + 2 }, 6);
         break;
     }
     case Kind::Color: {
         FillRound(r, 4, FromRef(ParseColor(c.value, RGB(255, 255, 255))));
-        StrokeRound(r, 4, t_.contrast || hot ? t_.text2 : t_.dark ? Rgb(120, 120, 120) : Rgb(160, 160, 160));
+        StrokeRound(r, 4, t_.contrast ? t_.text2 : Mix(t_.dark ? Rgb(120, 120, 120) : Rgb(160, 160, 160), t_.text2, lit));
         if (focused) FocusRing(r, 4);
         break;
     }
@@ -2780,7 +2813,7 @@ void Window::DrawCtl(int i, bool inContent) {
         if (c.action == kGetUpdate) {   // the one thing to do on the page: an accent button
             // Readable text on the green: black on the bright dark-theme green, white on the deeper link green.
             D2D1_COLOR_F fill = t_.contrast ? t_.accent : t_.dark ? t_.accent : t_.link;
-            if (hot && !t_.contrast) fill.a = 0.9f;
+            if (!t_.contrast) fill.a = 1 - 0.1f * lit;
             const D2D1_COLOR_F text = t_.contrast ? t_.onAccent : t_.dark ? Rgb(0, 0, 0) : Rgb(255, 255, 255);
             FillRound(r, 4, fill);
             if (t_.contrast) StrokeRound(r, 4, t_.onAccent);
@@ -2788,7 +2821,8 @@ void Window::DrawCtl(int i, bool inContent) {
             if (focused) FocusRing(r, 4);
             break;
         }
-        FillRound(r, 4, t_.contrast ? t_.bg : hot ? t_.ctlHover : t_.ctlFill);
+        if (c.action == kCheckUpdates && (busyOn_ || Moving(busy_))) { DrawBusyButton(c, r, lit, focused); break; }
+        FillRound(r, 4, t_.contrast ? t_.bg : Mix(t_.ctlFill, t_.ctlHover, lit));
         StrokeRound(r, 4, t_.contrast ? tc : t_.ctlStroke);
         if (undo) {
             const wchar_t ic[2] = { 0xE7A7, 0 };
@@ -2801,7 +2835,7 @@ void Window::DrawCtl(int i, bool inContent) {
         break;
     }
     case Kind::Reset: {   // "Reset" / "Use for all": a small button in the card's bottom strip
-        FillRound(r, 4, t_.contrast ? t_.bg : pressed_ == i && hot ? t_.cardPress : hot ? t_.ctlHover : t_.ctlFill);
+        FillRound(r, 4, t_.contrast ? t_.bg : pressed_ == i && hot ? t_.cardPress : Mix(t_.ctlFill, t_.ctlHover, lit));
         StrokeRound(r, 4, t_.contrast ? tc : t_.ctlStroke);
         DrawText(c.label, body_.Get(), r, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
         if (focused) FocusRing(r, 4);
@@ -2810,25 +2844,25 @@ void Window::DrawCtl(int i, bool inContent) {
     case Kind::Link: {
         if (c.look == LinkLook::Card) { DrawLinkCard(i); break; }
         if (c.look == LinkLook::Crumb) {   // the parent's name in a sub-page's title: grey, the link colour under the mouse
-            DrawText(c.label, title_.Get(), r, hot ? t_.link : t_.text2);
+            DrawText(c.label, title_.Get(), r, Mix(t_.text2, t_.link, lit));
             if (focused) FocusRing(r, 4);
             break;
         }
         D2D1_COLOR_F col = c.enabled ? t_.link : t_.disabled;
         if (c.look == LinkLook::Footer) {   // "Every setting explained": a help glyph and a link
-            if (hot && !t_.contrast) col.a = 0.8f;
+            if (!t_.contrast) col.a = 1 - 0.2f * lit;
             const wchar_t g[2] = { c.icon, 0 };
             DrawText(g, icon_.Get(), { r.left, r.top, r.left + 18, r.bottom }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
             DrawText(c.label, body_.Get(), { r.left + 28, r.top, r.right, r.bottom }, col);
-            if (hot) {
-                brush_->SetColor(col);
+            if (lit > 0) {
+                brush_->SetColor(Faded(col, lit));
                 const float uy = Snap(cy + 9) + 0.5f / scale_;
                 rt_->DrawLine({ r.left + 28, uy }, { r.left + 28 + TextWidth(c.label, body_.Get()), uy }, brush_.Get(), 1 / scale_);
             }
             if (focused) FocusRing(r, 4);
             break;
         }
-        if (hot && !t_.contrast) col.a = 0.8f;
+        if (!t_.contrast) col.a = 1 - 0.2f * lit;
         if (c.kind == Kind::Link) {
             const bool copy = c.action == kCopyReport || c.action == kCopyDigest;
             const wchar_t ic[2] = { copy ? (wchar_t)0xE8C8 : (wchar_t)0xE8A7, 0 };   // Copy / Open in new window
@@ -2837,8 +2871,8 @@ void Window::DrawCtl(int i, bool inContent) {
         } else {
             DrawText(c.label, body_.Get(), r, col, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
-        if (hot) {
-            brush_->SetColor(col);
+        if (lit > 0) {
+            brush_->SetColor(Faded(col, lit));
             const float uy = Snap(cy + 9) + 0.5f / scale_;
             const float l = c.kind == Kind::Link ? r.left + 2 : r.left + 8;
             const float rr = c.kind == Kind::Link ? r.left + 2 + TextWidth(c.label, body_.Get()) : r.right - 8;
@@ -2849,7 +2883,7 @@ void Window::DrawCtl(int i, bool inContent) {
     }
     case Kind::Chevron: {   // an expander's open/close button, or the way into a sub-page
         const bool open = c.subPage < 0 && IsExpanded(c.exp);
-        if (hot) FillRound(r, 4, t_.selFill);
+        if (lit > 0) FillRound(r, 4, Faded(t_.selFill, lit));
         if (t_.contrast && hot) StrokeRound(r, 4, t_.text);
         const wchar_t g[2] = { c.subPage >= 0 ? (wchar_t)0xE76C : open ? (wchar_t)0xE70E : (wchar_t)0xE70D, 0 };
         DrawText(g, iconSmall_.Get(), r, c.enabled ? t_.text2 : t_.disabled, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -2874,6 +2908,38 @@ void Window::DrawCtl(int i, bool inContent) {
         break;
     }
     }
+}
+
+// "Check for updates" while the check runs, and on its way there and back: the button narrows to a circle at its
+// right end, its label gives way to a turning ring. With animations off: the button, saying "Checking...".
+void Window::DrawBusyButton(const Ctl& c, const D2D1_RECT_F& r, float hover, bool focused) {
+    const float b = At(busy_), size = r.bottom - r.top;
+    const D2D1_RECT_F s{ r.left + (r.right - size - r.left) * b, r.top, r.right, r.bottom };
+    const float rad = 4 + (size / 2 - 4) * b;
+    FillRound(s, rad, t_.contrast ? t_.bg : Mix(t_.ctlFill, t_.ctlHover, hover * (1 - b)));
+    StrokeRound(s, rad, t_.contrast ? t_.text : t_.ctlStroke);
+    const float cx = (s.left + s.right) / 2, cy = (s.top + s.bottom) / 2, half = (r.right - r.left) / 2;
+    if (!busySpins_) DrawText(L"Checking\u2026", body_.Get(), r, t_.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    else if (b < 0.5f) DrawText(c.label, body_.Get(), { cx - half, r.top, cx + half, r.bottom }, Faded(t_.text, 1 - 2 * b), DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (busySpins_ && b > 0.5f && d2d_) {   // an arc that turns, and grows and shrinks as it does, like Windows' own
+        const float kPi = 3.14159265f, t = (float)(motion_ - busySince_), R = 8;
+        const float from = std::fmod(t * 1.1f, 1.f) * 2 * kPi, sweep = kPi * (0.4f + 0.45f * (1 - std::cos(t * 4)));   // 0.4 to 1.3 half turns
+        const auto at = [&](float a) { return D2D1::Point2F(cx + R * std::sin(a), cy - R * std::cos(a)); };
+        ComPtr<ID2D1PathGeometry> arc;
+        ComPtr<ID2D1GeometrySink> sink;
+        ComPtr<ID2D1StrokeStyle> round;
+        d2d_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
+        if (SUCCEEDED(d2d_->CreatePathGeometry(&arc)) && SUCCEEDED(arc->Open(&sink))) {
+            sink->BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddArc(D2D1::ArcSegment(at(from + sweep), D2D1::SizeF(R, R), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                                          sweep > kPi ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            sink->Close();
+            brush_->SetColor(Faded(t_.contrast ? t_.text : t_.accent, 2 * b - 1));
+            rt_->DrawGeometry(arc.Get(), brush_.Get(), 2.5f, round.Get());
+        }
+    }
+    if (focused) FocusRing(s, rad);
 }
 
 void Window::DrawPopup() {
@@ -3702,6 +3768,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_TIMER:
         if (wp == TIMER_SLIDER && drag_ < 0) CommitSlider();
+        else if (wp == TIMER_SPIN) { KillTimer(hwnd, TIMER_SPIN); Invalidate(); }
         else if (wp == TIMER_PREVIEW) { RequestPreview(); ArmPreviewTimer(); }   // the minute changed
         else if (wp == TIMER_THEME) {   // a second look, for a light/dark setting written after its message
             KillTimer(hwnd, TIMER_THEME);
@@ -3755,6 +3822,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (editing_ >= 0) EndEdit(true);
         KillTimer(hwnd, TIMER_SLIDER);
         KillTimer(hwnd, TIMER_PREVIEW);
+        KillTimer(hwnd, TIMER_SPIN);
         prev_ = Preview();
         if (host_.previewDone) host_.previewDone();
         UiaDetach(*this);
@@ -3893,6 +3961,8 @@ void Window::UpdatePreview() {
     SettingsPreview out;
     if (!host_.preview(mon->handle, kind == 2, g.pw, g.ph, out) || !out.w || !out.h || out.pbgra.size() < (size_t)out.pitch * out.h)
         return;   // (what was shown stays, if it still fits)
+    // The first picture of this monitor and kind fades in; later ones replace it at once, so it keeps up with a slider.
+    if (prev_.bits.empty() || prev_.kind != kind || prev_.mon != mon->handle) StartGlide(previewIn_, 0, 1, kPreviewSec);
     prev_.bits = std::move(out.pbgra);
     prev_.w = out.w; prev_.h = out.h; prev_.pitch = out.pitch;
     prev_.kind = kind;
@@ -3939,6 +4009,10 @@ void Window::DrawPreview(const D2D1_RECT_F& r) {
                                             exact ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
                 D2D1::BrushProperties(1.f, D2D1::Matrix3x2F::Scale(sx, sy) * D2D1::Matrix3x2F::Translation(g.screen.left, g.screen.top)), &br);
             if (br) {
+                if (Moving(previewIn_)) {
+                    FillRound(g.screen, 6, Rgb(28, 28, 38));
+                    br->SetOpacity(At(previewIn_));
+                }
                 rt_->FillRoundedRectangle(D2D1::RoundedRect(g.screen, 6, 6), br.Get());
                 drawn = true;
             }
