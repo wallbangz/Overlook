@@ -891,11 +891,12 @@ void RenderAll(bool animate = false) {
     if (g_clocks.empty() || Paused()) return;   // drawn when the displays come back
     RefreshSlot();
     // A monitor the wallpaper worker hasn't looked at yet (at start, after a display change): wait for
-    // it a little, so the first frame has its colour. Bounded: a hung Explorer can't stall the desktop.
+    // it a little, so the first frame has its colour. Bounded, and once per monitor: an Explorer that is hung
+    // or can't tell doesn't stall the desktop at every redraw.
     std::vector<RECT> unknown;
     for (auto& c : g_clocks) if (!WallpaperKnown(c->mon.rc)) unknown.push_back(c->mon.rc);
     if (!unknown.empty() && !WaitForWallpaper(unknown, kWallpaperWaitMs))
-        Log(L"wallpaper: no answer within %u ms; drawing without it for now", kWallpaperWaitMs);
+        Log(L"wallpaper: no answer from Explorer yet; drawing without it for now");
     for (size_t i = 0; i < g_clocks.size(); ++i) Render(i, animate);
     UpdateEffects();
     if (!AnyAnimating()) TrimMemory();   // idle until the next minute: hand the pages back

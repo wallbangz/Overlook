@@ -43,7 +43,8 @@ void StopWallpaperWorker();   // waits for it at most a second
 void RefreshWallpaper(const std::vector<RECT>& monitors, bool fresh, DWORD waitForNewMs = 0, LPARAM tag = 0);
 // The worker has an answer for the monitor (always true without the worker).
 bool WallpaperKnown(const RECT& monitorRect);
-// Asks for the monitors and waits until they are all known, for at most timeoutMs. False on timeout.
+// Asks for the monitors and waits until the worker has looked at them, for at most timeoutMs, and only the
+// first time each is asked for: later calls don't wait. False if one is still unknown.
 bool WaitForWallpaper(const std::vector<RECT>& monitors, DWORD timeoutMs);
 
 // Drops the decoded images. Not needed for a new wallpaper: each sample compares the file and its
