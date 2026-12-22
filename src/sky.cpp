@@ -9,7 +9,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kMaxR0 = 192;                      // a cloud's body size in its picture, px (as weatherfx.cpp's kCloudR0)
 constexpr double kShadowBlur = 11, kShadowDrop = 7;  // the paper's shadow: how soft and how far below, in units
-constexpr COLORREF kShadowColor = RGB(16, 20, 48);
+constexpr int kShadowR = 16, kShadowG = 20, kShadowB = 48;
 
 uint32_t Bgra(double a, double r, double g, double b) {   // a 0..1; r, g, b already times a, 0..255
     auto c = [](double v) { return (uint32_t)std::clamp(v + 0.5, 0.0, 255.0); };
@@ -74,8 +74,8 @@ template <class F> CloudPicture Flat(double half, double q, COLORREF color, doub
             // (nothing in the outermost pixels: a turned picture is sampled up to its edge)
             const double a = i && j && i < pic.w - 1 && j < pic.h - 1 ? alpha : 0;
             auto part = [&](int from, int to) { return a * (from * c + to * s); };
-            pic.px[size_t(j) * pic.w + i] = Bgra(a * (c + s), part(GetRValue(color), GetRValue(kShadowColor)),
-                                                 part(GetGValue(color), GetGValue(kShadowColor)), part(GetBValue(color), GetBValue(kShadowColor)));
+            pic.px[size_t(j) * pic.w + i] = Bgra(a * (c + s), part(GetRValue(color), kShadowR),
+                                                 part(GetGValue(color), kShadowG), part(GetBValue(color), kShadowB));
         }
     return pic;
 }
@@ -258,9 +258,9 @@ SkySprite PaintPaper(const std::vector<PaperShape>& shapes, size_t i, double P, 
             const double k = a / (body + shadow);   // (what is left of tone.alpha)
             const double face = body > 0 ? Cover(Outside(s, x - s.lx, y - s.ly), q) : 0;
             auto part = [&](int edge, int lit, int dark) { return k * ((edge + (lit - edge) * face) * body + dark * shadow); };
-            pic.px[size_t(py) * pic.w + px] = Bgra(a, part(GetRValue(tone.edge), GetRValue(tone.face), GetRValue(kShadowColor)),
-                                                   part(GetGValue(tone.edge), GetGValue(tone.face), GetGValue(kShadowColor)),
-                                                   part(GetBValue(tone.edge), GetBValue(tone.face), GetBValue(kShadowColor)));
+            pic.px[size_t(py) * pic.w + px] = Bgra(a, part(GetRValue(tone.edge), GetRValue(tone.face), kShadowR),
+                                                   part(GetGValue(tone.edge), GetGValue(tone.face), kShadowG),
+                                                   part(GetBValue(tone.edge), GetBValue(tone.face), kShadowB));
         }
     }
     return out;
