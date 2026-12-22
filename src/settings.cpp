@@ -358,7 +358,7 @@ void WriteDefaultIni(const std::wstring& path) {
 bool RestoreDefaultIni(const std::wstring& path, std::wstring& copy) {
     copy.clear();
     std::vector<char> def(2 + wcslen(kDefaultIni) * sizeof(wchar_t));   // as WriteDefaultIni: UTF-16LE with a BOM
-    def[0] = (char)0xFF; def[1] = (char)0xFE;
+    def[0] = '\xFF'; def[1] = '\xFE';
     memcpy(def.data() + 2, kDefaultIni, def.size() - 2);
     IniDoc now;
     std::vector<char> raw;
