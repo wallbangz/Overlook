@@ -4,6 +4,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Fixed
+- Overlook could crash when its settings window was closed while a screen reader, or another program that uses UI Automation, was reading it.
+
 ## [0.5.0-beta.3] - 2026-12-22
 
 A third beta of 0.5.0: clouds and fog that look like the real thing, and two fixes for rare stalls and a crash. Settings from 0.4.0 and the earlier 0.5.0 betas carry over unchanged.

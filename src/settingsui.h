@@ -209,6 +209,7 @@ public:
     bool UiaIsExpanded(int expId) const { return IsExpanded(expId); }
     void UiaSetExpanded(int expId, bool open) { if (IsExpanded(expId) != open) SetExpanded(expId, open); }
     UiaLink* uia = nullptr;
+    bool uiaClosed = false;   // UiaDetach has run: the window is going
 
     // ---- the window
     Window(HINSTANCE inst, const SettingsHost& host);
