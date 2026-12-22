@@ -43,15 +43,20 @@ const float kMaxCardW = 1000, kCtlH = 32;
 const float kIconCol = 52;      // a card's text column when it has an icon: 16 inset + 20 glyph + 16 gap
 const float kFooterH = 32;      // the DEBUG MODE strip under the content, in debug mode
 const float kCautionText = 44;  // a caution note's text column: 16 inset + 16 glyph + 12 gap
-const int kSaverPage = 5, kAboutPage = 6;
+// The pages, in the left pane's order. The ones from kGeneralPage on are the same on every monitor: a line sets them
+// apart, and "Settings for" is greyed there.
+const int kClockPage = 0, kLookPage = 1, kWeatherPage = 2, kPlayingPage = 3, kSaverPage = 4, kGeneralPage = 5, kAboutPage = 6;
 const int kDebugPage = 7;       // the last page, listed only in debug mode
+const float kNavLine = 12;      // the room for that line
 const int kSubBase = 100;        // Ctl::page of a sub-page's controls is kSubBase + its index in subs_
 const int kSubWeatherEffects = 0;   // Weather > Effects
 const int kSubWeatherLine = 1;      // Weather > Weather line
 const wchar_t kCopyText[] = L"Copy";
+const wchar_t kTagline[] = L"A macOS lock-screen style clock that lives on the Windows desktop.";
+const wchar_t kTagText[] = L"All monitors";   // beside an app-wide setting's title while a monitor is chosen
 
 std::unique_ptr<Window> g_win;
-std::wstring g_updateText;   // the About page's update status as last shown (to announce changes)
+std::wstring g_updateText;   // the General page's update status as last shown (to announce changes)
 
 D2D1_COLOR_F Rgb(int r, int g, int b, float a = 1) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a); }
 D2D1_COLOR_F FromRef(COLORREF c) { return Rgb(GetRValue(c), GetGValue(c), GetBValue(c)); }
@@ -272,8 +277,20 @@ void Window::BuildControls() {
         PG(page).items.push_back(it);
         return i;
     };
-    // "Related settings": Windows' own pages for what an Overlook setting depends on.
-    auto related = [&](int page) { header(page, L"Related settings"); };
+    // The last line of a page: Windows' own pages for what its settings depend on, as links in a row.
+    struct WinLink { const wchar_t *title, *desc; std::wstring url; const wchar_t* args = L""; };
+    auto inWindows = [&](int page, std::initializer_list<WinLink> links) {
+        curExp = 0;
+        Item it;
+        it.note = L"In Windows:";
+        for (auto& l : links) {
+            const int i = add(Kind::Link, page, L"", l.title, l.desc, L"");
+            Ctl& c = ctls[i];
+            c.action = kUrl; c.url = l.url; c.args = l.args; c.look = LinkLook::Line;
+            it.ctls.push_back(i);
+        }
+        PG(page).items.push_back(it);
+    };
     // The page footer: the reference for every setting.
     const std::wstring repo = L"https://github.com/wallbangz/Overlook";
     auto footer = [&](int page) {
@@ -291,8 +308,8 @@ void Window::BuildControls() {
         ctls[s].action = kScope;
         static const struct { const wchar_t* name; wchar_t icon; unsigned tint; } kPages[] = {
             { L"Clock", 0xE121, 0x64B5FF }, { L"Look", 0xE790, 0xFF9F0A }, { L"Weather", 0xE753, 0x5AC8FA },
-            { L"Now playing", 0xEC4F, 0xFF375F }, { L"Monitors", 0xE7F4, 0x30D158 }, { L"Screensaver", 0xE786, 0xBF5AF2 },
-            { L"About", 0xE946, 1 },   // 1: the text colour (a grey glyph was too faint in light mode)
+            { L"Now playing", 0xEC4F, 0xFF375F }, { L"Screensaver", 0xE786, 0xBF5AF2 },
+            { L"General", 0xE713, 1 }, { L"About", 0xE946, 1 },   // 1: the text colour (a grey glyph was too faint in light mode)
             { L"Debug", 0xEBE8, 0 },   // kDebugPage (Bug), in the caution colour; hidden unless DebugMode=1
         };
         for (int p = 0; p < (int)ARRAYSIZE(kPages); ++p) {
@@ -324,108 +341,112 @@ void Window::BuildControls() {
         subs_.push_back(line);
     }
 
-    // Clock: what it says, then startup
-    header(0, L"Time");
-    row({ add(Kind::Toggle, 0, L"Hour24", L"24-hour clock", L"") }, 0, L"24");
+    // Each card shows its main setting; the ones used less are inside it, closed until its chevron is clicked. The
+    // line under a closed card's title says what is in there (UpdateSummaries fills in the ones with values).
+
+    // Clock: what it says, and how it changes
+    expander(kClockPage, { add(Kind::Toggle, kClockPage, L"Hour24", L"24-hour clock", L"AM/PM, leading zero, digit width") }, 0, L"-");
+    PG(kClockPage).items.back().iconText = L"24";
     {
-        const int i = add(Kind::Toggle, 0, L"ShowAmPm", L"Show AM/PM", L"In 12-hour mode");
+        const int i = add(Kind::Toggle, kClockPage, L"ShowAmPm", L"Show AM/PM", L"In 12-hour mode");
         ctls[i].dependsOn = L"!Hour24";
-        row({ i }, 0, L"AM");
+        row({ i });
     }
-    row({ add(Kind::Toggle, 0, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") }, 0, L"07");
-    row({ add(Kind::Toggle, 0, L"FixedDigits", L"Fixed-width digits", L"The time keeps still as digits change, with its colon in the middle") }, 0, L"11");
-    header(0, L"Date");
+    row({ add(Kind::Toggle, kClockPage, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") });
+    row({ add(Kind::Toggle, kClockPage, L"FixedDigits", L"Fixed-width digits", L"The time keeps still as digits change, with its colon in the middle") });
     {
-        const int i = add(Kind::EditCombo, 0, L"DateFormat", L"Date format", L"");
+        const int i = add(Kind::EditCombo, kClockPage, L"DateFormat", L"Date format", L"");
         for (const wchar_t* f : { L"dddd, MMMM d", L"dddd, d MMMM", L"dddd d MMMM", L"ddd, MMM d", L"ddd d MMM",
                                   L"dddd, MMMM d, yyyy", L"dddd, d MMMM yyyy", L"d MMMM yyyy", L"yyyy-MM-dd" })
             ctls[i].options.push_back({ f, L"" });   // labels: samples, filled in by LoadValues
         ctls[i].boxWidth = 260;
-        expander(0, { i }, 0xE787, L"*");
-        const int l = add(Kind::EditCombo, 0, L"DateLocale", L"Date language", L"");
+        expander(kClockPage, { i }, 0xE787, L"-");
+        const int l = add(Kind::EditCombo, kClockPage, L"DateLocale", L"Date language", L"");
         for (const wchar_t* loc : { L"en-US", L"en-GB", L"pt-PT", L"pt-BR", L"es-ES", L"fr-FR", L"de-DE", L"it-IT",
                                     L"nl-NL", L"sv-SE", L"pl-PL", L"ja-JP" })
             ctls[l].options.push_back({ loc, LocaleName(loc) });
         ctls[l].boxWidth = 260;
         row({ l });
-        para(0, L"d 1 \u00B7 dd 01 \u00B7 ddd Tue \u00B7 dddd Tuesday \u00B7 M 12 \u00B7 MMM Dec \u00B7 MMMM December \u00B7 yy 26 \u00B7 yyyy 2026. "
+        para(kClockPage, L"d 1 \u00B7 dd 01 \u00B7 ddd Tue \u00B7 dddd Tuesday \u00B7 M 12 \u00B7 MMM Dec \u00B7 MMMM December \u00B7 yy 26 \u00B7 yyyy 2026. "
                 L"Text in 'quotes' stays as written.");
+        endExp();
     }
-    header(0, L"Startup");
     {
-        const int s = add(Kind::Toggle, 0, L"StartWithWindows", L"Start with Windows", L"");
-        row({ s }, 0xE7E8);
-    }
-
-    // Look: where and how big, colour, opacity, motion. The preview (Stage C) comes first.
-    { Item it; it.noteKind = kPreview; PG(1).items.push_back(it); }
-    header(1, L"Position and size");
-    row({ slider(1, L"VerticalPosition", L"Vertical position", L"% of the screen height (width on a portrait screen), from the top",
-                 0, 100, 0.1, 1, L" %", 1) }, kIcoVerticalPos);
-    row({ slider(1, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") }, 0xE8E9);
-    row({ slider(1, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") }, 0xE8D2);
-    header(1, L"Colour");
-    {
-        const int sw = add(Kind::Color, 1, L"Color", L"Text colour", L"Used on dark wallpapers");
-        const int hex = add(Kind::Edit, 1, L"Color", L"Text colour, hex", L"");
-        ctls[hex].boxWidth = 104;
-        row({ sw, hex }, 0xE790);
-    }
-    row({ add(Kind::Toggle, 1, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers") }, 0xE7A1);
-    row({ slider(1, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") }, kIcoTint);
-    header(1, L"Opacity and shadow");
-    row({ slider(1, L"Opacity", L"Opacity", L"How solid the clock is", 0, 100, 1, 10, L" %") }, kIcoOpacity);
-    row({ slider(1, L"SecondaryOpacity", L"Weather and now-playing opacity", L"% of the clock's opacity, so the time stands out",
-                 0, 100, 1, 10, L" %") }, kIcoSecondaryOpacity);
-    row({ add(Kind::Toggle, 1, L"Shadow", L"Shadow", L"A soft shadow for legibility") }, kIcoShadow);
-    row({ add(Kind::Toggle, 1, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
-              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") }, kIcoBusy);
-    header(1, L"Motion");
-    {
-        const int i = slider(1, L"TransitionMs", L"Minute transition", L"Unchanged digits slide, changed ones crossfade",
+        const int i = slider(kClockPage, L"TransitionMs", L"Minute transition", L"Unchanged digits slide, changed ones crossfade",
                              0, 2000, 50, 250, L" ms");
         ctls[i].zeroText = L"Off";
         row({ i }, 0xE916);
     }
-    related(1);
-    linkCard(1, L"Background", L"Windows wallpaper: picture, slideshow or colour", 0xE8B9, L"ms-settings:personalization-background");
-    linkCard(1, L"Colours", L"Light or dark mode for Windows and apps", 0xE790, L"ms-settings:colors");
+
+    // Look: where and how big, colour, opacity and shadow, night and OLED care. The live preview comes first.
+    { Item it; it.noteKind = kPreview; PG(kLookPage).items.push_back(it); }
+    header(kLookPage, L"Position and size");
+    row({ slider(kLookPage, L"VerticalPosition", L"Vertical position", L"% of the screen height (width on a portrait screen), from the top",
+                 0, 100, 0.1, 1, L" %", 1) }, kIcoVerticalPos);
+    expander(kLookPage, {}, 0xE8E9, L"-", L"Text size");
+    row({ slider(kLookPage, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") });
+    row({ slider(kLookPage, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") });
+    header(kLookPage, L"Colour and legibility");
+    {
+        const int sw = add(Kind::Color, kLookPage, L"Color", L"Text colour", L"");
+        const int hex = add(Kind::Edit, kLookPage, L"Color", L"Text colour, hex", L"");
+        ctls[hex].boxWidth = 104;
+        expander(kLookPage, { sw, hex }, 0xE790, L"-");
+        row({ add(Kind::Toggle, kLookPage, L"AutoContrast", L"Auto-contrast", L"Dark text on bright wallpapers") });
+        row({ slider(kLookPage, L"Tint", L"Tint", L"Takes on the colour of the wallpaper behind it", 0, 100, 1, 10, L" %") });
+    }
+    expander(kLookPage, { slider(kLookPage, L"Opacity", L"Opacity", L"", 0, 100, 1, 10, L" %") }, kIcoOpacity, L"-");
+    row({ slider(kLookPage, L"SecondaryOpacity", L"Weather and now-playing opacity", L"% of the clock's opacity, so the time stands out",
+                 0, 100, 1, 10, L" %") });
+    expander(kLookPage, { add(Kind::Toggle, kLookPage, L"Shadow", L"Shadow", L"") }, kIcoShadow, L"-");
+    row({ add(Kind::Toggle, kLookPage, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
+              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") });
+    header(kLookPage, L"Night and OLED care");
+    {
+        const int nd = add(Kind::Toggle, kLookPage, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise");
+        expander(kLookPage, { nd }, 0xE708, L"");
+        const int n = slider(kLookPage, L"NightOpacity", L"Night opacity", L"Used instead of Opacity at night", 0, 100, 1, 10, L" %");
+        ctls[n].dependsOn = L"NightDim";
+        row({ n });
+        endExp();
+    }
+    row({ add(Kind::Toggle, kLookPage, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") }, kIcoPixelShift);
+    inWindows(kLookPage, { { L"Background", L"Windows wallpaper: picture, slideshow or colour", L"ms-settings:personalization-background" },
+                           { L"Colours", L"Light or dark mode for Windows and apps", L"ms-settings:colors" } });
 
     // Weather: where, then the weather line and the effects, each with a page of its own (subs_)
-    note(2, L"", kCityEmpty);
-    header(2, L"Location");
+    note(kWeatherPage, L"", kCityEmpty);
+    header(kWeatherPage, L"Location");
     {
-        const int c = add(Kind::Edit, 2, L"WeatherCity", L"City",
+        const int c = add(Kind::Edit, kWeatherPage, L"WeatherCity", L"City",
                           L"A city, \"Porto, PT\" or a postcode; empty turns the weather off. Only the city (once) and its "
                           L"coordinates are sent to open-meteo.com.");
         ctls[c].boxWidth = 260;
         ctls[c].dependsOn = L"ShowWeather";
         row({ c }, kIcoPin);
-        const int u = add(Kind::Combo, 2, L"WeatherUnits", L"Units", L"");
+        const int u = add(Kind::Combo, kWeatherPage, L"WeatherUnits", L"Units", L"");
         ctls[u].options = { { L"C", L"Celsius, km/h" }, { L"F", L"Fahrenheit, mph" } };
         ctls[u].dependsOn = L"ShowWeather";
         row({ u }, kIcoUnits);
     }
     // The weather line and the effects open the same way: a switch, and a chevron to a page of
     // their own (the effects' page has sections of its own, too many for a card that drops down).
-    header(2, L"Weather line");
+    header(kWeatherPage, L"On the desktop");
     {
-        const int s = add(Kind::Toggle, 2, L"ShowWeather", L"Show the weather line",
+        const int s = add(Kind::Toggle, kWeatherPage, L"ShowWeather", L"Show the weather line",
                           L"Temperature and today's high and low, under the clock");
-        const int ch = add(Kind::Chevron, 2, L"", L"Weather line", L"", L"");
+        const int ch = add(Kind::Chevron, kWeatherPage, L"", L"Weather line", L"", L"");
         ctls[ch].subPage = kSubWeatherLine;
         row({ s, ch }, kIcoCloud);
     }
-    header(2, L"Weather effects");
     {
-        const int e = add(Kind::Toggle, 2, L"WeatherEffects", L"Weather effects",
+        const int e = add(Kind::Toggle, kWeatherPage, L"WeatherEffects", L"Weather effects",
                           L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons");
-        const int ch = add(Kind::Chevron, 2, L"", L"Weather effects", L"", L"");
+        const int ch = add(Kind::Chevron, kWeatherPage, L"", L"Weather effects", L"", L"");
         ctls[ch].subPage = kSubWeatherEffects;
         row({ e, ch }, kIcoWeatherFx);
     }
-    related(2);
-    linkCard(2, L"Time and language", L"Region format, for the default date and units", 0xE775, L"ms-settings:regionformatting");
+    inWindows(kWeatherPage, { { L"Time and language", L"Region format, for the default date and units", L"ms-settings:regionformatting" } });
 
     // Weather > Effects
     {
@@ -433,7 +454,6 @@ void Window::BuildControls() {
         note(P, L"", kEffectsCity);
         row({ add(Kind::Toggle, P, L"WeatherEffects", L"Weather effects",
                   L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, kIcoWeatherFx);
-        header(P, L"Effect");
         const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
         ctls[f].options = { { L"", L"The real weather" }, { L"sun", L"Sun" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
                             { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
@@ -443,37 +463,32 @@ void Window::BuildControls() {
         ctls[f].dependsOn = L"WeatherEffects";
         row({ f }, 0xE794);
         note(P, L"", kEffectForced);
+        header(P, L"Appearance");
         const int y = add(Kind::Combo, P, L"WeatherEffectsStyle", L"Style", L"Soft shapes, or flat ones cut out of paper");
         ctls[y].options = { { L"smooth", L"Smooth" }, { L"paper", L"Paper" } };
         ctls[y].dependsOn = L"WeatherEffects";
         row({ y }, 0xE790);
+        const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the effects are", 0, 100, 1, 10, L" %");
+        ctls[o].dependsOn = L"WeatherEffects";
+        row({ o }, kIcoOpacity);
         const int n = add(Kind::Toggle, P, L"WeatherEffectsSun", L"Sun on clear days",
                           L"Otherwise a clear sky shows nothing. In the Paper style, also a moon and stars at night");
         ctls[n].dependsOn = L"WeatherEffects";
         row({ n }, 0xE706);
-        const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the effects are", 0, 100, 1, 10, L" %");
-        ctls[o].dependsOn = L"WeatherEffects";
-        row({ o }, kIcoOpacity);
         const int l = add(Kind::Toggle, P, L"WeatherEffectsLightning", L"Lightning",
                           L"Now and then during thunderstorms: a soft glow in the sky, or a bolt in the Paper style");
         ctls[l].dependsOn = L"WeatherEffects";
         row({ l }, kIcoLightning);
         header(P, L"Pausing");
-        expander(P, {}, 0xE769, L"*", L"When effects pause", L"They resume on their own when the cause goes away");
+        expander(P, {}, 0xE769, L"-", L"When effects pause", L"Battery and Remote Desktop");
         para(P, L"Effects pause while any of these is true: a maximised or full-screen app on that monitor; a screensaver; "
                 L"on battery; Energy Saver or battery saver; Windows animations turned off; a Remote Desktop session; "
-                L"displays off or the PC locked.");
-        endExp();
-        const int b = add(Kind::Toggle, P, L"WeatherEffectsOnBattery", L"Run on battery",
-                          L"Effects pause on battery unless this is on");
-        row({ b }, 0xEBA7);
-        const int r = add(Kind::Toggle, P, L"WeatherEffectsOverRemote", L"Run over Remote Desktop",
-                          L"Effects pause in a remote session unless this is on; every frame crosses the network");
-        row({ r }, 0xE975);
-        related(P);
-        linkCard(P, L"Animation effects", L"Windows' own switch, under Accessibility \u203A Visual effects", 0xE7F8,
-                 L"ms-settings:easeofaccess-visualeffects");
-        linkCard(P, L"Power and battery", L"Energy Saver and battery saver", 0xE83F, L"ms-settings:powersleep");
+                L"displays off or the PC locked. They resume on their own when the cause goes away.");
+        row({ add(Kind::Toggle, P, L"WeatherEffectsOnBattery", L"Run on battery", L"Effects pause on battery unless this is on") });
+        row({ add(Kind::Toggle, P, L"WeatherEffectsOverRemote", L"Run over Remote Desktop",
+                  L"Effects pause in a remote session unless this is on; every frame crosses the network") });
+        inWindows(P, { { L"Animation effects", L"Windows' own switch, under Accessibility \u203A Visual effects", L"ms-settings:easeofaccess-visualeffects" },
+                       { L"Power and battery", L"Energy Saver and battery saver", L"ms-settings:powersleep" } });
     }
 
     // Weather > Weather line
@@ -481,63 +496,63 @@ void Window::BuildControls() {
         const int P = kSubBase + kSubWeatherLine;
         row({ add(Kind::Toggle, P, L"ShowWeather", L"Show the weather line",
                   L"Temperature and today's high and low, under the clock") }, kIcoCloud);
-        header(P, L"Rain");
         const int r = slider(P, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
                              0, 100, 5, 10, L" %");
         ctls[r].dependsOn = L"ShowWeather";
         row({ r }, 0xE753);
-        header(P, L"Extras, each shown only when it matters");
-        const struct { const wchar_t *key, *label, *desc; wchar_t icon; } kExtras[] = {
-            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off", 0xE9CA },
-            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from", 0xEBE7 },
-            { L"UV", L"UV index", L"When it is high", 0xE706 },
-            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D", 0xE9F3 },
-            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away", 0xE708 },
+        expander(P, {}, 0xE9CA, L"-", L"Extras");
+        para(P, L"Each is shown only when it matters.");
+        const struct { const wchar_t *key, *label, *desc; } kExtras[] = {
+            { L"FeelsLike", L"Feels like", L"When the apparent temperature is a few degrees off" },
+            { L"Wind", L"Wind", L"Strong wind, with the direction it blows from" },
+            { L"UV", L"UV index", L"When it is high" },
+            { L"AirQuality", L"Air quality", L"From \u201Cpoor\u201D" },
+            { L"SunTimes", L"Sunrise and sunset", L"When the next one is a few hours away" },
         };
         for (auto& e : kExtras) {
             const int i = add(Kind::Toggle, P, e.key, e.label, e.desc);
             ctls[i].dependsOn = L"ShowWeather";
-            row({ i }, e.icon);
+            row({ i });
         }
     }
 
     // Now playing
     {
-        const int np = add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls");
-        expander(3, { np }, 0xE8D6, L"");
-        const int a = add(Kind::Edit, 3, L"NowPlayingApps", L"Apps",
+        const int np = add(Kind::Toggle, kPlayingPage, L"NowPlaying", L"Show what's playing", L"From Windows' media controls");
+        expander(kPlayingPage, { np }, 0xE8D6, L"");
+        const int a = add(Kind::Edit, kPlayingPage, L"NowPlayingApps", L"Apps",
                           L"Part of each app's name, comma separated. Add chrome, msedge or firefox for browsers, or "
                           L"\u201Call\u201D for every app.");
         ctls[a].boxWidth = 300;
         ctls[a].dependsOn = L"NowPlaying";
-        const int d = add(Kind::Button, 3, L"", L"Default", L"The usual music apps", L"");
+        const int d = add(Kind::Button, kPlayingPage, L"", L"Default", L"The usual music apps", L"");
         ctls[d].action = kAppsDefault;
         ctls[d].appWide = true;
         ctls[d].dependsOn = L"NowPlaying";
         row({ a, d });
-        const int l = slider(3, L"NowPlayingLinger", L"Stays after pausing", L"Dimmed while paused, then it fades out",
+        const int l = slider(kPlayingPage, L"NowPlayingLinger", L"Stays after pausing", L"Dimmed while paused, then it fades out",
                              0, 600, 5, 60, L" s");
         ctls[l].dependsOn = L"NowPlaying";
         row({ l });
+        endExp();
     }
 
-    // Monitors: the clock rows come from BuildMonitorRows
-    header(4, L"Clocks");
-    note(4, L"", kMonitorSpec);
-    header(4, L"OLED care");
-    row({ add(Kind::Toggle, 4, L"PixelShift", L"Pixel shift", L"Moves the clock 1 px every 10 minutes, within a few pixels") }, kIcoPixelShift);
-    {
-        const int nd = add(Kind::Toggle, 4, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise");
-        expander(4, { nd }, 0xE708, L"");
-        const int n = slider(4, L"NightOpacity", L"Night opacity", L"Used instead of Opacity at night", 0, 100, 1, 10, L" %");
-        ctls[n].dependsOn = L"NightDim";
-        row({ n });
-    }
-    related(4);
-    linkCard(4, L"Display", L"Resolution, scale and arrangement", 0xE7F4, L"ms-settings:display");
     // Screensaver: Overlook.scr shows the clock like the desktop one, per monitor
     {
         { Item it; it.noteKind = kPreview; PG(kSaverPage).items.push_back(it); }
+        {
+            // The row's label is its note (never shown on its own); an error from the copy replaces the note.
+            Item it;
+            const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");
+            ctls[t].visible = false;
+            ctls[t].action = kSaverNote;
+            const int u = add(Kind::Button, kSaverPage, L"", L"Use as screensaver\u2026", L"", L"");
+            ctls[u].action = kUseSaver;
+            it.ctls = { t, u };
+            it.icon = 0xE786;
+            place(kSaverPage, it);
+        }
+        header(kSaverPage, L"Look");
         const int b = add(Kind::Combo, kSaverPage, L"ScreensaverBackground", L"Background", L"What the screensaver shows behind the clock");
         ctls[b].options = { { L"black", L"Black" }, { L"wallpaper", L"Wallpaper" } };
         expander(kSaverPage, { b }, 0xE8B9, L"");
@@ -550,33 +565,90 @@ void Window::BuildControls() {
         ctls[p].options = { { L"centre", L"Centred" }, { L"desktop", L"As on the desktop" } };
         row({ p }, kIcoPosition);
         const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
-                          L"A slow drift spares OLED screens");
+                          L"");
         ctls[m].options = { { L"both", L"Up, down and sideways" }, { L"vertical", L"Up and down" }, { L"off", L"Still" } };
-        expander(kSaverPage, { m }, 0xE7C2, L"!off");
+        expander(kSaverPage, { m }, 0xE7C2, L"-");
         row({ slider(kSaverPage, L"ScreensaverDriftMinutes", L"Move every", L"Each move is at most about 1% of the screen",
                      1, 60, 1, 5, L" min") });
         endExp();
         row({ add(Kind::Toggle, kSaverPage, L"ScreensaverHiddenMonitors", L"Clock on hidden monitors",
                   L"Monitors whose desktop clock is hidden show it here too; off leaves them black") }, 0xE7F4);
-        header(kSaverPage, L"Install");   // (not "Windows screensaver": that is the card's own title)
-        // The row's label is its note (never shown on its own); an error from the copy replaces the note.
-        Item it;
-        const int t = add(Kind::Link, -3, L"", L"Windows screensaver", L"", L"");
-        ctls[t].visible = false;
-        ctls[t].action = kSaverNote;
-        const int u = add(Kind::Button, kSaverPage, L"", L"Use as screensaver\u2026", L"", L"");
-        ctls[u].action = kUseSaver;
-        it.ctls = { t, u };
-        it.icon = 0xE786;
-        place(kSaverPage, it);
     }
-    related(kSaverPage);
-    linkCard(kSaverPage, L"Screen saver settings", L"Wait time, and showing the sign-in screen on resume", 0xE786, SystemExe(L"control.exe"), L"desk.cpl,,@screensaver");
-    linkCard(kSaverPage, L"Lock screen", L"Windows' own lock-screen picture", 0xE72E, L"ms-settings:lockscreen");
-    linkCard(kSaverPage, L"Power", L"When the screen turns off and the PC sleeps", 0xE7E8, L"ms-settings:powersleep");
+    inWindows(kSaverPage, { { L"Screen saver settings", L"Wait time, and showing the sign-in screen on resume", SystemExe(L"control.exe"), L"desk.cpl,,@screensaver" },
+                            { L"Lock screen", L"Windows' own lock-screen picture", L"ms-settings:lockscreen" },
+                            { L"Power", L"When the screen turns off and the PC sleeps", L"ms-settings:powersleep" } });
 
-    // About
-    note(kAboutPage, L"", kAbout);
+    // General: the clocks (their rows come from BuildMonitorRows), startup, updates, the log, and starting over
+    header(kGeneralPage, L"Profiles");
+    {
+        const int p = add(Kind::Combo, kGeneralPage, L"", L"Profile", L"Changes you make are saved in the profile in use", L"");
+        ctls[p].action = kProfile;
+        expander(kGeneralPage, { p }, 0xE8F1, L"-");
+        para(kGeneralPage, L"A profile holds the settings on the pages above the line, for every monitor. General stays as it is when you switch.");
+        const int n = add(Kind::Edit, kGeneralPage, L"", L"Name", L"", L"");
+        ctls[n].action = kProfileName;
+        ctls[n].boxWidth = 200;
+        row({ n });
+        auto button = [&](const wchar_t* label, const wchar_t* desc, const wchar_t* text, Action a) {
+            Item it;
+            const int t = add(Kind::Link, -3, L"", label, desc, L"");   // the row's label
+            ctls[t].visible = false;
+            const int b = add(Kind::Button, kGeneralPage, L"", text, desc, L"");
+            ctls[b].action = a;
+            it.ctls = { t, b };
+            place(kGeneralPage, it);
+        };
+        button(L"New profile", L"Starts as a copy of the one in use", L"New profile", kNewProfile);
+        button(L"Delete this profile", L"Goes to the Recycle Bin, and the next profile is used", L"Delete", kDeleteProfile);
+        endExp();
+    }
+    header(kGeneralPage, L"Show the clock on");
+    note(kGeneralPage, L"", kMonitorSpec);
+    header(kGeneralPage, L"Overlook");
+    row({ add(Kind::Toggle, kGeneralPage, L"StartWithWindows", L"Start with Windows", L"") }, 0xE7E8);
+    {
+        const int a = add(Kind::Toggle, kGeneralPage, L"CheckForUpdates", L"Check for updates automatically",
+                          L"");   // (its line is the status, as the row's inside: UpdateSummaries)
+        expander(kGeneralPage, { a }, 0xE895, L"update");
+        para(kGeneralPage, L"Once a day, asks GitHub (api.github.com) for the latest release. Nothing about you or this PC "
+                           L"is sent, and nothing is installed.");
+        Item it;
+        const int s = add(Kind::Link, -3, L"", L"Updates", L"", L"");   // the row's label; its line is the status
+        ctls[s].visible = false;
+        ctls[s].action = kUpdateStatus;
+        const int n = add(Kind::Link, kGeneralPage, L"", L"What\u2019s new", L"", L"");
+        ctls[n].action = kWhatsNew;
+        const int g = add(Kind::Button, kGeneralPage, L"", L"Get the latest release", L"", L"");
+        ctls[g].action = kGetUpdate;
+        const int c = add(Kind::Button, kGeneralPage, L"", L"Check for updates", L"", L"");
+        ctls[c].action = kCheckUpdates;
+        it.ctls = { s, n, g, c };
+        place(kGeneralPage, it);
+    }
+    {
+        // The offered zip's SHA-256 as GitHub reports it, to check the download (Get-FileHash). The row
+        // only shows while an update is offered and GitHub gave one (Layout skips it otherwise).
+        Item it;
+        const int d = add(Kind::Link, -3, L"", L"SHA-256 of Overlook.zip", L"", L"");   // the row's label; its line is the hash
+        ctls[d].visible = false;
+        ctls[d].action = kZipDigest;
+        const int k = add(Kind::Link, kGeneralPage, L"", kCopyText, L"", L"");
+        ctls[k].action = kCopyDigest;
+        ctls[k].visible = false;
+        it.ctls = { d, k };
+        place(kGeneralPage, it);
+    }
+    g_updateText.clear();
+    header(kGeneralPage, L"Troubleshooting");
+    {
+        const int l = add(Kind::Toggle, kGeneralPage, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
+        expander(kGeneralPage, { l }, 0xE9F9, L"");
+        const int p = add(Kind::Toggle, kGeneralPage, L"LogPrivate", L"Include private details",
+                          L"Wallpaper names, track titles and the weather place; off: masked in the log");
+        ctls[p].dependsOn = L"Log";
+        row({ p });
+    }
+    endExp();
     auto link = [&](int page, const wchar_t* label, const wchar_t* desc, const wchar_t* text, Action a,
                     const std::wstring& url, wchar_t icon = 0) {
         const int i = add(Kind::Link, page, L"", text, L"", L"");
@@ -590,67 +662,56 @@ void Window::BuildControls() {
         place(page, it);
         return i;
     };
-    linkCard(kAboutPage, L"Source code", L"Free and open source, MIT licence", 0xE943, repo);
-    linkCard(kAboutPage, L"Report a problem", L"Or suggest an idea", 0xE90A, repo + L"/issues/new/choose");
-    header(kAboutPage, L"Updates");
-    {
-        const int a = add(Kind::Toggle, kAboutPage, L"CheckForUpdates", L"Check for updates automatically",
-                          L"Once a day, asks GitHub (api.github.com) for the latest release. Nothing about you or this PC "
-                          L"is sent, and nothing is installed.");
-        expander(kAboutPage, { a }, 0xE895, L"");
-        Item it;
-        const int s = add(Kind::Link, -3, L"", L"Updates", L"", L"");   // the row's label; its line is the status
-        ctls[s].visible = false;
-        ctls[s].action = kUpdateStatus;
-        const int n = add(Kind::Link, kAboutPage, L"", L"What\u2019s new", L"", L"");
-        ctls[n].action = kWhatsNew;
-        const int g = add(Kind::Button, kAboutPage, L"", L"Get the latest release", L"", L"");
-        ctls[g].action = kGetUpdate;
-        const int c = add(Kind::Button, kAboutPage, L"", L"Check for updates", L"", L"");
-        ctls[c].action = kCheckUpdates;
-        it.ctls = { s, n, g, c };
-        place(kAboutPage, it);
-    }
-    {
-        // The offered zip's SHA-256 as GitHub reports it, to check the download (Get-FileHash). The row
-        // only shows while an update is offered and GitHub gave one (Layout skips it otherwise).
-        Item it;
-        const int d = add(Kind::Link, -3, L"", L"SHA-256 of Overlook.zip", L"", L"");   // the row's label; its line is the hash
-        ctls[d].visible = false;
-        ctls[d].action = kZipDigest;
-        const int k = add(Kind::Link, kAboutPage, L"", kCopyText, L"", L"");
-        ctls[k].action = kCopyDigest;
-        ctls[k].visible = false;
-        it.ctls = { d, k };
-        place(kAboutPage, it);
-    }
-    g_updateText.clear();
-    header(kAboutPage, L"Credits");
-    linkCard(kAboutPage, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", 0xE753, L"https://open-meteo.com");
-    linkCard(kAboutPage, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", 0xE8D2, L"https://rsms.me/inter/");
-    header(kAboutPage, L"Files");
     {
         const std::wstring dataDir = shot_ ? L"C:\\Tools\\Overlook" : DataDir();   // (--settings-shot shows a made-up path)
-        const int f = link(kAboutPage, L"Settings and logs", dataDir.c_str(), L"Open folder", kOpenFolder, L"", 0xE8B7);
+        const int f = link(kGeneralPage, L"Settings and logs", dataDir.c_str(), L"Open folder", kOpenFolder, L"", 0xE8B7);
         ctls[f].desc = dataDir;   // the row's path, for UI Automation (the label above it isn't in the tree)
         if (!shot_ && SettingsMovedToAppData()) {
             static const wchar_t kMoved[] =
                 L"Overlook\u2019s own folder can\u2019t be written, so its settings and log are here. Change them in this "
                 L"window or in this folder\u2019s Overlook.ini; one beside Overlook.exe is only copied here the first time.";
-            note(kAboutPage, kMoved, kStatic);
+            note(kGeneralPage, kMoved, kStatic);
             ctls[f].desc += std::wstring(L". ") + kMoved;   // notes aren't in the UI Automation tree
         }
     }
-    header(kAboutPage, L"Troubleshooting");
     {
-        const int l = add(Kind::Toggle, kAboutPage, L"Log", L"Diagnostic log", L"Write Overlook.log in the settings folder, for bug reports");
-        expander(kAboutPage, { l }, 0xE9F9, L"");
-        const int p = add(Kind::Toggle, kAboutPage, L"LogPrivate", L"Include private details",
-                          L"Wallpaper names, track titles and the weather place; off: masked in the log");
-        ctls[p].dependsOn = L"Log";
-        row({ p });
+        // Restore default settings: its button opens the question under it, answered by the two buttons there.
+        Item it;
+        const int t = add(Kind::Link, -3, L"", L"Restore default settings", L"", L"");   // the row's label; its line is what was done
+        ctls[t].visible = false;
+        ctls[t].action = kRestoreNote;
+        const int b = add(Kind::Button, kGeneralPage, L"", L"Restore\u2026", L"", L"");
+        ctls[b].action = kRestore;
+        ctls[b].exp = ++expSeq;
+        it.ctls = { t, b };
+        it.icon = 0xE777;
+        it.expId = expSeq;
+        it.openWhen = L"-";
+        PG(kGeneralPage).items.push_back(it);
+        curExp = expSeq;
+        para(kGeneralPage, L"This puts every setting back, on every monitor. The weather city is cleared, Start with Windows is turned "
+                           L"off and hidden clocks come back. Your settings now are kept as a profile called \u201CBefore restore\u201D; other "
+                           L"profiles aren\u2019t touched.");
+        Item q;
+        const int w = add(Kind::Link, -3, L"", L"Are you sure?", L"", L"");
+        ctls[w].visible = false;
+        const int y = add(Kind::Button, kGeneralPage, L"", L"Restore defaults", L"", L"");
+        ctls[y].action = kRestoreYes;
+        const int n = add(Kind::Button, kGeneralPage, L"", L"Cancel", L"", L"");
+        ctls[n].action = kRestoreNo;
+        q.ctls = { w, y, n };
+        place(kGeneralPage, q);
+        endExp();
     }
-    endExp();
+    inWindows(kGeneralPage, { { L"Display", L"Resolution, scale and arrangement", L"ms-settings:display" } });
+
+    // About
+    note(kAboutPage, L"", kAbout);
+    linkCard(kAboutPage, L"Source code", L"Free and open source, MIT licence", 0xE943, repo);
+    linkCard(kAboutPage, L"Report a problem", L"Or suggest an idea", 0xE90A, repo + L"/issues/new/choose");
+    header(kAboutPage, L"Credits");
+    linkCard(kAboutPage, L"Weather", L"Data by Open-Meteo.com, CC BY 4.0", 0xE753, L"https://open-meteo.com");
+    linkCard(kAboutPage, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", 0xE8D2, L"https://rsms.me/inter/");
     footer(kAboutPage);   // the reference for every setting: on About only, not under every page
 
     // Debug (kDebugPage): hidden test settings for the weather effects. Every key is app-wide and
@@ -706,7 +767,7 @@ void Window::BuildControls() {
                L"Keep running when covered, on battery or with animations off", 0xE7BA);
         header(d, L"Feedback");
         copyLink_ = actionCard(d, L"Copy report", L"Copies what the effects are doing, for a GitHub issue", 0xE8C8, kCopyReport);
-        actionCard(d, L"Log file", L"Turn on Diagnostic log on the About page, then attach Overlook.log", 0xE8A5, kOpenLog);
+        actionCard(d, L"Log file", L"Turn on Diagnostic log on the General page, then attach Overlook.log", 0xE8A5, kOpenLog);
     }
 }
 
@@ -746,18 +807,20 @@ std::vector<SettingsBinding> Window::Bindings() {
 // One on/off row per monitor of the Monitor= set, after the "Clocks" header and its note. Rows
 // of monitors that went away stay in ctls (ids must stay unique) but are hidden for good.
 void Window::BuildMonitorRows() {
-    Page& p = pages_[4];
+    Page& p = pages_[kGeneralPage];
     for (auto& c : ctls) if (!c.monitorId.empty()) { c.visible = false; c.page = -2; }
     p.items.erase(std::remove_if(p.items.begin(), p.items.end(), [&](const Item& it) {
         return !it.ctls.empty() && ctls[it.ctls[0]].page == -2; }), p.items.end());
-    size_t at = 2;   // after the header and the note
+    size_t at = 0;   // after the note under their header
+    while (at < p.items.size() && p.items[at].noteKind != kMonitorSpec) ++at;
+    ++at;
     int nextId = 0;
     for (auto& c : ctls) nextId = std::max(nextId, c.id);
     for (auto& m : monitors_) {
         Ctl c;
         c.id = ++nextId;
         c.kind = Kind::Toggle;
-        c.page = 4;
+        c.page = kGeneralPage;
         c.appWide = true;
         c.monitorId = m.id;
         wchar_t label[300];
@@ -833,8 +896,19 @@ std::wstring Window::Effective(const Ctl& c, bool* overridden) const {
 void Window::ReadIni(IniDoc& d) {
     std::vector<char> raw;
     d.Load(iniPath_, &raw);
-    if (originalRead_ || d.Unread()) return;
+    if (d.Unread()) return;
+    const std::wstring name = ProfileInUse(d);
+    if (originalRead_ && name == profile_) return;
+    if (originalRead_) before_[profile_] = { std::move(original_), changed_ };   // another profile came in, from here or the tray
     originalRead_ = true;
+    profile_ = name;
+    changed_ = false;
+    if (const auto it = before_.find(name); it != before_.end()) {
+        original_ = std::move(it->second.original);
+        changed_ = it->second.changed;
+        before_.erase(it);
+        return;
+    }
     original_ = std::move(raw);   // (empty: there was no file)
 }
 
@@ -858,6 +932,27 @@ void Window::LoadValues() {
         if (hwnd && iniUnread_) SetTimer(hwnd, TIMER_FILE, 1000, nullptr);
         else if (hwnd) KillTimer(hwnd, TIMER_FILE);
         allMons_ = EnumMonitors();
+    }
+    {
+        const std::wstring inUse = ProfileInUse(doc_);
+        const auto names = shot_ ? std::vector<std::wstring>{ L"Evening", inUse, L"Work" } : ListProfiles(iniPath_, inUse);
+        for (size_t i = 0; i < ctls.size(); ++i) {
+            Ctl& c = ctls[i];
+            if (c.action == kProfile) {
+                bool same = c.options.size() == names.size();
+                for (size_t k = 0; same && k < names.size(); ++k) same = c.options[k].value == names[k];
+                if (!same) {
+                    if (popup_.ctl == (int)i) popup_.ctl = -1;   // its open list is out of date
+                    c.options.clear();
+                    for (auto& n : names) c.options.push_back({ n, n });
+                }
+                c.value = inUse;
+            }
+            if (c.action == kProfileName) {
+                if ((int)i != editing_) c.value = inUse;
+                c.desc = nameNote_.empty() ? L"Type another to rename this profile" : nameNote_;
+            }
+        }
     }
     auto mons = host_.monitors ? host_.monitors() : std::vector<SettingsMonitor>();
     bool same = mons.size() == monitors_.size();
@@ -960,6 +1055,7 @@ void Window::LoadValues() {
         if (c.action == kCheckUpdates) { c.desc = status; checkBtn = (int)i; }   // (UI Automation help text)
         if (c.action == kSaverNote || c.action == kUseSaver)   // (the button's help text is the same line)
             c.desc = saverError_.empty() ? L"Opens Screen Saver Settings with Overlook selected. Press OK there to confirm." : saverError_;
+        if (c.action == kRestoreNote || c.action == kRestore) c.desc = restoreNote_.empty() ? L"Everything as on first install" : restoreNote_;
         if (c.action == kZipDigest) c.desc = digest ? u.latest.zipSha256 : L"";
         if (c.action == kCopyDigest) {
             if (c.visible != digest || c.desc != u.latest.zipSha256) c.label = RestLabel(c);   // a new hash: not "Copied"
@@ -977,6 +1073,7 @@ void Window::LoadValues() {
     g_updateText = status;
     UpdateEnabled();
     UpdateExpanders();
+    UpdateSummaries();
     const bool focusMoved = ApplyCollapse();
     GlideKnobs();
     Layout();
@@ -1054,6 +1151,12 @@ void Window::UpdateEnabled() {
         if (!c.monitorId.empty())
             for (auto& m : monitors_) if (m.id == c.monitorId && m.showOff) c.enabled = false;
         if (c.action == kUndo) c.enabled = changed_;
+        if (c.action == kDeleteProfile)   // the only one stays
+            for (auto& o : ctls) if (o.action == kProfile) c.enabled = o.options.size() > 1;
+        if (c.action == kScope) {
+            c.enabled = page_ < kGeneralPage;
+            c.desc = c.enabled ? L"" : L"The settings on this page are the same on every monitor";   // (help text only)
+        }
     }
     for (size_t i = 0; i < was.size() && i < ctls.size(); ++i)
         if ((was[i] != 0) != ctls[i].enabled) UiaRaiseEnabled(*this, (int)i, ctls[i].enabled);
@@ -1062,7 +1165,7 @@ void Window::UpdateEnabled() {
 int Window::ActivePage() const { return sub_ >= 0 ? kSubBase + sub_ : page_; }
 
 // Headers the user hasn't touched follow the settings: open while what they control is on (or, for the
-// ones that don't depend on anything, by their own rule: Item::openWhen). Once the user clicks a chevron the
+// ones with less used settings inside, closed: Item::openWhen). Once the user clicks a chevron the
 // choice stays for as long as the window is open.
 void Window::UpdateExpanders() {
     auto doPage = [&](Page& p) {
@@ -1071,8 +1174,8 @@ void Window::UpdateExpanders() {
             int main = -1;
             for (int i : it.ctls) if (ctls[i].kind != Kind::Reset && ctls[i].kind != Kind::Chevron) { main = i; break; }
             bool open = true;
-            if (it.openWhen == L"*") open = true;
-            else if (it.openWhen == L"!off") open = main < 0 || _wcsicmp(ctls[main].value.c_str(), L"off") != 0;
+            if (it.openWhen == L"-") open = false;
+            else if (it.openWhen == L"update") open = UpdateCurrent().newer;   // there is something to get inside
             else if (main >= 0) {
                 // Open while any row inside that depends on the main control is editable; with none, while a switch is on.
                 bool any = false;
@@ -1096,6 +1199,47 @@ void Window::UpdateExpanders() {
     };
     for (auto& p : pages_) doPage(p);
     for (auto& p : subs_) doPage(p);
+}
+
+// The line under a card's title that says how the settings inside it are set.
+void Window::UpdateSummaries() {
+    auto find = [&](const wchar_t* key) { for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].key == key) return (int)i; return 0; };
+    auto text = [&](const wchar_t* key) { return ValueText(find(key)); };
+    auto on = [&](const wchar_t* key) { return ToggleOn(find(key)); };
+    ctls[find(L"Color")].desc = L"Used on dark wallpapers. Tint " + text(L"Tint") + (on(L"AutoContrast") ? L", auto-contrast on" : L", auto-contrast off");
+    ctls[find(L"Opacity")].desc = L"Weather and now playing at " + text(L"SecondaryOpacity") + L" of it";
+    ctls[find(L"Shadow")].desc = on(L"AdaptiveLegibility") ? L"A soft shadow for legibility, stronger on busy wallpapers" : L"A soft shadow for legibility";
+    const bool still = _wcsicmp(ctls[find(L"ScreensaverDrift")].value.c_str(), L"off") == 0;
+    ctls[find(L"ScreensaverDrift")].desc = still ? L"A slow drift would spare OLED screens" : L"A slow drift every " + text(L"ScreensaverDriftMinutes") + L" spares OLED screens";
+    ctls[find(L"CheckForUpdates")].desc = UpdateStatusText(UpdateCurrent());
+    std::wstring extras;
+    static const struct { const wchar_t *key, *name; } kExtras[] = { { L"FeelsLike", L"feels like" }, { L"Wind", L"wind" },
+        { L"UV", L"UV index" }, { L"AirQuality", L"air quality" }, { L"SunTimes", L"sunrise and sunset" } };
+    for (auto& e : kExtras) if (on(e.key)) extras += (extras.empty() ? L"On: " : L", ") + std::wstring(e.name);
+    for (auto& c : ctls) {
+        if (c.kind != Kind::Chevron) continue;
+        if (c.label == L"Text size") c.desc = L"Time " + text(L"TimeSize") + L", date " + text(L"DateSize");
+        if (c.label == L"Extras") c.desc = extras.empty() ? L"All off" : extras;
+    }
+}
+
+// The settings inside a closed card that a monitor has its own value for ("Tint, Auto-contrast"): the card says so,
+// as their own rows can't. `lc` is the card's title control. "" for anything else, and once the card is open.
+std::wstring Window::OwnInside(int lc) const {
+    std::wstring names;
+    if (ctls[lc].page < 0 && ctls[lc].page != -3) return names;
+    for (auto* v : { &pages_, &subs_ })
+        for (auto& p : *v)
+            for (auto& h : p.items) {
+                if (!h.expId || h.expanded || RowOwner(h) != lc) continue;
+                for (auto& it : p.items) {
+                    if (it.inExp != h.expId || it.ctls.empty()) continue;
+                    const Ctl& c = ctls[RowOwner(it)];
+                    if (scope_ > 0 ? c.overridden && !c.appWide : !c.elsewhere.empty()) names += (names.empty() ? L"" : L", ") + c.label;
+                }
+                return names;
+            }
+    return names;
 }
 
 bool Window::IsExpanded(int expId) const {
@@ -1124,7 +1268,7 @@ bool Window::ApplyCollapse() {
     if (focus_ >= 0 && ctls[focus_].collapsed) {
         const int group = ctls[focus_].inExp;
         for (size_t i = 0; i < ctls.size(); ++i)
-            if (ctls[i].kind == Kind::Chevron && ctls[i].exp == group) { focus_ = (int)i; moved = true; }
+            if ((ctls[i].kind == Kind::Chevron || ctls[i].action == kRestore) && ctls[i].exp == group) { focus_ = (int)i; moved = true; }
     }
     return moved;
 }
@@ -1254,10 +1398,10 @@ float Window::Hover(int i) const {
     return it == hover_.end() ? 0.f : At(it->second);
 }
 
-// "Check for updates" turns into a ring while the check runs. The ring is only on the About page: elsewhere there
+// "Check for updates" turns into a ring while the check runs. The ring is only on the General page: elsewhere there
 // is nothing to draw, and coming back finds it as it should be.
 void Window::SyncBusy() {
-    if (page_ != kAboutPage || sub_ >= 0) { busyOn_ = false; busy_ = Glide(); return; }
+    if (page_ != kGeneralPage || sub_ >= 0) { busyOn_ = false; busy_ = Glide(); return; }
     const bool want = checking_ || (busyOn_ && busySpins_ && motion_ - busySince_ < kBusyMinSec);
     if (want == busyOn_) return;
     if (want) { busySpins_ = AnimationsOn(); busySince_ = motion_; }
@@ -1309,6 +1453,7 @@ bool Window::NavMarker(float& top, float& bottom) const {
 
 void Window::Write(int i, const std::wstring& v) {
     Ctl& c = ctls[i];
+    if (c.action == kProfileName) { RenameProfileTo(v); return; }
     if (c.key.empty()) return;
     bool overridden = false;
     const std::wstring now = Effective(c, &overridden);
@@ -1376,6 +1521,8 @@ void Window::WriteShowMonitor(int i, bool on) {
 }
 
 void Window::Undo() {
+    IniDoc now;
+    ReadIni(now);   // the tray may have brought another profile in just now
     if (!changed_) return;
     EndEdit(false);
     if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }   // not written back afterwards
@@ -1383,9 +1530,106 @@ void Window::Undo() {
     if (!WriteFileReplace(iniPath_, original_)) { NotSaved(); return; }
     Saved();
     changed_ = false;
+    restoreNote_.clear();
     LoadValues();
     for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].action == kUndo && focus_ == (int)i) focus_ = -1;
-    if (focus_ < 0) SetFocusCtl(0, kbdCues_);
+    if (focus_ < 0) MoveFocus(1);
+}
+
+// The question under Restore default settings goes away; the focus returns to the button that asked it.
+void Window::ProfileChanged() {
+    nameNote_.clear();
+    notSaved_ = false;
+    if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
+    LoadValues();
+    for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].action == kProfile) NotifyValue((int)i);
+    RequestPreview();
+}
+
+void Window::UseProfile(const std::wstring& name) {
+    if (name == profile_) return;
+    EndEdit(true);
+    if (sliderPending_) CommitSlider();   // into the profile it was made in
+    BackupIniOnce(iniPath_);
+    if (!SwitchProfile(iniPath_, name)) { NotSaved(); return; }
+    ProfileChanged();
+}
+
+void Window::AddProfile() {
+    EndEdit(true);
+    if (sliderPending_) CommitSlider();
+    BackupIniOnce(iniPath_);
+    if (!NewProfile(iniPath_, FreeProfileName(iniPath_, profile_, L"Profile", 2))) { NotSaved(); return; }
+    ProfileChanged();
+    for (size_t i = 0; i < ctls.size(); ++i)   // its name is there to be typed over
+        if (ctls[i].action == kProfileName && Shown(ctls[i])) { StartEdit((int)i); break; }
+}
+
+void Window::RenameProfileTo(const std::wstring& name) {
+    if (name.empty() || name == profile_) { nameNote_.clear(); return; }   // (the callers show the name again)
+    int box = -1, list = -1;
+    for (size_t i = 0; i < ctls.size(); ++i) {
+        if (ctls[i].action == kProfileName) box = (int)i;
+        if (ctls[i].action == kProfile) list = (int)i;
+    }
+    bool taken = false;
+    for (auto& o : ctls[list].options)
+        taken |= o.value != profile_ && CompareStringOrdinal(o.value.c_str(), -1, name.c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (taken || !ValidProfileName(name)) {
+        MessageBeep(MB_ICONWARNING);
+        nameNote_ = taken ? L"Another profile has that name"
+                  : name.size() > kProfileNameMax ? L"A name can have up to " + std::to_wstring(kProfileNameMax) + L" characters"
+                  : L"Windows can\u2019t use that as a file name. Leave out \\ / : * ? \" < > | and ;";
+        LoadValues();
+        UiaRaiseNotice(*this, box, nameNote_, L"OverlookProfileName");
+        return;
+    }
+    if (!RenameProfile(iniPath_, name)) { NotSaved(); return; }
+    // The same profile: what Undo changes goes back to has the new name too.
+    IniDoc was;
+    if (!original_.empty() && was.LoadBytes(original_)) {
+        was.Set(L"Clock", L"Profile", name);
+        original_ = was.Bytes();
+    }
+    profile_ = name;
+    ProfileChanged();
+}
+
+void Window::DeleteProfile() {
+    EndEdit(false);
+    if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }
+    const std::wstring gone = profile_;
+    BackupIniOnce(iniPath_);
+    const bool done = DeleteProfileInUse(hwnd, iniPath_);
+    ProfileChanged();   // (also when only the switch was made: it is in the list still)
+    if (done) before_.erase(gone);
+    else if (profile_ == gone) NotSaved();
+}
+
+void Window::CloseRestore() {
+    for (size_t i = 0; i < ctls.size(); ++i)
+        if (ctls[i].action == kRestore) {
+            const bool inside = focus_ >= 0 && ctls[focus_].inExp == ctls[i].exp;
+            if (IsExpanded(ctls[i].exp)) SetExpanded(ctls[i].exp, false);
+            if (inside) SetFocusCtl((int)i, kbdCues_);
+        }
+}
+
+// Overlook.ini as a first install writes it, after keeping the one there is as a copy. Undo changes still goes back
+// to the file as it was when the window opened.
+void Window::RestoreDefaults() {
+    EndEdit(false);
+    if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }
+    IniDoc now;
+    ReadIni(now);   // (the first bytes, for Undo, if the file couldn't be read until now)
+    std::wstring kept;
+    if (now.Unread() || !RestoreDefaultIni(iniPath_, kept)) { CloseRestore(); NotSaved(); return; }
+    restoreNote_ = kept.empty() ? L"The settings were the defaults already"
+                                : L"Done. Your settings from before are the profile \u201C" + kept + L"\u201D, and Undo changes brings them back while this window is open";
+    if (!kept.empty()) Saved();
+    CloseRestore();
+    LoadValues();
+    for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].action == kRestore) UiaRaiseNotice(*this, (int)i, restoreNote_, L"OverlookRestore");
 }
 
 void Window::SetScope(int s) {
@@ -1452,10 +1696,23 @@ void Window::FindOverrides(Ctl& c) const {
     else if (count > 1) c.elsewhere = names + L" keep their own values";
 }
 
+// An app-wide setting on a page that is otherwise per monitor, while a monitor is chosen: changing it changes them all.
+bool Window::SharedHere(const Ctl& c) const {
+    return c.appWide && scope_ > 0 && c.monitorId.empty() && (c.page < kGeneralPage || c.page >= kSubBase);
+}
+
+// The accent dot before a card's title: the monitor chosen has its own value, for it or for a setting inside.
+bool Window::HasDot(int lc) const {
+    return scope_ > 0 && ((ctls[lc].overridden && !ctls[lc].appWide) || !OwnInside(lc).empty());
+}
+
 std::wstring Window::ShownDesc(int i) const {
     const Ctl& c = ctls[i];
-    if (c.appWide && scope_ > 0 && c.monitorId.empty()) return c.desc.empty() ? L"The same on every monitor" : L"The same on every monitor. " + c.desc;
-    return c.desc;
+    std::wstring d = c.desc;
+    if (SharedHere(c) && !c.tagged) d = d.empty() ? L"The same on every monitor" : L"The same on every monitor. " + d;
+    if (const std::wstring own = OwnInside(i); !own.empty())
+        d += (d.empty() ? L"" : L". ") + (scope_ > 0 ? L"Only on " + scopeName_ + L": " + own : L"Not the same on every monitor: " + own);
+    return d;
 }
 
 // The line in a card's bottom strip, beside its Reset / "Use for all" button; "" when there is no button.
@@ -1494,6 +1751,7 @@ std::wstring Window::ValueText(int i) const {
         return Fmt(v, c.decimals) + c.unit;
     }
     case Kind::Combo:
+        if (c.action == kScope && !c.enabled) return c.options.empty() ? c.value : c.options[0].label;   // General, About
         for (auto& o : c.options) if (_wcsicmp(o.value.c_str(), c.value.c_str()) == 0) return o.label;
         return c.value;
     case Kind::NavItem: return L"";
@@ -1507,6 +1765,7 @@ std::wstring Window::UiaName(int i) const {
         return scope_ > 0 ? L"Reset " + ctls[c.owner].label + L" to the value for all monitors"
                           : L"Use the value for all monitors for " + ctls[c.owner].label;
     if (c.kind == Kind::Color) return c.label + L", " + c.value;
+    if (c.look == LinkLook::Line) return c.label + L", in Windows";
     if (c.kind == Kind::Chevron)   // (the expander's title, or the sub-page's)
         return c.subPage >= 0 ? L"Open " + c.label + L" settings" : (IsExpanded(c.exp) ? L"Collapse " : L"Expand ") + c.label;
     if (c.kind == Kind::Link || c.kind == Kind::Button) {   // a button in a row whose label isn't shown on its own
@@ -1540,6 +1799,7 @@ std::wstring Window::UiaHelp(int i) const {
     const Ctl& c = ctls[i];
     if (c.action == kCopyDigest) return L"";   // (its hash is the full description, so it isn't read out at once)
     std::wstring d = ShownDesc(i);
+    if (SharedHere(c) && c.tagged) d = d.empty() ? L"The same on every monitor" : L"The same on every monitor. " + d;
     if (d.empty() && (c.kind == Kind::Link || c.kind == Kind::Button)) {   // the row's line: the update status...
         const int rl = RowLabelFor(i);
         if (rl >= 0 && c.action != kOpenFolder && c.action != kWhatsNew && c.action != kGetUpdate) d = ctls[rl].desc;
@@ -1690,7 +1950,7 @@ std::vector<UiaNode> Window::UiaTree() const {
                     if (!prev_.effect.empty()) n.help = L"The " + prev_.effect + L" effect is on but is not drawn in the preview";
                 } else if (it.noteKind == kAbout) {
                     n.type = UiaNode::Text;
-                    n.name = L"Overlook. Version " OVERLOOK_VERSION_W L". A macOS lock-screen style clock that lives on the Windows desktop.";
+                    n.name = std::wstring(L"Overlook. Version " OVERLOOK_VERSION_W L". ") + kTagline;
                 } else {
                     n.type = UiaNode::Text; n.name = it.note; n.live = it.noteKind != kStatic;
                 }
@@ -1707,7 +1967,7 @@ std::vector<UiaNode> Window::UiaTree() const {
                 UiaNode n;
                 n.type = UiaNode::Expander; n.a = it.expId; n.expanded = it.expanded;
                 n.name = ctls[owner].label;
-                n.help = ctls[owner].kind == Kind::Chevron ? ctls[owner].desc : ShownDesc(owner);
+                n.help = ShownDesc(owner);
                 place(n, !Empty(it.grp) ? it.grp : it.rc, true);
                 group = put(pane, n);
                 groupExp = it.expId;
@@ -1970,6 +2230,7 @@ void Window::CreateFonts() {
         }
     };
     make(family_, 14, DWRITE_FONT_WEIGHT_NORMAL, false, body_);
+    make(family_, 14, DWRITE_FONT_WEIGHT_NORMAL, true, bodyWrap_);
     make(family_, 14, DWRITE_FONT_WEIGHT_NORMAL, false, bodyRight_);
     make(family_, 12, DWRITE_FONT_WEIGHT_NORMAL, true, caption_);
     make(family_, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, strong_);
@@ -2040,6 +2301,11 @@ static float TextHeight(IDWriteFactory* dw, const std::wstring& s, IDWriteTextFo
     return m.height;
 }
 
+// A card's title is one line, or two where a narrow window leaves it too little room.
+float Window::TitleHeight(int lc, float textW) const {
+    return std::max(20.f, TextHeight(dw_.Get(), ctls[lc].label, bodyWrap_.Get(), textW - (HasDot(lc) ? 14 : 0)));
+}
+
 void Window::Layout() {
     if (!dw_ || pages_.empty()) return;
     // Left pane
@@ -2050,6 +2316,7 @@ void Window::Layout() {
         case Kind::Combo: c.box = { kPad, 42, kPaneW - kPad, 42 + kCtlH }; break;
         case Kind::NavItem:
             if (!c.visible) { c.box = {}; break; }   // the Debug page outside debug mode
+            if (c.owner == kGeneralPage) y += kNavLine;
             c.box = { 8, y, kPaneW - 8, y + kNavH }; y += kNavH + kNavGap; break;
         case Kind::Static:
             if (c.action == kFileNote) {   // the Overlook.ini note, above the debug strip: as tall as its text
@@ -2161,14 +2428,16 @@ void Window::LayoutPage(Page& p) {
                            L"to try another one, or set Effect back to The real weather.";
             }
             if (it.noteKind == kAbout) {   // app tile, name, version and what it is
-                it.rc = { x0 + 2, y, x1, y + 64 };
-                y += 64 + 22;
+                it.rc = { x0 + 2, y, x1, y + std::max(64.f, 44 + TextHeight(dw_.Get(), kTagline, bodyWrap_.Get(), x1 - x0 - 2 - 64)) };
+                y = it.rc.bottom + 22;
                 first = false;
                 continue;
             }
             if (it.noteKind == kPreview) {   // the live preview's frame (Stage C draws into it)
                 it.rc = { x0, y, x1, y + 262 };
-                y += 262 + 26;
+                PrevGeo g;   // (a narrow window has a smaller frame: no empty space above it)
+                if (PreviewGeo(it.rc, g)) it.rc.bottom = y + std::min(262.f, g.bezel.bottom - g.bezel.top + 8);
+                y = it.rc.bottom + 26;
                 first = false;
                 afterPreview = true;
                 continue;
@@ -2206,6 +2475,22 @@ void Window::LayoutPage(Page& p) {
             c.card = c.box;
             it.rc = c.box;
             y += kCtlH;
+            first = false;
+            continue;
+        }
+        if (look == LinkLook::Line) {   // "In Windows:" and its links, on as many lines as they need
+            y += 14;
+            const float left = x0 + 2, start = left + TextWidth(it.note, body_.Get()) + 10;
+            float x = start, top = y;
+            for (int i : it.ctls) {
+                Ctl& c = ctls[i];
+                const float w = TextWidth(c.label, body_.Get()) + 28;
+                if (x > start && x + w > x1) { x = start; y += 28; }
+                c.box = c.card = { x, y, x + w, y + 28 };
+                x += w + 8;
+            }
+            y += 28;
+            it.rc = { left, top, x1, y };
             first = false;
             continue;
         }
@@ -2268,9 +2553,11 @@ void Window::LayoutPage(Page& p) {
             widths[k] -= cut; ctlsW -= cut; room += cut;
         }
         const float textW = x1 - textL - rightPad - ctlsW - 16;
+        ctls[labelOwner].tagged = SharedHere(ctls[labelOwner]) &&   // (no room for the tag: the line under the title says it)
+            TextWidth(ctls[labelOwner].label, body_.Get()) + 10 + TextWidth(kTagText, caption_.Get()) + 16 <= textW;
         const std::wstring shown = ShownDesc(labelOwner);
         const float descH = TextHeight(dw_.Get(), shown, caption_.Get(), textW);
-        const float topH = std::max(shown.empty() ? 48.f : 62.f, 22 + 20 + descH);
+        const float topH = std::max(shown.empty() ? 48.f : 62.f, 22 + TitleHeight(labelOwner, textW) + descH);
         // The bottom strip (an override's "Only on ..." / "... keeps its own") and its button.
         const std::wstring strip = StripText(it);
         float stripH = 0, resetW = 0;
@@ -2558,7 +2845,15 @@ void Window::Paint() {
 
 void Window::DrawPane() {
     DrawText(L"Settings for", caption_.Get(), { kPad + 2, 16, kPaneW - kPad, 38 }, t_.text2);
-    for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].page == -1) DrawCtl((int)i, false);
+    for (size_t i = 0; i < ctls.size(); ++i) {
+        if (ctls[i].page != -1) continue;
+        if (ctls[i].kind == Kind::NavItem && ctls[i].owner == kGeneralPage) {   // above it: the pages that go by monitor
+            const float y = Snap(ctls[i].box.top - (kNavLine + kNavGap) / 2) + 0.5f / scale_;
+            brush_->SetColor(t_.divider);
+            rt_->DrawLine({ kPad, y }, { kPaneW - kPad, y }, brush_.Get(), 1 / scale_);
+        }
+        DrawCtl((int)i, false);
+    }
     float top, bottom;
     if (NavMarker(top, bottom)) FillRound({ 8, top, 11, bottom }, 1.5f, t_.contrast ? t_.onAccent : t_.accent);
 }
@@ -2651,8 +2946,7 @@ void Window::DrawContent() {
             DrawText(L"Overlook", name_.Get(), { tx, r.top, r.right, r.top + 26 }, t_.text);
             DrawText(L"Version " OVERLOOK_VERSION_W L"  ·  Made by wallbangz", caption_.Get(), { tx, r.top + 26, r.right, r.top + 42 }, t_.text2,
                      DWRITE_TEXT_ALIGNMENT_LEADING, false);
-            DrawText(L"A macOS lock-screen style clock that lives on the Windows desktop.", body_.Get(),
-                     { tx, r.top + 44, r.right, r.top + 64 }, t_.text);
+            DrawText(kTagline, bodyWrap_.Get(), { tx, r.top + 44, r.right, r.bottom + 2 }, t_.text, DWRITE_TEXT_ALIGNMENT_LEADING, false);
             continue;
         }
         if (it.noteKind == kPreview) { DrawPreview(r); continue; }
@@ -2675,8 +2969,9 @@ void Window::DrawContent() {
             else DrawText(it.note, caption_.Get(), r, t_.text2, DWRITE_TEXT_ALIGNMENT_LEADING, false);
             continue;
         }
-        if (ctls[it.ctls[0]].kind == Kind::Link && ctls[it.ctls[0]].look != LinkLook::Inline) {   // link card, footer link
-            DrawCtl(it.ctls[0], true);
+        if (ctls[it.ctls[0]].kind == Kind::Link && ctls[it.ctls[0]].look != LinkLook::Inline) {   // link card, footer link, a line of links
+            if (ctls[it.ctls[0]].look == LinkLook::Line) DrawText(it.note, body_.Get(), { r.left, r.top, r.right, r.top + 28 }, t_.text2);
+            for (int i : it.ctls) DrawCtl(i, true);
             continue;
         }
         const int lc = RowOwner(it);
@@ -2717,19 +3012,24 @@ void Window::DrawContent() {
         }
         // Overridden in this monitor's section: an accent dot before the title.
         float tx = textL;
-        const float titleTop = desc.empty() ? top.top : top.top + ((top.bottom - top.top) - (20 + TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL))) / 2;
-        if (c.overridden && scope_ > 0 && !c.appWide) {
+        const float titleH = TitleHeight(lc, textR - textL);
+        const float titleTop = top.top + ((top.bottom - top.top) - (titleH + TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL))) / 2;
+        if (HasDot(lc)) {
             brush_->SetColor(t_.accent);
-            rt_->FillEllipse(D2D1::Ellipse({ tx + 3, desc.empty() ? (top.top + top.bottom) / 2 : titleTop + 10 }, 3, 3), brush_.Get());
+            rt_->FillEllipse(D2D1::Ellipse({ tx + 3, titleTop + 10 }, 3, 3), brush_.Get());
             tx += 14;
         }
-        if (desc.empty()) {
-            DrawText(c.label, body_.Get(), { tx, top.top, textR, top.bottom }, tc);
-        } else {
+        DrawText(c.label, bodyWrap_.Get(), { tx, titleTop, textR, titleTop + titleH }, tc);
+        if (!desc.empty()) {
             const float descH = TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL);
-            DrawText(c.label, body_.Get(), { tx, titleTop, textR, titleTop + 20 }, tc);
-            DrawText(desc, caption_.Get(), { textL, titleTop + 20, textR, titleTop + 20 + descH + 2 }, dc,
+            DrawText(desc, caption_.Get(), { textL, titleTop + titleH, textR, titleTop + titleH + descH + 2 }, dc,
                      DWRITE_TEXT_ALIGNMENT_LEADING, false);
+        }
+        if (c.tagged) {   // app-wide, while a monitor is chosen: an outlined tag beside the title
+            const float l = tx + TextWidth(c.label, body_.Get()) + 10, my = titleTop + 10;
+            const D2D1_RECT_F tag{ l, my - 9, l + TextWidth(kTagText, caption_.Get()) + 16, my + 9 };
+            StrokeRound(tag, 9, t_.contrast ? dc : Faded(dc, 0.5f));
+            DrawText(kTagText, caption_.Get(), tag, dc, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         for (int i : it.ctls) if (ctls[i].visible && !Empty(ctls[i].box)) DrawCtl(i, true);
     }
@@ -3180,6 +3480,11 @@ void Window::Activate(int i) {
         }
         else if (c.action == kCopyReport || c.action == kCopyDigest) CopyReport(i);
         else if (c.action == kUseSaver) UseAsScreensaver(i);
+        else if (c.action == kRestore) SetExpanded(c.exp, !IsExpanded(c.exp));
+        else if (c.action == kNewProfile) AddProfile();
+        else if (c.action == kDeleteProfile) DeleteProfile();
+        else if (c.action == kRestoreNo) CloseRestore();
+        else if (c.action == kRestoreYes) RestoreDefaults();
         else if (c.action == kCheckUpdates) { if (host_.checkUpdates) host_.checkUpdates(); LoadValues(); }
         else if (c.action == kGetUpdate)
             ShellExecuteW(hwnd, L"open", UpdateDownloadUrl(UpdateCurrent()).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -3233,7 +3538,7 @@ void Window::UseAsScreensaver(int i) {
 }
 
 // "Copy report": the effects report as plain text on the clipboard, or the offered zip's SHA-256
-// (the About page's Copy); the link says "Copied" until the page changes.
+// (the General page's Copy); the link says "Copied" until the page changes.
 void Window::CopyReport(int i) {
     std::wstring text = ctls[i].action == kCopyDigest ? UpdateCurrent().latest.zipSha256 : EffectsReport();
     if (text.empty()) { MessageBeep(MB_ICONWARNING); return; }
@@ -3314,6 +3619,7 @@ void Window::SelectOption(int i, int opt) {
     Ctl& c = ctls[i];
     if (opt < 0 || opt >= (int)c.options.size()) return;
     if (c.action == kScope) { SetScope(opt); return; }
+    if (c.action == kProfile) { UseProfile(std::wstring(c.options[opt].value)); return; }   // (a copy: the list is made anew)
     if (editing_ == i) {
         SetWindowTextW(edit_, c.options[opt].value.c_str());
         EndEdit(true);
@@ -3456,9 +3762,13 @@ void Window::SetPage(int p) {
     const bool marked = NavMarker(navTop0_, navBottom0_);   // from where it is now, also half way to another page
     page_ = p;
     scroll_ = 0;
+    if (!restoreNote_.empty() || !nameNote_.empty()) { restoreNote_.clear(); nameNote_.clear(); LoadValues(); }
+    for (auto& it : pages_[kGeneralPage].items)   // the restore question isn't left open
+        if (it.expId && ctls[it.ctls.back()].action == kRestore) it.expanded = it.expUser = false;
+    UpdateEnabled();   // "Settings for" is greyed on some pages
     if (marked && !t_.contrast) StartGlide(navMove_, 0, 1, kMarkerSec);   // (high contrast: it only shows on the selected item)
     Layout();
-    if (navFocused || pageFocused)
+    if (navFocused || pageFocused || (focus_ == 0 && !ctls[0].enabled))
         for (size_t i = 0; i < ctls.size(); ++i)
             if (ctls[i].kind == Kind::NavItem && ctls[i].owner == p) focus_ = (int)i;
     NotifyFocus();
@@ -3772,7 +4082,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_GETMINMAXINFO: {
         auto* mm = (MINMAXINFO*)lp;
         const UINT dpi = GetDpiForWindow(hwnd);
-        RECT r{ 0, 0, MulDiv(720, dpi, 96), MulDiv(480, dpi, 96) };
+        RECT r{ 0, 0, MulDiv(720, dpi, 96), MulDiv(debug_ ? 548 : 508, dpi, 96) };   // (the page list and the buttons under it)
         AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
         mm->ptMinTrackSize = { r.right - r.left, r.bottom - r.top };
         return 0;
@@ -3986,7 +4296,7 @@ RECT Window::Placement() {
 // when the size changes (resize, DPI).
 int Window::PreviewKind() const {
     if (sub_ >= 0) return 0;
-    return page_ == 1 ? 1 : page_ == kSaverPage ? 2 : 0;
+    return page_ == kLookPage ? 1 : page_ == kSaverPage ? 2 : 0;
 }
 
 const MonitorInfo* Window::PreviewMonitor() const {
@@ -4196,7 +4506,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
     static const struct { const wchar_t* name; int page; bool monitor2, debug, hoverCards; int expand; int sub; bool chevrons; bool popup; } kJobs[] = {
         { L"clock", 0, false, false, false, -1, -1, false },       { L"look", 1, false, false, false, -1, -1, false },
         { L"weather", 2, false, false, false, -1, -1, true },      { L"nowplaying", 3, false, false, false, -1, -1, false },
-        { L"monitors", 4, false, false, false, -1, -1, false },    { L"screensaver", 5, false, false, false, -1, -1, false },
+        { L"general", 5, false, false, false, -1, -1, false },     { L"screensaver", 4, false, false, false, -1, -1, false },
         { L"about", 6, false, false, true, -1, -1, false },        { L"debug", 7, false, true, false, -1, -1, false },
         { L"clock-monitor2", 0, true, false, false, -1, -1, false }, { L"look-monitor2", 1, true, false, false, -1, -1, false },
         { L"weather-effects", 2, false, false, false, -1, kSubWeatherEffects, false },
@@ -4210,10 +4520,15 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"weather-monitor2", 2, true, false, false, -1, -1, false },
         { L"weather-popup", 2, false, false, false, -1, -1, false, true },
         { L"clock-popup", 0, true, false, false, -1, -1, false, true },
-        { L"about-expanded", 6, false, false, false, 1, -1, false },
-        { L"screensaver-collapsed", 5, false, false, false, 0, -1, false },
-        { L"clock-collapsed", 0, false, false, false, 0, -1, false },
-        { L"monitors-expanded", 4, false, false, false, 1, -1, false },
+        { L"general-expanded", 5, false, false, false, 1, -1, false },
+        { L"screensaver-expanded", 4, false, false, false, 1, -1, false },
+        { L"clock-expanded", 0, false, false, false, 1, -1, false },
+        { L"look-expanded", 1, false, false, false, 1, -1, false },
+        { L"look-monitor2-expanded", 1, true, false, false, 1, -1, false },
+        { L"general-monitor2", 5, true, false, false, -1, -1, false },   // "Settings for" is greyed
+        { L"nowplaying-expanded", 3, true, false, false, 1, -1, false },
+        { L"weather-effects-expanded", 2, true, false, false, 1, kSubWeatherEffects, false },
+        { L"weather-line-expanded", 2, false, false, false, 1, kSubWeatherLine, false },
     };
     int failed = 0;
     for (auto& job : kJobs) {
