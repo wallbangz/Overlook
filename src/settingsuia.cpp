@@ -746,7 +746,7 @@ static UiaLink* Link(Window& w) {
 }
 
 LRESULT UiaGetObject(Window& w, WPARAM wp, LPARAM lp) {
-    if ((LONG)lp == UiaRootObjectId) return UiaReturnRawElementProvider(w.hwnd, wp, lp, Link(w)->root);
+    if ((LONG)lp == UiaRootObjectId && !w.uiaClosed) return UiaReturnRawElementProvider(w.hwnd, wp, lp, Link(w)->root);
     return DefWindowProcW(w.hwnd, WM_GETOBJECT, wp, lp);
 }
 
@@ -912,17 +912,26 @@ void UiaRaiseLive(Window& w, int item) {
 }
 
 void UiaDetach(Window& w) {
+    w.uiaClosed = true;   // no new link from here on: nothing would detach it
     if (!w.uia) return;
     UiaLink* link = w.uia;
+    if (w.hwnd) {
+        UiaReturnRawElementProvider(w.hwnd, 0, 0, nullptr);   // UIA lets go of this window's providers
+        // UiaDisconnectProvider calls back into the providers (Navigate), which look others up in these lists and
+        // may add to them: so by index, and nothing is released before the last one is disconnected.
+        for (size_t c = 0, n = 0; c < link->cache.size() || n < link->nodes.size();)
+            UiaDisconnectProvider(c < link->cache.size() ? static_cast<IRawElementProviderSimple*>(link->cache[c++].second)
+                                                         : static_cast<IRawElementProviderSimple*>(link->nodes[n++].node));
+        if (link->root) UiaDisconnectProvider(link->root);
+    }
     w.uia = nullptr;
-    if (w.hwnd) UiaReturnRawElementProvider(w.hwnd, 0, 0, nullptr);   // UIA lets go of this window's providers
-    for (auto& e : link->cache) { if (w.hwnd) UiaDisconnectProvider(e.second); e.second->Release(); }
-    link->cache.clear();
-    for (auto& e : link->nodes) { if (w.hwnd) UiaDisconnectProvider(e.node); e.node->Release(); }
-    link->nodes.clear();
+    link->w = nullptr;   // providers a client still holds answer "not available"
     link->frozen.reset();
-    if (link->root) { if (w.hwnd) UiaDisconnectProvider(link->root); link->root->Release(); link->root = nullptr; }
-    link->w = nullptr;
+    for (auto& e : link->cache) e.second->Release();
+    link->cache.clear();
+    for (auto& e : link->nodes) e.node->Release();
+    link->nodes.clear();
+    if (link->root) { link->root->Release(); link->root = nullptr; }
     link->Release();
 }
 
