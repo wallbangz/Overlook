@@ -34,6 +34,15 @@ std::wstring Describe(const Params& p);
 // it in over fadeSeconds. Kind::None (or a failure) leaves the layer empty. Commits.
 bool Show(ClockRenderer& r, HWND hwnd, const Params& p, double fadeSeconds = 1.5);
 
+// Painting a sky of clouds takes from 0.05 s to about half a second (large screen, slow CPU), too long for the
+// clock's thread, which shares its input with the desktop. After PaintInBackground the owner asks Ready before
+// Show: false means a thread of its own is painting them, and `msg` is posted to `notify` when they are done
+// (ask again then). DropUnused, once every window was asked about, frees the clouds nobody is waiting for.
+// Without PaintInBackground, or for clouds that aren't painted yet, Show paints them itself.
+void PaintInBackground(HWND notify, UINT msg);
+bool Ready(const Params& p);
+void DropUnused();
+
 // Removes the effect at once and frees its surfaces. Commits.
 void Clear(ClockRenderer& r, HWND hwnd);
 

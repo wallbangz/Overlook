@@ -1279,6 +1279,9 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_fadeMs = 0;
         return 0;
     }
+    case WM_APP_PAINTED:   // an effect's clouds are painted: show it
+        UpdateEffects();
+        return 0;
     case WM_APP_MEDIA:   // track, playback state or player changed (posted from the media watcher)
         RenderAll(true);
         ScheduleMediaLinger();
@@ -1546,6 +1549,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     ChangeWindowMessageFilterEx(g_ctl, g_msgTaskbarCreated, MSGFLT_ALLOW, nullptr);
     StartWallpaperWorker(g_ctl, WM_APP_WALLPAPER);   // before the first frame: it waits for the worker's answers
+    weatherfx::PaintInBackground(g_ctl, WM_APP_PAINTED);
     if (unread) RetrySettings();   // the defaults until then
     // Display on/off (sends the current state right away) and lock/unlock: pause while unseen.
     g_powerNotify = RegisterPowerSettingNotification(g_ctl, &kConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);

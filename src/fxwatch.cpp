@@ -245,12 +245,14 @@ void UpdateEffects() {
             if (!c->fxKey.empty()) { weatherfx::Clear(g_r, c->hwnd); c->fxKey.clear(); changed = true; }
             continue;
         }
+        if (!weatherfx::Ready(p)) continue;   // its clouds are being painted: what shows stays until WM_APP_PAINTED
         if (!why) Log(L"effects %s: %s", c->mon.device.c_str(), key.c_str());
         if (p.kind == weatherfx::Kind::None) weatherfx::Clear(g_r, c->hwnd);
         else if (!weatherfx::Show(g_r, c->hwnd, p)) Log(L"effects %s: failed", c->mon.device.c_str());
         c->fxKey = key;
         changed = true;
     }
+    weatherfx::DropUnused();
     // Drawing the tiles takes pages the effect no longer needs (DWM holds the surfaces): hand
     // them back, as RenderAll does after a frame, also when a pause ends outside RenderAll.
     if (changed && !AnyAnimating()) TrimMemory();
