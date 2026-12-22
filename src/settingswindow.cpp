@@ -454,6 +454,15 @@ void Window::BuildControls() {
         note(P, L"", kEffectsCity);
         row({ add(Kind::Toggle, P, L"WeatherEffects", L"Weather effects",
                   L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, kIcoWeatherFx);
+        const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
+        ctls[f].options = { { L"", L"The real weather" }, { L"sun", L"Sun" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
+                            { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
+                            { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
+                            { L"thunder", L"Thunderstorm" }, { L"snow-light", L"Light snow" }, { L"snow", L"Snow" },
+                            { L"snow-heavy", L"Heavy snow" } };
+        ctls[f].dependsOn = L"WeatherEffects";
+        row({ f }, 0xE794);
+        note(P, L"", kEffectForced);
         header(P, L"Appearance");
         const int y = add(Kind::Combo, P, L"WeatherEffectsStyle", L"Style", L"Soft shapes, or flat ones cut out of paper");
         ctls[y].options = { { L"smooth", L"Smooth" }, { L"paper", L"Paper" } };
@@ -470,16 +479,7 @@ void Window::BuildControls() {
                           L"Now and then during thunderstorms: a soft glow in the sky, or a bolt in the Paper style");
         ctls[l].dependsOn = L"WeatherEffects";
         row({ l }, kIcoLightning);
-        header(P, L"More");
-        const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
-        ctls[f].options = { { L"", L"The real weather" }, { L"sun", L"Sun" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
-                            { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
-                            { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
-                            { L"thunder", L"Thunderstorm" }, { L"snow-light", L"Light snow" }, { L"snow", L"Snow" },
-                            { L"snow-heavy", L"Heavy snow" } };
-        ctls[f].dependsOn = L"WeatherEffects";
-        row({ f }, 0xE794);
-        note(P, L"", kEffectForced);
+        header(P, L"Pausing");
         expander(P, {}, 0xE769, L"-", L"When effects pause", L"Battery and Remote Desktop");
         para(P, L"Effects pause while any of these is true: a maximised or full-screen app on that monitor; a screensaver; "
                 L"on battery; Energy Saver or battery saver; Windows animations turned off; a Remote Desktop session; "
