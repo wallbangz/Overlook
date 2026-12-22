@@ -80,6 +80,7 @@ std::wstring IniDoc::NewEol() const { return crlf_ ? L"\r\n" : L"\n"; }
 
 bool IniDoc::LoadBytes(const std::vector<char>& bytes) {
     lines_.clear();
+    unread_ = false;
     const unsigned char* u = reinterpret_cast<const unsigned char*>(bytes.data());
     const size_t n = bytes.size();
     std::wstring text;
@@ -121,6 +122,8 @@ bool IniDoc::LoadBytes(const std::vector<char>& bytes) {
 bool IniDoc::Load(const std::wstring& path) {
     std::vector<char> bytes;
     if (!ReadFileBytes(path, bytes)) {
+        const DWORD e = GetLastError();
+        unread_ = e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND;
         lines_.clear(); enc_ = Enc::Utf16; bom_ = true; crlf_ = true;
         return false;
     }
@@ -161,7 +164,7 @@ std::vector<char> IniDoc::Bytes() const {
     return out;
 }
 
-bool IniDoc::Save(const std::wstring& path) const { return WriteFileReplace(path, Bytes()); }
+bool IniDoc::Save(const std::wstring& path) const { return !unread_ && WriteFileReplace(path, Bytes()); }
 
 // Mirrors GetPrivateProfileString: only the first section of a name counts, and within it the first key.
 IniDoc::Loc IniDoc::Locate(const std::wstring& section, const std::wstring& key) const {
@@ -275,7 +278,7 @@ bool ReadFileBytes(const std::wstring& path, std::vector<char>& out) {
         if (got < out.size()) ok = false;
     }
     CloseHandle(h);
-    if (!ok) out.clear();
+    if (!ok) { out.clear(); SetLastError(ERROR_READ_FAULT); }
     return ok;
 }
 
@@ -313,8 +316,9 @@ bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes) 
 bool BackupIniOnce(const std::wstring& path) {
     static bool done = false;
     if (done) return true;
-    done = true;
-    return CopyFileW(path.c_str(), (path + L".bak").c_str(), FALSE) != FALSE;
+    const bool ok = CopyFileW(path.c_str(), (path + L".bak").c_str(), FALSE) != FALSE;
+    done = ok || GetLastError() == ERROR_FILE_NOT_FOUND;
+    return ok;
 }
 
 // ---------------------------------------------------------------- self test
@@ -823,6 +827,30 @@ int RunIniTest(const std::wstring& dir) {
         e.Set(L"Clock", L"A", L"1");
         const std::vector<char> eb = e.Bytes();
         r.Check(eb.size() > 2 && (unsigned char)eb[0] == 0xFF && (unsigned char)eb[1] == 0xFE, "missing file: new doc is UTF-16LE with BOM");
+    }
+
+    // A file another program holds open without sharing it: nothing may be written over it.
+    {
+        const std::wstring path = dir + L"\\d-locked.ini";
+        WriteText(path, L"[Clock]\r\nTimeSize=77\r\nLog=1\r\n");
+        std::vector<char> before, after;
+        ReadFileBytes(path, before);
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        r.Check(h != INVALID_HANDLE_VALUE, "locked file: held open by the test");
+        IniDoc d;
+        r.Check(!d.Load(path) && d.Unread(), "locked file: Load fails and says the file is there");
+        d.Set(L"Clock", L"Gap", L"31");
+        bool unread = false;
+        LoadSettingsFrom(path, &unread);
+        r.Check(unread, "locked file: the clock's reader reports it");
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        // Released between the read and the write: the write must still not happen.
+        r.Check(!d.Save(path) && ReadFileBytes(path, after) && !before.empty() && after == before, "locked file: Save refuses, the file keeps its settings");
+        r.Check(SaveStringTo(path, L"Gap", L"31"), "locked file: a write works once it is released");
+        const Settings s = LoadSettingsFrom(path, &unread);
+        r.Check(!unread && s.timeSize == 77 && s.gap == 31 && s.log, "locked file: then every setting is there");
+        IniDoc m;
+        r.Check(!m.Load(dir + L"\\does-not-exist.ini") && !m.Unread(), "missing file: not taken for a locked one");
     }
 
     // (e) a non-ASCII value in each encoding Notepad saves: the clock (LoadSettingsFrom) and the

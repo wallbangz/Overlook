@@ -6,10 +6,12 @@
 class IniDoc {
 public:
     bool Load(const std::wstring& path);   // false if missing/unreadable: then an empty doc (UTF-16LE + BOM, CRLF)
+    bool Unread() const { return unread_; }   // the last Load found a file it couldn't read (locked by another program)
     bool LoadBytes(const std::vector<char>& bytes);
     std::vector<char> Bytes() const;       // encoded back in the file's own encoding (an ANSI file
                                            // that now holds characters its code page can't: UTF-8 + BOM)
-    bool Save(const std::wstring& path) const;   // WriteFileReplace(path, Bytes())
+    bool Save(const std::wstring& path) const;   // WriteFileReplace(path, Bytes()); false after an Unread Load,
+                                                 // whose empty doc would wipe the settings in the file
     // Value as the app reads it: first matching key in the first matching section (names compared
     // case-insensitively, trimmed), inline " ;comment" stripped, whitespace trimmed. false if absent.
     bool Get(const std::wstring& section, const std::wstring& key, std::wstring& value) const;
@@ -30,16 +32,18 @@ private:
     Enc enc_ = Enc::Utf16;
     bool bom_ = true;
     bool crlf_ = true;   // dominant line ending, used for new lines
+    bool unread_ = false;
 
     friend struct IniTestAccess;   // the self test inspects the lines
 };
 
-bool ReadFileBytes(const std::wstring& path, std::vector<char>& out);
+bool ReadFileBytes(const std::wstring& path, std::vector<char>& out);   // false: GetLastError says why
 // Writes to "<path>.tmp" in the same folder, then ReplaceFileW (keeps ACLs/attributes); if the
 // target doesn't exist, MoveFileExW. If ReplaceFileW fails after removing or keeping the original
 // but before moving the new file in, MoveFileExW finishes the job. Leaves no temp file behind on failure.
 bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes);
-// The first call in this process copies path to path + ".bak" (overwriting); later calls do nothing.
+// The first call in this process copies path to path + ".bak" (overwriting); later calls do nothing. A copy
+// that failed on an existing file (locked) is tried again at the next call.
 bool BackupIniOnce(const std::wstring& path);
 // --ini-test <folder>: round-trip checks, report in <folder>\ini-test.txt; returns 0 when all pass.
 int RunIniTest(const std::wstring& dir);

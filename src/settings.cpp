@@ -602,16 +602,28 @@ static void MigrateOldName() {
     }
 }
 
-Settings LoadSettings() {
+Settings LoadSettings(bool* unread) {
     MigrateOldName();
     const std::wstring path = IniPath();
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) WriteDefaultIni(path);
-    return LoadSettingsFrom(path);
+    return LoadSettingsFrom(path, unread);
 }
 
-Settings LoadSettingsFrom(const std::wstring& path) {
+Settings LoadSettingsAtStart(bool* unread) {
+    bool locked = false;
+    Settings s = LoadSettings(&locked);
+    for (int i = 0; locked && i < 10; ++i) {   // by a sync or a backup at logon, say
+        Sleep(100);
+        s = LoadSettings(&locked);
+    }
+    if (unread) *unread = locked;
+    return s;
+}
+
+Settings LoadSettingsFrom(const std::wstring& path, bool* unread) {
     IniDoc doc;
     doc.Load(path);   // a missing or unreadable file reads as empty: every key at its default
+    if (unread) *unread = doc.Unread();
     const Src ini{ doc, kSection };
 
     Settings d, s;
@@ -675,9 +687,11 @@ bool SaveStringTo(const std::wstring& path, const wchar_t* key, const std::wstri
     return doc.Save(path);
 }
 
-void SaveBool(const wchar_t* key, bool v) { SaveStringTo(IniPath(), key, v ? L"1" : L"0"); }
+void SaveBool(const wchar_t* key, bool v) { SaveString(key, v ? L"1" : L"0"); }
 
-void SaveString(const wchar_t* key, const std::wstring& v) { SaveStringTo(IniPath(), key, v); }
+void SaveString(const wchar_t* key, const std::wstring& v) {
+    if (!SaveStringTo(IniPath(), key, v)) MessageBeep(MB_ICONWARNING);   // as the settings window does
+}
 
 static std::wstring RunCommand() { return L"\"" + ExePath() + L"\""; }
 

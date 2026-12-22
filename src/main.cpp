@@ -48,6 +48,7 @@ UINT g_msgTaskbarCreated;
 bool g_trayAdded;
 HICON g_trayIcon;
 FILETIME g_iniTime;
+UINT g_iniRetryMs;        // > 0: Overlook.ini couldn't be read; the wait before the next try
 int g_attachFailures;
 UINT g_styleGen;          // bumped on every settings load: part of each frame's key
 
@@ -454,8 +455,8 @@ std::vector<Wanted> WantedClocks(bool includeHidden) {
 
 std::vector<Wanted> ComputeWantedClocks(bool includeHidden) {
     const auto mons = EnumMonitors();
-    IniDoc ini;
-    ini.Load(IniPath());   // once, not once per [Monitor ...] section per monitor
+    static IniDoc ini;   // kept: while the file can't be read, the sections stay as they last were, like g_s
+    if (IniDoc now; now.Load(IniPath()) || !now.Unread()) ini = std::move(now);   // once, not once per [Monitor ...] section per monitor
     const auto sections = MonitorSections(ini);
     std::vector<Wanted> out;
     for (auto& m : PickMonitors(g_s.monitor, mons)) {
@@ -1077,9 +1078,19 @@ LRESULT CALLBACK ClockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 // ------------------------------------------------------------------ settings
 
-void ApplySettings() {
-    const Settings old = g_s;
-    g_s = LoadSettings();
+// Overlook.ini is there but another program has it locked: try again soon, then less and less often.
+void RetrySettings() {
+    g_iniRetryMs = std::clamp(g_iniRetryMs * 2, 500u, 60000u);
+    Log(L"settings: Overlook.ini can't be read now; next try in %u ms", g_iniRetryMs);
+    SetTimer(g_ctl, TIMER_RELOAD, g_iniRetryMs, nullptr);
+}
+
+bool ApplySettings() {   // false: the file can't be read now, and nothing changed
+    bool unread = false;
+    const Settings old = g_s, now = LoadSettings(&unread);
+    if (unread) { RetrySettings(); return false; }   // not the defaults: they would also switch Start with Windows off
+    g_iniRetryMs = 0;
+    g_s = now;
     WantedBatch batch;   // (after g_s: the clocks follow the new settings)
     ++g_styleGen;   // fonts, sizes, shadow... may have changed: redraw even if the text didn't
     g_logEnabled = g_s.log;
@@ -1106,6 +1117,7 @@ void ApplySettings() {
         ScheduleUpdates(10 * 1000);   // switched on, or a new channel: look soon
     }
     SettingsWindowReloaded();
+    return true;
 }
 
 // animate: fade if what the clock says or its colour changed (e.g. an edited Color/Tint).
@@ -1184,7 +1196,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case TIMER_RELOAD: {
             KillTimer(hwnd, TIMER_RELOAD);
             FILETIME ft = IniWriteTime();
-            if (CompareFileTime(&ft, &g_iniTime) != 0) { ApplySettings(); Log(L"settings reloaded"); Refresh(true); }
+            if ((g_iniRetryMs || CompareFileTime(&ft, &g_iniTime) != 0) && ApplySettings()) { Log(L"settings reloaded"); Refresh(true); }
             break;
         }
         case TIMER_REFRESH:
@@ -1496,7 +1508,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     if (exitCmd) return 0;
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    g_s = LoadSettings();
+    bool unread = false;
+    g_s = LoadSettingsAtStart(&unread);
     g_logEnabled = g_s.log;
     g_logPrivate = g_s.logPrivate;
     g_iniTime = IniWriteTime();
@@ -1513,7 +1526,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         MessageBoxW(nullptr, L"Overlook could not initialise Direct2D/DirectWrite or load its fonts.", L"Overlook", MB_ICONERROR);
         return 1;
     }
-    if (g_s.startWithWindows != IsAutostartEnabled()) SetAutostart(g_s.startWithWindows);
+    if (!unread && g_s.startWithWindows != IsAutostartEnabled()) SetAutostart(g_s.startWithWindows);
 
     WNDCLASSEXW wc{ sizeof(wc) };
     wc.hInstance = inst;
@@ -1530,6 +1543,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     ChangeWindowMessageFilterEx(g_ctl, g_msgTaskbarCreated, MSGFLT_ALLOW, nullptr);
     StartWallpaperWorker(g_ctl, WM_APP_WALLPAPER);   // before the first frame: it waits for the worker's answers
+    if (unread) RetrySettings();   // the defaults until then
     // Display on/off (sends the current state right away) and lock/unlock: pause while unseen.
     g_powerNotify = RegisterPowerSettingNotification(g_ctl, &kConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
     WTSRegisterSessionNotification(g_ctl, NOTIFY_FOR_THIS_SESSION);

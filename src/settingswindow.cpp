@@ -818,7 +818,8 @@ void Window::LoadValues() {
     if (listen) sigBefore = UiaSig();
     const bool debugWas = debug_;
     if (!shot_) {   // (--settings-shot sets doc_ and allMons_ itself: made-up content)
-        doc_.Load(iniPath_);
+        // (a file another program has locked for a moment: the values stay as they were)
+        if (IniDoc now; now.Load(iniPath_) || !now.Unread()) doc_ = std::move(now);
         allMons_ = EnumMonitors();
     }
     auto mons = host_.monitors ? host_.monitors() : std::vector<SettingsMonitor>();
