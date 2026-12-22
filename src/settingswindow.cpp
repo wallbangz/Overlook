@@ -52,6 +52,7 @@ const int kSubBase = 100;        // Ctl::page of a sub-page's controls is kSubBa
 const int kSubWeatherEffects = 0;   // Weather > Effects
 const int kSubWeatherLine = 1;      // Weather > Weather line
 const wchar_t kCopyText[] = L"Copy";
+const wchar_t kTagline[] = L"A macOS lock-screen style clock that lives on the Windows desktop.";
 const wchar_t kTagText[] = L"All monitors";   // beside an app-wide setting's title while a monitor is chosen
 
 std::unique_ptr<Window> g_win;
@@ -1568,6 +1569,11 @@ bool Window::SharedHere(const Ctl& c) const {
     return c.appWide && scope_ > 0 && c.monitorId.empty() && (c.page < kGeneralPage || c.page >= kSubBase);
 }
 
+// The accent dot before a card's title: the monitor chosen has its own value, for it or for a setting inside.
+bool Window::HasDot(int lc) const {
+    return scope_ > 0 && ((ctls[lc].overridden && !ctls[lc].appWide) || !OwnInside(lc).empty());
+}
+
 std::wstring Window::ShownDesc(int i) const {
     const Ctl& c = ctls[i];
     std::wstring d = c.desc;
@@ -1812,7 +1818,7 @@ std::vector<UiaNode> Window::UiaTree() const {
                     if (!prev_.effect.empty()) n.help = L"The " + prev_.effect + L" effect is on but is not drawn in the preview";
                 } else if (it.noteKind == kAbout) {
                     n.type = UiaNode::Text;
-                    n.name = L"Overlook. Version " OVERLOOK_VERSION_W L". A macOS lock-screen style clock that lives on the Windows desktop.";
+                    n.name = std::wstring(L"Overlook. Version " OVERLOOK_VERSION_W L". ") + kTagline;
                 } else {
                     n.type = UiaNode::Text; n.name = it.note; n.live = it.noteKind != kStatic;
                 }
@@ -2092,6 +2098,7 @@ void Window::CreateFonts() {
         }
     };
     make(family_, 14, DWRITE_FONT_WEIGHT_NORMAL, false, body_);
+    make(family_, 14, DWRITE_FONT_WEIGHT_NORMAL, true, bodyWrap_);
     make(family_, 14, DWRITE_FONT_WEIGHT_NORMAL, false, bodyRight_);
     make(family_, 12, DWRITE_FONT_WEIGHT_NORMAL, true, caption_);
     make(family_, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, strong_);
@@ -2160,6 +2167,11 @@ static float TextHeight(IDWriteFactory* dw, const std::wstring& s, IDWriteTextFo
     DWRITE_TEXT_METRICS m{};
     l->GetMetrics(&m);
     return m.height;
+}
+
+// A card's title is one line, or two where a narrow window leaves it too little room.
+float Window::TitleHeight(int lc, float textW) const {
+    return std::max(20.f, TextHeight(dw_.Get(), ctls[lc].label, bodyWrap_.Get(), textW - (HasDot(lc) ? 14 : 0)));
 }
 
 void Window::Layout() {
@@ -2284,14 +2296,16 @@ void Window::LayoutPage(Page& p) {
                            L"to try another one, or set Effect back to The real weather.";
             }
             if (it.noteKind == kAbout) {   // app tile, name, version and what it is
-                it.rc = { x0 + 2, y, x1, y + 64 };
-                y += 64 + 22;
+                it.rc = { x0 + 2, y, x1, y + std::max(64.f, 44 + TextHeight(dw_.Get(), kTagline, bodyWrap_.Get(), x1 - x0 - 2 - 64)) };
+                y = it.rc.bottom + 22;
                 first = false;
                 continue;
             }
             if (it.noteKind == kPreview) {   // the live preview's frame (Stage C draws into it)
                 it.rc = { x0, y, x1, y + 262 };
-                y += 262 + 26;
+                PrevGeo g;   // (a narrow window has a smaller frame: no empty space above it)
+                if (PreviewGeo(it.rc, g)) it.rc.bottom = y + std::min(262.f, g.bezel.bottom - g.bezel.top + 8);
+                y = it.rc.bottom + 26;
                 first = false;
                 afterPreview = true;
                 continue;
@@ -2411,7 +2425,7 @@ void Window::LayoutPage(Page& p) {
             TextWidth(ctls[labelOwner].label, body_.Get()) + 10 + TextWidth(kTagText, caption_.Get()) + 16 <= textW;
         const std::wstring shown = ShownDesc(labelOwner);
         const float descH = TextHeight(dw_.Get(), shown, caption_.Get(), textW);
-        const float topH = std::max(shown.empty() ? 48.f : 62.f, 22 + 20 + descH);
+        const float topH = std::max(shown.empty() ? 48.f : 62.f, 22 + TitleHeight(labelOwner, textW) + descH);
         // The bottom strip (an override's "Only on ..." / "... keeps its own") and its button.
         const std::wstring strip = StripText(it);
         float stripH = 0, resetW = 0;
@@ -2800,8 +2814,7 @@ void Window::DrawContent() {
             DrawText(L"Overlook", name_.Get(), { tx, r.top, r.right, r.top + 26 }, t_.text);
             DrawText(L"Version " OVERLOOK_VERSION_W L"  ·  Made by wallbangz", caption_.Get(), { tx, r.top + 26, r.right, r.top + 42 }, t_.text2,
                      DWRITE_TEXT_ALIGNMENT_LEADING, false);
-            DrawText(L"A macOS lock-screen style clock that lives on the Windows desktop.", body_.Get(),
-                     { tx, r.top + 44, r.right, r.top + 64 }, t_.text);
+            DrawText(kTagline, bodyWrap_.Get(), { tx, r.top + 44, r.right, r.bottom + 2 }, t_.text, DWRITE_TEXT_ALIGNMENT_LEADING, false);
             continue;
         }
         if (it.noteKind == kPreview) { DrawPreview(r); continue; }
@@ -2867,22 +2880,21 @@ void Window::DrawContent() {
         }
         // Overridden in this monitor's section: an accent dot before the title.
         float tx = textL;
-        const float titleTop = desc.empty() ? top.top : top.top + ((top.bottom - top.top) - (20 + TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL))) / 2;
-        if (scope_ > 0 && ((c.overridden && !c.appWide) || !OwnInside(lc).empty())) {
+        const float titleH = TitleHeight(lc, textR - textL);
+        const float titleTop = top.top + ((top.bottom - top.top) - (titleH + TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL))) / 2;
+        if (HasDot(lc)) {
             brush_->SetColor(t_.accent);
-            rt_->FillEllipse(D2D1::Ellipse({ tx + 3, desc.empty() ? (top.top + top.bottom) / 2 : titleTop + 10 }, 3, 3), brush_.Get());
+            rt_->FillEllipse(D2D1::Ellipse({ tx + 3, titleTop + 10 }, 3, 3), brush_.Get());
             tx += 14;
         }
-        if (desc.empty()) {
-            DrawText(c.label, body_.Get(), { tx, top.top, textR, top.bottom }, tc);
-        } else {
+        DrawText(c.label, bodyWrap_.Get(), { tx, titleTop, textR, titleTop + titleH }, tc);
+        if (!desc.empty()) {
             const float descH = TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL);
-            DrawText(c.label, body_.Get(), { tx, titleTop, textR, titleTop + 20 }, tc);
-            DrawText(desc, caption_.Get(), { textL, titleTop + 20, textR, titleTop + 20 + descH + 2 }, dc,
+            DrawText(desc, caption_.Get(), { textL, titleTop + titleH, textR, titleTop + titleH + descH + 2 }, dc,
                      DWRITE_TEXT_ALIGNMENT_LEADING, false);
         }
         if (c.tagged) {   // app-wide, while a monitor is chosen: an outlined tag beside the title
-            const float l = tx + TextWidth(c.label, body_.Get()) + 10, my = desc.empty() ? (top.top + top.bottom) / 2 : titleTop + 10;
+            const float l = tx + TextWidth(c.label, body_.Get()) + 10, my = titleTop + 10;
             const D2D1_RECT_F tag{ l, my - 9, l + TextWidth(kTagText, caption_.Get()) + 16, my + 9 };
             StrokeRound(tag, 9, t_.contrast ? dc : Faded(dc, 0.5f));
             DrawText(kTagText, caption_.Get(), tag, dc, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -3935,7 +3947,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_GETMINMAXINFO: {
         auto* mm = (MINMAXINFO*)lp;
         const UINT dpi = GetDpiForWindow(hwnd);
-        RECT r{ 0, 0, MulDiv(720, dpi, 96), MulDiv(492, dpi, 96) };
+        RECT r{ 0, 0, MulDiv(720, dpi, 96), MulDiv(debug_ ? 548 : 508, dpi, 96) };   // (the page list and the buttons under it)
         AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
         mm->ptMinTrackSize = { r.right - r.left, r.bottom - r.top };
         return 0;

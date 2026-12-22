@@ -186,6 +186,8 @@ public:
     bool PopupOpenFor(int i) const { return popup_.ctl == i; }
     std::wstring ValueText(int i) const;               // what the control shows ("80 %", "On", "Celsius")
     std::wstring UiaName(int i) const;
+    bool HasDot(int lc) const;                         // a card's title has the dot of a monitor's own value
+    float TitleHeight(int lc, float textW) const;      // a card's title: one line, or two in a narrow window
     std::wstring ShownDesc(int i) const;               // the line under the label, as shown
     double SliderValue(int i) const;                   // the value the clock uses, even outside the track
     double SliderMin(int i) const;                     // the track's ends, widened to include that value
@@ -439,7 +441,7 @@ private:
     ComPtr<ID2D1HwndRenderTarget> hwndRt_;   // rt_ when it is the window's (for Resize)
     ComPtr<ID2D1SolidColorBrush> brush_;
     ComPtr<IDWriteFactory> dw_;
-    ComPtr<IDWriteTextFormat> body_, caption_, strong_, title_, name_, icon_, iconSmall_, iconRow_, iconText_, bodyRight_, badge_;
+    ComPtr<IDWriteTextFormat> body_, bodyWrap_, caption_, strong_, title_, name_, icon_, iconSmall_, iconRow_, iconText_, bodyRight_, badge_;
     std::wstring family_, iconFamily_;
 };
 
