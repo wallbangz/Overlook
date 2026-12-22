@@ -60,3 +60,7 @@ std::wstring WeatherLastError();
 
 // Synchronous fetch that neither reads nor writes the cache (for --weather-test).
 bool WeatherFetchOnce(const WeatherRequest& req, WeatherReading& out, std::wstring& err);
+
+// Reads saved replies, good and broken ones, without the network (for --weather-test). Adds a PASS or
+// FAIL line for each to report; false if one failed.
+bool WeatherCheckReplies(std::wstring& report);

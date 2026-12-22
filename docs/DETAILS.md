@@ -51,7 +51,7 @@ The [README](../README.md) covers installing and the main settings. This page ha
 
 ## Command-line tools
 
-- `Overlook.exe --weather-test [folder]` checks the weather line. It renders the line for made-up readings (every symbol by day and night, negative temperatures, °F, every extra, 12-hour time, polar night, stale or wrong-unit readings) and for a few real cities in other time zones. The results go to `weather-test-120.png`, `weather-test-192.png` and `weather-test.txt`. It doesn't touch a running clock or the weather cache.
+- `Overlook.exe --weather-test [folder]` checks the weather line. It renders the line for made-up readings (every symbol by day and night, negative temperatures, °F, every extra, 12-hour time, polar night, stale or wrong-unit readings) and for a few real cities in other time zones. It also reads saved replies of the weather service, good and broken ones. The results go to `weather-test-120.png`, `weather-test-192.png` and `weather-test.txt`. It doesn't touch a running clock or the weather cache.
   - `worst-case-120.png` / `-192.png` draw the whole clock with every weather extra and a long track title at three width limits.
   - `centring.txt` checks centring: every minute in 24-hour, 24-hour without a leading zero, and 12-hour AM/PM formats; every date of a year; and every weather and now-playing line above, at both DPIs. Anything more than 0.6 px off the centre line is marked UNEXPECTED.
   - `centring.txt` also checks the colon with `CentreOn=colon` in every minute, and reports how far the whole time then leans. With `FixedDigits=1` it also checks that the digits' places don't change from minute to minute.

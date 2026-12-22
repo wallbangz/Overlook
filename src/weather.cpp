@@ -206,6 +206,39 @@ struct GeoResult {
     std::wstring place;
 };
 
+// A broken reply can hold any number; one that isn't on Earth would be kept as the city's position.
+bool OnEarth(const GeoResult& g) { return std::abs(g.lat) <= 90 && std::abs(g.lon) <= 180; }
+
+// The place in a geocoding reply; qualifier: a country or its code in lower case, or empty.
+bool PickPlace(const JVal& root, const std::wstring& qualifier, GeoResult& out, std::wstring& err) {
+    const JVal* results = Get(&root, "results");
+    if (!results || results->type != JVal::Array || results->arr.empty()) {
+        err = L"no match";
+        return false;
+    }
+    const JVal* pick = &results->arr[0];
+    if (!qualifier.empty()) {
+        for (const JVal& r : results->arr) {
+            std::string cc, cn;
+            bool hit = false;
+            if (GetStr(Get(&r, "country_code"), cc) && Lower(Widen(cc)) == qualifier) hit = true;
+            if (!hit && GetStr(Get(&r, "country"), cn) && Lower(Widen(cn)) == qualifier) hit = true;
+            if (hit) { pick = &r; break; }
+        }
+    }
+    GeoResult g;
+    std::string nm, country;
+    if (!GetNum(Get(pick, "latitude"), g.lat) || !GetNum(Get(pick, "longitude"), g.lon) ||
+        !GetStr(Get(pick, "name"), nm) || !OnEarth(g)) {
+        err = L"unexpected response";
+        return false;
+    }
+    g.place = Widen(nm);
+    if (GetStr(Get(pick, "country"), country) && !country.empty()) g.place += L", " + Widen(country);
+    out = std::move(g);
+    return true;
+}
+
 bool Geocode(const std::wstring& cityIn, GeoResult& out, std::wstring& err, bool useCache = true) {
     std::wstring city = Trim(cityIn);
     std::wstring path = CachePath();
@@ -213,7 +246,7 @@ bool Geocode(const std::wstring& cityIn, GeoResult& out, std::wstring& err, bool
     std::wstring cached = useCache ? IniGet(path, L"Geocode", L"City") : std::wstring();
     if (!cached.empty() && SameCity(cached, city)) {
         GeoResult g;
-        if (WToNum(IniGet(path, L"Geocode", L"Lat"), g.lat) && WToNum(IniGet(path, L"Geocode", L"Lon"), g.lon)) {
+        if (WToNum(IniGet(path, L"Geocode", L"Lat"), g.lat) && WToNum(IniGet(path, L"Geocode", L"Lon"), g.lon) && OnEarth(g)) {
             g.place = IniGet(path, L"Geocode", L"Place");
             out = std::move(g);
             Log(L"weather: geocode cache hit for '%s' -> %s", Private(city).c_str(), Private(out.place).c_str());
@@ -234,30 +267,8 @@ bool Geocode(const std::wstring& cityIn, GeoResult& out, std::wstring& err, bool
     JVal root;
     if (!HttpGetJson(L"geocoding-api.open-meteo.com", q, root, err)) { err = L"geocoding: " + err; return false; }
 
-    const JVal* results = Get(&root, "results");
-    if (!results || results->type != JVal::Array || results->arr.empty()) {
-        err = L"geocoding: no match for '" + city + L"'";
-        return false;
-    }
-    const JVal* pick = &results->arr[0];
-    if (!qualifier.empty()) {
-        for (const JVal& r : results->arr) {
-            std::string cc, cn;
-            bool hit = false;
-            if (GetStr(Get(&r, "country_code"), cc) && Lower(Widen(cc)) == qualifier) hit = true;
-            if (!hit && GetStr(Get(&r, "country"), cn) && Lower(Widen(cn)) == qualifier) hit = true;
-            if (hit) { pick = &r; break; }
-        }
-    }
     GeoResult g;
-    std::string nm, country;
-    if (!GetNum(Get(pick, "latitude"), g.lat) || !GetNum(Get(pick, "longitude"), g.lon) ||
-        !GetStr(Get(pick, "name"), nm)) {
-        err = L"geocoding: unexpected response";
-        return false;
-    }
-    g.place = Widen(nm);
-    if (GetStr(Get(pick, "country"), country) && !country.empty()) g.place += L", " + Widen(country);
+    if (!PickPlace(root, qualifier, g, err)) { err = L"geocoding: " + err + L" for '" + city + L"'"; return false; }
 
     if (!useCache) { out = std::move(g); return true; }
     EnsureUnicodeIni(path);
@@ -328,6 +339,8 @@ void AirQuality(const GeoResult& geo, WeatherReading& r) {
     if (GetNum(Get(cur, "us_aqi"), v)) r.usAqi = ClampInt(std::round(v), 0, 1000);
 }
 
+bool ReadForecast(const JVal& root, const GeoResult& geo, const WeatherRequest& req, WeatherReading& out, std::wstring& err);
+
 bool Forecast(const GeoResult& geo, const WeatherRequest& req, WeatherReading& out, std::wstring& err) {
     std::wstring q = L"/v1/forecast?latitude=" + NumToW(geo.lat, 4) + L"&longitude=" + NumToW(geo.lon, 4) +
         L"&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_direction_10m,uv_index"
@@ -336,8 +349,10 @@ bool Forecast(const GeoResult& geo, const WeatherRequest& req, WeatherReading& o
     if (req.fahrenheit) q += L"&temperature_unit=fahrenheit&wind_speed_unit=mph";
 
     JVal root;
-    if (!HttpGetJson(L"api.open-meteo.com", q, root, err)) return false;
+    return HttpGetJson(L"api.open-meteo.com", q, root, err) && ReadForecast(root, geo, req, out, err);
+}
 
+bool ReadForecast(const JVal& root, const GeoResult& geo, const WeatherRequest& req, WeatherReading& out, std::wstring& err) {
     const JVal* cur = Get(&root, "current");
     double temp, code, isDay, hi, lo;
     if (!GetNum(Get(cur, "temperature_2m"), temp) || !GetNum(Get(cur, "weather_code"), code) ||
@@ -540,4 +555,67 @@ bool WeatherReloadCache(const std::wstring& city) {
 std::wstring WeatherLastError() {
     Lock l;
     return g_lastError;
+}
+
+// ---------------------------------------------------------------- self test
+
+bool WeatherCheckReplies(std::wstring& report) {
+    bool all = true;
+    auto check = [&](bool pass, const wchar_t* what) {
+        report += (pass ? L"PASS  " : L"FAIL  ") + std::wstring(what) + L"\r\n";
+        all = all && pass;
+    };
+
+    // The city search
+    GeoResult g;
+    auto place = [&](const std::string& json, const wchar_t* qualifier = L"") {
+        JVal root;
+        std::wstring err;
+        g = GeoResult();
+        return ParseJson(json, root) && PickPlace(root, qualifier, g, err);
+    };
+    auto at = [](const char* lat, const char* lon) {
+        return std::string("{\"results\":[{\"name\":\"Lisbon\",\"latitude\":") + lat + ",\"longitude\":" + lon + ",\"country\":\"Portugal\"}]}";
+    };
+    check(place(at("38.7167", "-9.1333")) && g.lat == 38.7167 && g.lon == -9.1333 && g.place == L"Lisbon, Portugal", L"city: a normal reply");
+    check(place(at("-90", "180")) && place(at("90", "-180")), L"city: the poles and the date line are places");
+    check(!place(at("1e308", "-1e308")), L"city: a position of 1e308 is refused");
+    check(!place(at("90.1", "0")) && !place(at("0", "-180.1")), L"city: a position just off the globe is refused");
+    check(!place(at("\"38.7\"", "-9.1")) && !place(at("null", "-9.1")), L"city: a position that isn't a number is refused");
+    check(!place("{}") && !place("[]") && !place("{\"results\":[]}") && !place("{\"results\":{}}") && !place("{\"results\":[null]}"),
+          L"city: a reply without a place is refused");
+    check(place("{\"results\":[{\"name\":\"Porto\",\"latitude\":1,\"longitude\":1,\"country_code\":\"BR\"},7,"
+                "{\"name\":\"Porto\",\"latitude\":41.1,\"longitude\":-8.6,\"country_code\":\"PT\"}]}", L"pt") && g.lat == 41.1,
+          L"city: the country picks among several");
+
+    // The forecast
+    WeatherReading r;
+    auto forecast = [&](const std::string& json) {
+        JVal root;
+        std::wstring err;
+        r = WeatherReading();
+        return ParseJson(json, root) && ReadForecast(root, g, WeatherRequest(), r, err);
+    };
+    const std::string good = R"json({"utc_offset_seconds":3600,
+        "current":{"time":"2026-12-22T14:15","temperature_2m":11.2,"apparent_temperature":7.1,"weather_code":61,"is_day":1,
+                   "wind_speed_10m":31.2,"wind_direction_10m":315,"uv_index":0.5},
+        "daily":{"temperature_2m_max":[15.1,14],"temperature_2m_min":[7,6],"sunrise":["2026-12-22T07:51","2026-12-23T07:52"],
+                 "sunset":["2026-12-22T17:19","2026-12-23T17:19"]},
+        "hourly":{"time":["2026-12-22T14:00","2026-12-22T15:00"],"precipitation_probability":[20,80]}})json";
+    auto with = [&](const std::string& from, const std::string& to) {
+        std::string s = good;
+        const size_t p = s.find(from);
+        return p == std::string::npos ? std::string() : s.replace(p, from.size(), to);
+    };
+    check(forecast(good) && r.valid && r.temp == 11.2 && r.high == 15.1 && r.low == 7 && r.code == 61 && r.rainChance == 80 &&
+          r.windDir == 315 && r.utcOffset == 3600 && r.sunUtc[0] && r.sunUtc[3] > r.sunUtc[2], L"forecast: a normal reply");
+    check(!forecast(good.substr(0, good.size() / 2)), L"forecast: a reply cut off half way is refused");
+    check(!forecast("{}") && !forecast(with("\"temperature_2m\":11.2", "\"temperature_2m\":null")) && !forecast(with("[15.1,14]", "[]")),
+          L"forecast: a reply without the temperatures is refused");
+    check(forecast(with("\"weather_code\":61", "\"weather_code\":1e308")) && r.code == 99, L"forecast: a weather code of 1e308 is limited");
+    check(forecast(with("\"wind_direction_10m\":315", "\"wind_direction_10m\":-1e308")) && r.windDir == 0, L"forecast: a wind direction of -1e308 is limited");
+    check(forecast(with("3600", "1e308")) && r.utcOffset == 18 * 3600, L"forecast: a time zone of 1e308 is limited");
+    check(forecast(with("[20,80]", "[1e308,\"x\"]")) && r.rainChance == 100, L"forecast: a rain chance of 1e308 is limited");
+    check(forecast(with("2026-12-22T07:51", "2026-99-99T99:99")) && !r.sunUtc[0] && r.sunUtc[2], L"forecast: an impossible sunrise is left out");
+    return all;
 }

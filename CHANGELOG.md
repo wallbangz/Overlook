@@ -20,6 +20,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - `Overlook.ini`: a value that starts and ends with a quote, such as the date format `'Today is' dddd 'the' d'th'`, or that holds a ` ;`, stays as you typed it in the settings window. Before, it lost its outer quotes, or everything from the ` ;` on.
 - `Overlook.ini` can also be UTF-16 BE, or UTF-16 without a byte order mark. Before, such a file was ignored and every setting was at its default.
 - `Overlook.ini`: characters that don't fit the encoding of a UTF-8 file are kept when a setting is saved. Before, each became a "�".
+- A weather reply that places a city outside the globe is refused. Before, weather for the wrong place could show from then on, and Overlook closed if `LogPrivate` was on.
 - A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
 - Security: DLLs that Windows' own components load while Overlook runs no longer come from Overlook's folder, where a planted file could have been picked up. The ones loaded at start already didn't. **Screen saver settings** opens Windows' `control.exe` by its full path.
 - Weather effects: the desktop's mouse and keyboard no longer hitch for a moment (0.1 to 0.5 s, depending on the PC and the screen) each time clouds are drawn anew. They are painted in the background, and the effect before them stays until they are ready.

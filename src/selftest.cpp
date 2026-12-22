@@ -431,6 +431,9 @@ int RunWeatherTest(const std::wstring& outDirArg) {
         report += c.detail;
         report += L"\r\n";
     }
+    report += L"Weather replies, good and broken:\r\n";
+    const bool repliesOk = WeatherCheckReplies(report);
+    report += L"\r\n";
     report += L"Track titles on the now-playing line (CleanTrackTitle):\r\n";
     for (const wchar_t* t : { L"Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]",
                               L"Die With A Smile (with Bruno Mars)", L"Bohemian Rhapsody - Remastered 2011",
@@ -453,7 +456,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = 0;
+    int rc = repliesOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {
