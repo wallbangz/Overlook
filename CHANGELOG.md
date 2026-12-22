@@ -5,9 +5,15 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ## [Unreleased]
 
 ### Changed
+- **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
+
+## [0.5.0-beta.3] - 2026-12-22
+
+A third beta of 0.5.0: clouds and fog that look like the real thing, and two fixes for rare stalls and a crash. Settings from 0.4.0 and the earlier 0.5.0 betas carry over unchanged.
+
+### Changed
 - **Clouds look like clouds.** The weather effects' clouds, also those over rain, snow and storms, are now soft cumulus with frayed outlines, bright tops and grey, flattish bases. Before, the separate round discs each was made of could be seen, most of all on a black wallpaper. They are still drawn once and then only moved by Windows.
 - **Fog looks like fog.** The mist low on the screen is now two uneven, wispy layers that drift at different speeds, instead of soft ovals that could be told apart. On light wallpapers it is paler.
-- **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
 
 ### Fixed
 - When Explorer can't say which wallpaper a monitor shows, the clock no longer holds up the desktop's mouse and keyboard for up to 1.5 seconds each time it redraws. It waits at most once for each monitor, and takes the right text colour when the answer comes.
@@ -220,7 +226,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.2...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.3...HEAD
+[0.5.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.2...v0.5.0-beta.3
 [0.5.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.1...v0.5.0-beta.2
 [0.5.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0-beta.1
 [0.4.0]: https://github.com/wallbangz/Overlook/compare/v0.3.2...v0.4.0
