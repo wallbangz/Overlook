@@ -353,13 +353,10 @@ void WriteDefaultIni(const std::wstring& path) {
 
 // Read through IniDoc, not GetPrivateProfileString: that one takes a file without a UTF-16 BOM as
 // ANSI, so UTF-8 values come out garbled and a UTF-8 BOM hides the first section. IniDoc reads
-// UTF-16LE, UTF-8 (with or without BOM) and ANSI, and finds keys the same way.
+// UTF-16, UTF-8 (with or without BOM) and ANSI, finds keys the same way and strips inline comments.
 static std::wstring ReadStr(const Src& ini, const wchar_t* key, const std::wstring& def) {
     std::wstring s;
     if (!ini.doc.Get(ini.section, key, s)) s = def;
-    // strip inline comments and whitespace
-    size_t sc = s.find(L" ;");
-    if (sc != std::wstring::npos) s.resize(sc);
     return Trim(s);
 }
 

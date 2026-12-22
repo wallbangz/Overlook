@@ -14,9 +14,11 @@ public:
     bool Save(const std::wstring& path) const;   // WriteFileReplace(path, Bytes()); false after an Unread Load,
                                                  // whose empty doc would wipe the settings in the file
     // Value as the app reads it: first matching key in the first matching section (names compared
-    // case-insensitively, trimmed), inline " ;comment" stripped, whitespace trimmed. false if absent.
+    // case-insensitively, trimmed), inline " ;comment" and quotes around it stripped, whitespace trimmed.
+    // false if absent.
     bool Get(const std::wstring& section, const std::wstring& key, std::wstring& value) const;
     bool Has(const std::wstring& section, const std::wstring& key) const;
+    // Get then gives `value` back: it is written in quotes if it has to be. The line keeps its comment.
     void Set(const std::wstring& section, const std::wstring& key, const std::wstring& value);
     bool Remove(const std::wstring& section, const std::wstring& key);   // deletes that one line
     std::vector<std::wstring> Sections() const;   // section names in file order, as written (trimmed); repeats listed once
@@ -32,6 +34,7 @@ private:
     std::vector<Line> lines_;
     Enc enc_ = Enc::Utf16;
     bool bom_ = true;
+    bool bigEndian_ = false;   // UTF-16BE
     bool crlf_ = true;   // dominant line ending, used for new lines
     bool unread_ = false;
 

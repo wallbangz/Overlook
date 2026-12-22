@@ -43,15 +43,42 @@ Parsed Parse(const std::wstring& t) {
     return p;
 }
 
-// Where the value text sits in a key line: [a, b) is the value without the whitespace around it and
-// without an inline " ;comment" (the same cut ReadStr makes). Empty values give a == b.
-void ValueSpan(const std::wstring& t, size_t eq, size_t& a, size_t& b) {
+// The value of a key line, without the whitespace around it and without an inline " ;comment".
+// [a, b) is where it sits in the line (a == b when it is empty). One pair of quotes (" or ') around the
+// whole value is dropped, as GetPrivateProfileString does, and a " ;" inside them belongs to the value.
+struct Value { size_t a, b; std::wstring text; };
+
+Value ReadValue(const std::wstring& t, size_t eq) {
     size_t end = t.find(L" ;", eq + 1);
     if (end == std::wstring::npos) end = t.size();
-    a = eq + 1;
+    size_t a = eq + 1, b = end;
     while (a < end && IsWs(t[a])) ++a;
-    b = end;
     while (b > a && IsWs(t[b - 1])) --b;
+    if (a < b && (t[a] == L'"' || t[a] == L'\'')) {
+        // The closing quote is the first one with nothing, or only a comment, after it.
+        for (size_t q = t.find(t[a], a + 1); q != std::wstring::npos; q = t.find(t[a], q + 1)) {
+            size_t rest = q + 1;
+            while (rest < t.size() && IsWs(t[rest])) ++rest;
+            const bool last = rest == t.size();
+            if (!last && !(t[rest] == L';' && t[rest - 1] == L' ')) continue;
+            // "a" ; comment has always kept its quotes: a date format may start and end with quoted text.
+            if (last || q > end || t[a + 1] == L';') return { a, q + 1, Trim(t.substr(a + 1, q - a - 1)) };
+            break;
+        }
+    }
+    return { a, b, t.substr(a, b - a) };
+}
+
+// How to write `value` into the line `t`, over [a, b), so that it reads back the same: in quotes when it
+// holds a " ;" or starts and ends with a quote ('Today is' dddd 'the' d'th'). One typed in "..." stays as it is.
+std::wstring ValueToWrite(const std::wstring& t, size_t eq, size_t a, size_t b, const std::wstring& value) {
+    const std::wstring want = Trim(value);
+    if (want.size() >= 2 && want[0] == L'"' && want.back() == L'"') return value;
+    for (const wchar_t* quote : { L"", L"\"", L"'" }) {
+        const std::wstring s = quote + value + quote;
+        if (ReadValue(t.substr(0, a) + s + t.substr(b), eq).text == want) return s;
+    }
+    return value;
 }
 
 bool IsBlankLine(const std::wstring& t) { return Parse(t).kind == Kind::Blank; }
@@ -74,6 +101,53 @@ std::vector<char> ToBytes(const std::wstring& w, UINT cp) {
     return out;
 }
 
+// A UTF-8 file with some bytes that aren't UTF-8 (a line pasted from an ANSI file, say). Each of those
+// bytes becomes a lone low surrogate, U+DC00 + the byte, which valid text never holds, so that ToUtf8
+// writes the same byte back instead of a U+FFFD.
+size_t Utf8Length(const unsigned char* p, size_t n) {   // of the character at p, 0 if it isn't one
+    const unsigned char c = p[0];
+    if (c < 0x80) return 1;
+    const size_t len = c >= 0xC2 && c <= 0xDF ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+    if (len == 0 || len > n) return 0;
+    for (size_t i = 1; i < len; ++i) if ((p[i] & 0xC0) != 0x80) return 0;
+    if ((c == 0xE0 && p[1] < 0xA0) || (c == 0xED && p[1] > 0x9F) || (c == 0xF0 && p[1] < 0x90) || (c == 0xF4 && p[1] > 0x8F)) return 0;
+    return len;
+}
+
+std::wstring FromBrokenUtf8(const char* p, size_t n) {
+    std::wstring out;
+    bool ok;
+    size_t from = 0;
+    for (size_t i = 0; i < n;) {
+        if (const size_t len = Utf8Length(reinterpret_cast<const unsigned char*>(p) + i, n - i)) { i += len; continue; }
+        out += FromBytes(p + from, i - from, CP_UTF8, 0, ok);
+        out += (wchar_t)(0xDC00 + (unsigned char)p[i]);
+        from = ++i;
+    }
+    return out + FromBytes(p + from, n - from, CP_UTF8, 0, ok);
+}
+
+std::vector<char> ToUtf8(const std::wstring& w) {
+    std::vector<char> out;
+    size_t from = 0;
+    auto flush = [&](size_t to) {
+        const std::vector<char> part = ToBytes(w.substr(from, to - from), CP_UTF8);
+        out.insert(out.end(), part.begin(), part.end());
+    };
+    for (size_t i = 0; i < w.size(); ++i) {
+        if (w[i] < 0xDC80 || w[i] > 0xDCFF || (i > 0 && IS_HIGH_SURROGATE(w[i - 1]))) continue;
+        flush(i);
+        out.push_back((char)(w[i] - 0xDC00));
+        from = i + 1;
+    }
+    flush(w.size());
+    return out;
+}
+
+void SwapBytes(std::vector<char>& b, size_t from) {
+    for (size_t i = from; i + 1 < b.size(); i += 2) std::swap(b[i], b[i + 1]);
+}
+
 }   // namespace
 
 std::wstring IniDoc::NewEol() const { return crlf_ ? L"\r\n" : L"\n"; }
@@ -84,19 +158,26 @@ bool IniDoc::LoadBytes(const std::vector<char>& bytes) {
     const unsigned char* u = reinterpret_cast<const unsigned char*>(bytes.data());
     const size_t n = bytes.size();
     std::wstring text;
+    const bool le = n >= 2 && u[0] == 0xFF && u[1] == 0xFE, be = n >= 2 && u[0] == 0xFE && u[1] == 0xFF;
+    // UTF-16 without a BOM: an ini starts with an ASCII character, so one of its two bytes is 0, and
+    // neither UTF-8 nor ANSI text holds a 0.
+    const bool noBom = n >= 2 && !le && !be && (u[0] == 0) != (u[1] == 0);
     bom_ = false;
-    if (n >= 2 && u[0] == 0xFF && u[1] == 0xFE) {
-        enc_ = Enc::Utf16; bom_ = true;
-        text.assign(reinterpret_cast<const wchar_t*>(bytes.data() + 2), (n - 2) / 2);   // an odd stray byte is dropped
-    } else if (n >= 3 && u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF) {
-        bool ok;
-        enc_ = Enc::Utf8; bom_ = true;
-        text = FromBytes(bytes.data() + 3, n - 3, CP_UTF8, 0, ok);
+    bigEndian_ = be || (noBom && u[0] == 0);
+    if (le || be || noBom) {
+        enc_ = Enc::Utf16; bom_ = !noBom;
+        std::vector<char> b(bytes.begin() + (noBom ? 0 : 2), bytes.end());
+        if (bigEndian_) SwapBytes(b, 0);
+        text.assign(reinterpret_cast<const wchar_t*>(b.data()), b.size() / 2);   // an odd stray byte is dropped
     } else {
+        bom_ = n >= 3 && u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF;
+        const char* p = bytes.data() + (bom_ ? 3 : 0);
+        const size_t len = n - (bom_ ? 3 : 0);
         bool ok;
-        text = FromBytes(bytes.data(), n, CP_UTF8, MB_ERR_INVALID_CHARS, ok);
-        if (ok) enc_ = Enc::Utf8;
-        else { enc_ = Enc::Ansi; text = FromBytes(bytes.data(), n, CP_ACP, 0, ok); }
+        enc_ = Enc::Utf8;
+        text = FromBytes(p, len, CP_UTF8, MB_ERR_INVALID_CHARS, ok);
+        if (!ok && (bom_ || GetACP() == CP_UTF8)) text = FromBrokenUtf8(p, len);
+        else if (!ok) { enc_ = Enc::Ansi; text = FromBytes(p, len, CP_ACP, 0, ok); }
     }
 
     size_t crlf = 0, lf = 0, start = 0;
@@ -125,7 +206,7 @@ bool IniDoc::Load(const std::wstring& path, std::vector<char>* raw) {
     if (!ReadFileBytes(path, bytes)) {
         const DWORD e = GetLastError();
         unread_ = e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND;
-        lines_.clear(); enc_ = Enc::Utf16; bom_ = true; crlf_ = true;
+        lines_.clear(); enc_ = Enc::Utf16; bom_ = true; bigEndian_ = false; crlf_ = true;
         return false;
     }
     if (raw) *raw = bytes;
@@ -137,12 +218,14 @@ std::vector<char> IniDoc::Bytes() const {
     for (const Line& l : lines_) { all += l.text; all += l.eol; }
     std::vector<char> out;
     if (enc_ == Enc::Utf16) {
-        if (bom_) out = { '\xFF', '\xFE' };
+        // Without a BOM only an ASCII or Latin-1 first character tells LoadBytes what it is.
+        if (bom_ || all.empty() || all[0] == 0 || all[0] > 0xFF) out = { '\xFF', '\xFE' };
         const char* p = reinterpret_cast<const char*>(all.data());
         out.insert(out.end(), p, p + all.size() * sizeof(wchar_t));
+        if (bigEndian_) SwapBytes(out, 0);
         return out;
     }
-    if (enc_ == Enc::Ansi && !all.empty() && GetACP() != CP_UTF8) {
+    if (enc_ == Enc::Ansi && !all.empty()) {
         // An ANSI file keeps its code page, unless a value was set that the code page can't hold
         // (say a city name in another script): then the file is saved as UTF-8 with a BOM, which
         // both the clock and the settings window read, instead of losing those characters as '?'.
@@ -160,8 +243,8 @@ std::vector<char> IniDoc::Bytes() const {
         out.insert(out.end(), u8.begin(), u8.end());
         return out;
     }
-    if (enc_ == Enc::Utf8 && bom_) out = { '\xEF', '\xBB', '\xBF' };
-    const std::vector<char> body = ToBytes(all, enc_ == Enc::Utf8 ? CP_UTF8 : CP_ACP);
+    if (bom_) out = { '\xEF', '\xBB', '\xBF' };
+    const std::vector<char> body = ToUtf8(all);
     out.insert(out.end(), body.begin(), body.end());
     return out;
 }
@@ -190,13 +273,7 @@ bool IniDoc::Get(const std::wstring& section, const std::wstring& key, std::wstr
     const Loc loc = Locate(section, key);
     if (loc.key == std::wstring::npos) return false;
     const std::wstring& t = lines_[loc.key].text;
-    // Same steps as the app: GetPrivateProfileString trims the value and drops one pair of surrounding
-    // quotes (" or '), then ReadStr cuts at the first " ;" and trims again.
-    std::wstring s = Trim(t.substr(Parse(t).eq + 1));
-    if (s.size() >= 2 && (s[0] == L'"' || s[0] == L'\'') && s.back() == s[0]) s = s.substr(1, s.size() - 2);
-    const size_t sc = s.find(L" ;");
-    if (sc != std::wstring::npos) s.resize(sc);
-    value = Trim(s);
+    value = ReadValue(t, Parse(t).eq).text;
     return true;
 }
 
@@ -209,14 +286,15 @@ void IniDoc::Set(const std::wstring& section, const std::wstring& key, const std
     const Loc loc = Locate(sec, k);
     if (loc.key != std::wstring::npos) {
         std::wstring& t = lines_[loc.key].text;
-        size_t a, b;
-        ValueSpan(t, Parse(t).eq, a, b);
-        t.replace(a, b - a, value);
+        const size_t eq = Parse(t).eq;
+        const Value old = ReadValue(t, eq);
+        t.replace(old.a, old.b - old.a, ValueToWrite(t, eq, old.a, old.b, value));
         return;
     }
+    const std::wstring start = k + L"=", line = start + ValueToWrite(start, k.size(), start.size(), start.size(), value);
     if (loc.last != std::wstring::npos) {
         // After the section's last key, so the comments and blank lines before the next section stay below it.
-        Line nl{ k + L"=" + value, NewEol() };
+        Line nl{ line, NewEol() };
         if (loc.last + 1 == lines_.size() && lines_[loc.last].eol.empty()) {
             lines_[loc.last].eol = NewEol();   // the file had no final newline; keep it that way
             nl.eol.clear();
@@ -229,7 +307,7 @@ void IniDoc::Set(const std::wstring& section, const std::wstring& key, const std
         if (!IsBlankLine(lines_.back().text)) lines_.push_back({ L"", NewEol() });
     }
     lines_.push_back({ L"[" + sec + L"]", NewEol() });
-    lines_.push_back({ k + L"=" + value, NewEol() });
+    lines_.push_back({ line, NewEol() });
 }
 
 bool IniDoc::Remove(const std::wstring& section, const std::wstring& key) {
@@ -337,8 +415,8 @@ struct Report {
     void Note(const std::string& what) { log += "      " + what + "\r\n"; }
 };
 
-// What Windows reads: GetPrivateProfileStringW plus ReadStr's inline-comment strip and trim. The app
-// read this way before it read through IniDoc, so Get agreeing with it keeps those files read as before.
+// What Windows reads: GetPrivateProfileStringW plus an inline-comment strip and trim. The app read this
+// way before it read through IniDoc, so Get agreeing with it keeps those files read as before.
 bool AppRead(const std::wstring& path, const std::wstring& sec, const std::wstring& key, std::wstring& out) {
     wchar_t buf[512];
     GetPrivateProfileStringW(sec.c_str(), key.c_str(), L"\x01", buf, ARRAYSIZE(buf), path.c_str());
@@ -402,6 +480,8 @@ void RunCase(Report& r, const std::string& label, const std::vector<char>& orig,
             std::wstring mine, theirs;
             const bool g = d.Get(sec, p.name, mine), a = AppRead(origPath, sec, p.name, theirs);
             ++checked;
+            // Two readings differ on purpose: "Key= ; comment" is empty, and a " ;" inside quotes stays.
+            if (g && a && ((mine.empty() && !theirs.empty() && theirs[0] == L';') || mine.find(L" ;") != std::wstring::npos)) continue;
             if (g != a || (g && mine != theirs)) bad += " line " + std::to_string(i + 1) + " key " + Narrow(p.name);
         }
         r.Check(bad.empty(), label + ": Get agrees with GetPrivateProfileString on " + std::to_string(checked) + " keys" + (bad.empty() ? "" : ", differs at:" + bad));
@@ -522,6 +602,94 @@ const Range kClampsBefore[] = {
     { L"WeatherEffectsOpacity", 0, 100 }, { L"TransitionMs", 0, 5000 }, { L"OpticalCentring", 0, 100 },
     { L"RainHours", 1, 48 }, { L"DebugWind", -60, 60 }, { L"DebugDensity", 25, 200 }, { L"ScreensaverWallpaperDim", 0, 90 }, { L"ScreensaverDriftMinutes", 1, 60 },
 };
+
+// ---- hand-edited files that used to be read or saved wrongly
+
+std::vector<char> Chars(const std::string& s) { return std::vector<char>(s.begin(), s.end()); }
+
+void RunHandEditedChecks(Report& r, const std::wstring& dir) {
+    // How a value is read, with comments and quotes around it.
+    static const struct { const wchar_t *text, *value; } kRead[] = {
+        { L"Lisbon ; home", L"Lisbon" }, { L" ; home", L"" }, { L"   ; home", L"" }, { L";home", L";home" }, { L"", L"" },
+        { L"\"a ;b\"", L"a ;b" }, { L"'a ;b'", L"a ;b" }, { L"\"a ;b\" ; c", L"a ;b" }, { L"\"a ;b\"  ; \"c\"", L"a ;b" },
+        { L"\"a\" ; c", L"\"a\"" }, { L"\"a\" ; \"c\"", L"\"a\"" }, { L"'a' ; it's c", L"'a'" }, { L"\"a ;b", L"\"a" }, { L"\"\"", L"" }, { L"\"", L"\"" },
+        { L"\"'Hoje' dddd 'fim'\"", L"'Hoje' dddd 'fim'" }, { L"'Hoje' dddd ; c", L"'Hoje' dddd" },
+    };
+    for (const auto& c : kRead) {
+        IniDoc d;
+        std::wstring got;
+        d.LoadBytes(ToBytes(std::wstring(L"[Clock]\r\nDateFormat=") + c.text + L"\r\n", CP_UTF8));
+        r.Check(d.Get(L"Clock", L"DateFormat", got) && got == c.value, "read: DateFormat=" + Narrow(c.text) + " is <" + Narrow(c.value) + ">");
+    }
+
+    // Whatever is set reads back the same, over any old value, and the line keeps its comment.
+    static const wchar_t* const kSet[] = {
+        L"", L"Lisbon", L"a ;b", L"'Hoje' dddd 'fim'", L"'Hoje'", L";x", L" ;x", L"a\" ;b", L"it's ;b's", L"'a ;b' ;'c'", L"\"a\" b", L"\"", L"'",
+    };
+    static const wchar_t* const kOld[] = { L"", L"old", L" old ; note", L" ; note", L"\"old ;er\"", L"'old ;er' ; note", L"\"old\" ; note" };
+    std::string bad;
+    size_t checked = 0;
+    for (const wchar_t* v : kSet)
+        for (const wchar_t* o : kOld) {
+            const std::wstring old = o, note = old.find(L"; note") != std::wstring::npos ? L" ; note" : L"";
+            const std::wstring path = dir + L"\\h-set.ini";
+            WriteText(path, L"[Clock]\r\nDateFormat=" + old + L"\r\nLog=1\r\n");
+            IniDoc d;
+            std::wstring got, line;
+            const bool saved = SaveStringTo(path, L"DateFormat", v) && d.Load(path) && d.Get(L"Clock", L"DateFormat", got);
+            if (IniTestAccess::Lines(d).size() == 3) line = IniTestAccess::Lines(d)[1].text;
+            const Settings s = LoadSettingsFrom(path);
+            ++checked;
+            if (!saved || got != Trim(v) || s.dateFormat != Trim(v) || !s.log ||
+                (!note.empty() && (line.size() < note.size() || line.substr(line.size() - note.size()) != note)))
+                bad += " <" + Narrow(v) + "> over <" + Narrow(old) + "> gave " + Narrow(line) + ";";
+        }
+    r.Check(bad.empty(), "set: " + std::to_string(checked) + " changes read back the same and keep their comment" + (bad.empty() ? "" : ", wrong:" + bad));
+    {
+        IniDoc d;   // a new line, and a value typed in quotes
+        std::wstring a, b;
+        d.Set(L"Clock", L"DateFormat", L"'Hoje' dddd 'fim'");
+        d.Set(L"Clock", L"WeatherCity", L"\"Porto\"");
+        r.Check(d.Get(L"Clock", L"DateFormat", a) && a == L"'Hoje' dddd 'fim'" && d.Get(L"Clock", L"WeatherCity", b) && b == L"Porto",
+                "set: a new line too; a value typed in \"...\" reads without them");
+    }
+
+    // UTF-16 as Notepad can also save it: big-endian, and either order without a BOM.
+    const std::wstring text = L"[Clock]\r\nWeatherCity=São Paulo\r\nLog=1\r\n";
+    for (int e = 0; e < 3; ++e) {
+        const char* const name[] = { "utf16be", "utf16be without a BOM", "utf16le without a BOM" };
+        std::vector<char> b;
+        if (e == 0) b = { '\xFE', '\xFF' };
+        for (wchar_t c : text) {
+            const char hi = (char)(c >> 8), lo = (char)(c & 0xFF);
+            b.push_back(e < 2 ? hi : lo);
+            b.push_back(e < 2 ? lo : hi);
+        }
+        const std::wstring path = dir + L"\\h-utf16.ini";
+        WriteFileReplace(path, b);
+        IniDoc d;
+        const bool same = d.Load(path) && d.Bytes() == b;
+        const Settings s = LoadSettingsFrom(path);
+        r.Check(same && s.weatherCity == L"São Paulo" && s.log, std::string(name[e]) + ": read, and round-trips");
+        std::vector<char> after;
+        const bool saved = SaveStringTo(path, L"Gap", L"31") && ReadFileBytes(path, after);
+        const Settings s2 = LoadSettingsFrom(path);
+        r.Check(saved && after.size() > b.size() && std::equal(b.begin(), b.end(), after.begin()) && s2.gap == 31 && s2.weatherCity == L"São Paulo",
+                std::string(name[e]) + ": a change only appends its line (encoding kept)");
+    }
+
+    // A UTF-8 file with a BOM and bytes that aren't UTF-8: each is saved as it was.
+    {
+        const std::string head = "\xEF\xBB\xBF; caf\xE9 \xC3\xA9 \xF0\x9F\x98\x80 \xED\xB2\x80 \xC3";
+        const std::vector<char> b = Chars(head + "\r\n[Clock]\r\nWeatherCity=S\xE3o Paulo\r\nGap=9 ; \xFF\r\n");
+        IniDoc d;
+        d.LoadBytes(b);
+        r.Check(d.Bytes() == b, "utf8-bom with stray bytes: round-trips");
+        d.Set(L"Clock", L"Gap", L"31");
+        r.Check(d.Bytes() == Chars(head + "\r\n[Clock]\r\nWeatherCity=S\xE3o Paulo\r\nGap=31 ; \xFF\r\n"),
+                "utf8-bom with stray bytes: a change keeps them, on its own line too");
+    }
+}
 
 void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defPath) {
     size_t n = 0;
@@ -907,7 +1075,10 @@ int RunIniTest(const std::wstring& dir) {
         }
     }
 
-    // (f) the key table, the reader and the default ini agree
+    // (f) comments, quotes and encodings that used to go wrong
+    RunHandEditedChecks(r, dir);
+
+    // (g) the key table, the reader and the default ini agree
     RunTableChecks(r, dir, defPath);
 
     r.log += r.ok ? "\r\nALL PASS\r\n" : "\r\nSOME FAILED\r\n";
