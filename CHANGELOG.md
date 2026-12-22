@@ -10,6 +10,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Fixed
 - When Explorer can't say which wallpaper a monitor shows, the clock no longer holds up the desktop's mouse and keyboard for up to 1.5 seconds each time it redraws. It waits at most once for each monitor, and takes the right text colour when the answer comes.
+- Overlook could crash, or hold up the desktop for 3 seconds, if the graphics driver stopped responding while a rain or thunderstorm effect was being removed.
 
 ## [0.5.0-beta.2] - 2026-12-21
 

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <algorithm>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -269,41 +270,28 @@ COLORREF StormColor(COLORREF c) {
 // not a frame count, so the fall keeps its speed when a frame is late.
 constexpr double kRainScale = 0.5;   // swap chain px per screen px; the compositor enlarges it (linear)
 constexpr double kRainHz = 60;
+constexpr DWORD kRainStopMs = 100;     // the most the UI thread waits for the drawing thread to end
 constexpr UINT32 kAtlasW = 1024;
 
 std::vector<class RainEngine*> g_rainEngines;   // UI thread only: SetPaused finds them by window
 
-class RainEngine final : public IUnknown {
+// The thread keeps the engine alive for as long as it runs: a call into a hung graphics driver may not
+// return for many seconds, and whatever it then touches must still be there.
+class RainEngine final : public std::enable_shared_from_this<RainEngine> {
 public:
     // One streak of a tile: its sprite in the atlas, and where the sprite's top-left sits relative
     // to the tile's origin (swap chain px).
     struct Streak { D2D1_RECT_U src; float x, y; };
     struct Layer { double tileW, tileH, vx, vy; std::vector<Streak> streaks; };   // swap chain px, px/s
 
-    RainEngine(HWND hwnd) : hwnd_(hwnd) { g_rainEngines.push_back(this); }
+    explicit RainEngine(HWND hwnd) : hwnd_(hwnd) {}
     ~RainEngine() {
-        std::erase(g_rainEngines, this);
-        if (thread_) {
-            stop_ = true;
-            SetEvent(wake_);
-            if (WaitForSingleObject(thread_, 3000) != WAIT_OBJECT_0) Log(L"weatherfx: rain thread did not stop");
-            CloseHandle(thread_);
-        }
+        if (thread_) CloseHandle(thread_);   // (this may be running on that thread, as it ends)
         if (timer_) CloseHandle(timer_);
         if (wake_) CloseHandle(wake_);
     }
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
-        if (!out) return E_POINTER;
-        if (iid == __uuidof(IUnknown)) { *out = static_cast<IUnknown*>(this); AddRef(); return S_OK; }
-        *out = nullptr;
-        return E_NOINTERFACE;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
-    ULONG STDMETHODCALLTYPE Release() override {
-        const ULONG n = --refs_;
-        if (!n) delete this;
-        return n;
-    }
+    RainEngine(const RainEngine&) = delete;
+    RainEngine& operator=(const RainEngine&) = delete;
 
     // Its own D3D device, D2D factory and context: the thread never shares a D3D context or a
     // single-threaded D2D factory with the clock's renderer. Only the swap chain goes to DComp.
@@ -363,17 +351,30 @@ public:
     void SetAtlas(ID2D1Bitmap1* atlas, std::vector<Layer>&& layers) { atlas_ = atlas; layers_ = std::move(layers); }
 
     // Draws the first frame here (so the fade-in has something to show), then hands the device to
-    // the thread, which draws from then on. (The engine holds no reference for the thread: the
-    // destructor stops it and waits for it.)
+    // the thread, which draws from then on, until Stop.
     bool Start() {
         QueryPerformanceFrequency(&freq_);
         QueryPerformanceCounter(&t0_);
         if (!Draw(0)) return false;
-        thread_ = CreateThread(nullptr, 0, [](void* self) -> DWORD {
-            static_cast<RainEngine*>(self)->Run();
+        auto self = std::make_unique<std::shared_ptr<RainEngine>>(shared_from_this());   // the thread's own reference
+        thread_ = CreateThread(nullptr, 0, [](void* p) -> DWORD {
+            const std::unique_ptr<std::shared_ptr<RainEngine>> own(static_cast<std::shared_ptr<RainEngine>*>(p));
+            (*own)->Run();
             return 0;
-        }, this, 0, nullptr);
-        return thread_ != nullptr;
+        }, self.get(), 0, nullptr);
+        if (!thread_) return false;
+        (void)self.release();   // the thread's now
+        g_rainEngines.push_back(this);
+        return true;
+    }
+    // Ends the drawing (UI thread). The thread is normally done within a frame. This thread shares input with
+    // the desktop, so it doesn't wait for one stuck in the driver: that one frees the engine when it returns.
+    void Stop() {
+        std::erase(g_rainEngines, this);
+        if (!thread_) return;
+        stop_ = true;
+        SetEvent(wake_);
+        if (WaitForSingleObject(thread_, kRainStopMs) != WAIT_OBJECT_0) Log(L"weatherfx: rain thread still busy; leaving it to finish");
     }
     HWND Hwnd() const { return hwnd_; }
     bool Hardware() const { return hw_; }
@@ -416,7 +417,9 @@ private:
         if (SUCCEEDED(hr)) hr = swap_->Present(0, 0);
         if (FAILED(hr)) {
             Log(L"weatherfx: rain frame failed 0x%08X", hr);
-            if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) g_fxLost = true;
+            if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+                if (!stop_) g_fxLost = true;   // (nobody misses one that was stopped)
+            }
             return false;
         }
         return true;
@@ -462,7 +465,6 @@ private:
     }
 
     HWND hwnd_;
-    std::atomic<ULONG> refs_{ 1 };
     std::atomic<bool> stop_{ false }, paused_{ false };
     int bw_ = 0, bh_ = 0;
     bool hw_ = false;
@@ -476,6 +478,31 @@ private:
     std::vector<D2D1_RECT_U> src_;
     HANDLE thread_ = nullptr, wake_ = nullptr, timer_ = nullptr;
     LARGE_INTEGER freq_{}, t0_{};
+};
+
+// The layer's hold on its engine, as a COM object to fit in Keep: releasing it stops the drawing.
+class RainHold final : public IUnknown {
+public:
+    explicit RainHold(std::shared_ptr<RainEngine> engine) : engine_(std::move(engine)) {}
+    ~RainHold() { engine_->Stop(); }
+    RainHold(const RainHold&) = delete;
+    RainHold& operator=(const RainHold&) = delete;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out) return E_POINTER;
+        if (iid == __uuidof(IUnknown)) { *out = static_cast<IUnknown*>(this); AddRef(); return S_OK; }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = --refs_;
+        if (!n) delete this;
+        return n;
+    }
+
+private:
+    std::atomic<ULONG> refs_{ 1 };
+    std::shared_ptr<RainEngine> engine_;
 };
 
 bool BuildRain(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes, HWND hwnd) {
@@ -492,8 +519,9 @@ bool BuildRain(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
                                      mix(GetBValue(p.color), GetBValue(ice), 0.45))
                                : p.color;
 
-    ComPtr<RainEngine> engine;
-    engine.Attach(new RainEngine(hwnd));
+    const auto engine = std::make_shared<RainEngine>(hwnd);
+    ComPtr<IUnknown> hold;
+    hold.Attach(new RainHold(engine));
     if (!engine->Init(bw, bh)) return false;
     ID2D1DeviceContext3* dc = engine->Dc();
 
@@ -586,7 +614,7 @@ bool BuildRain(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
     v->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
     if (FAILED(v->SetContent(engine->Swap())) || FAILED(layer->AddVisual(v.Get(), TRUE, nullptr))) return false;
     if (!engine->Start()) return false;
-    keep.push_back(v); keep.push_back(st); keep.push_back(engine);
+    keep.push_back(v); keep.push_back(st); keep.push_back(hold);
     Log(L"weatherfx: rain: %d streaks in 3 layers, atlas %ux%u, drawn at %dx%d, %.0f Hz on the %s", total, kAtlasW, atlasH, bw, bh,
         kRainHz, engine->Hardware() ? L"GPU" : L"CPU (WARP)");
     return true;
