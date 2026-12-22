@@ -929,8 +929,8 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             return v;
         };
         auto inUse = [&] { IniDoc d; d.Load(p); return ProfileInUse(d); };
-        auto list = [&] { std::wstring all; for (auto& n : ListProfiles(p, inUse())) all += n + L"|"; return all; };
-        for (auto* n : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + n + L".ini").c_str());
+        auto list = [&] { std::wstring all; for (auto& name : ListProfiles(p, inUse())) all += name + L"|"; return all; };
+        for (auto* name : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + name + L".ini").c_str());
 
         WriteText(p, L"; mine\r\n[Clock]\r\nTint=5 ; a little\r\nHideClocks=1\r\nWeatherCity=Oslo\r\nMyKey=a\r\n[Monitor 2]\r\nTint=9\r\n");
         const auto first = text(p);
@@ -978,11 +978,11 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         r.Check(NewProfile(p, L"Night 2") && list() == L"Evening|Night 2|Night 10|", "profiles: listed in order, numbers as numbers");
         r.Check(FreeProfileName(p, inUse(), L"Night", 2) == L"Night 3" && FreeProfileName(p, inUse(), L"Day", 1) == L"Day", "profiles: a free name is found");
         std::string bad;
-        for (auto* n : { L"", L" a", L"a ", L"a.", L"a/b", L"a\\b", L"..", L"a:b", L"a;b", L"nul", L"COM1", L"Con.x", L"a\tb",
-                         L"12345678901234567890123456789012345678901" }) if (ValidProfileName(n)) bad += " " + Narrow(n);
-        for (auto* n : { L"Work", L"Évening = 2", L"a.b", L"[x]", L"Console", L"#1", L"It's & co" }) {
+        for (auto* name : { L"", L" a", L"a ", L"a.", L"a/b", L"a\\b", L"..", L"a:b", L"a;b", L"nul", L"COM1", L"Con.x", L"a\tb",
+                         L"12345678901234567890123456789012345678901" }) if (ValidProfileName(name)) bad += " " + Narrow(name);
+        for (auto* name : { L"Work", L"Évening = 2", L"a.b", L"[x]", L"Console", L"#1", L"It's & co" }) {
             WriteText(p, L"[Clock]\r\nTint=5\r\n");
-            if (!ValidProfileName(n) || !RenameProfile(p, n) || inUse() != n) bad += " good:" + Narrow(n);
+            if (!ValidProfileName(name) || !RenameProfile(p, name) || inUse() != name) bad += " good:" + Narrow(name);
         }
         r.Check(bad.empty(), "profiles: names" + (bad.empty() ? "" : ", wrong:" + bad));
         WriteText(p, L"[Clock]\r\nProfile=..\\..\\x\r\n");
@@ -991,7 +991,7 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         for (auto* k : { L"Monitor", L"StartWithWindows", L"TrayIcon", L"CheckForUpdates", L"UpdateChannel", L"HideClocks", L"HiddenMonitors", L"Log", L"LogPrivate" })
             if (const KeyDef* d = FindKey(k); !d || !d->appWide) unknown += " " + Narrow(k);
         r.Check(unknown.empty(), "profiles: the keys that stay are app-wide keys" + (unknown.empty() ? "" : ", not:" + unknown));
-        for (auto* n : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + n + L".ini").c_str());
+        for (auto* name : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + name + L".ini").c_str());
         RemoveDirectoryW(folder.c_str());
     }
 
