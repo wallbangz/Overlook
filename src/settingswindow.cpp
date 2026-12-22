@@ -518,8 +518,8 @@ void Window::BuildControls() {
 
     // Now playing
     {
-        const int np = add(Kind::Toggle, kPlayingPage, L"NowPlaying", L"Show what's playing", L"From Windows' media controls. Which apps, and how long it stays after pausing");
-        expander(kPlayingPage, { np }, 0xE8D6, L"-");
+        const int np = add(Kind::Toggle, kPlayingPage, L"NowPlaying", L"Show what's playing", L"From Windows' media controls");
+        expander(kPlayingPage, { np }, 0xE8D6, L"");
         const int a = add(Kind::Edit, kPlayingPage, L"NowPlayingApps", L"Apps",
                           L"Part of each app's name, comma separated. Add chrome, msedge or firefox for browsers, or "
                           L"\u201Call\u201D for every app.");
