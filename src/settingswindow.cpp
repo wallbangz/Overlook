@@ -3053,7 +3053,7 @@ void Window::DrawCtl(int i, bool inContent) {
     }
     case Kind::Button: {
         const bool undo = c.action == kUndo;
-        if (c.action == kGetUpdate || c.action == kRestoreYes) {   // the one thing to do there: an accent button
+        if (c.action == kGetUpdate) {   // the one thing to do on the page: an accent button
             // Readable text on the green: black on the bright dark-theme green, white on the deeper link green.
             D2D1_COLOR_F fill = t_.contrast ? t_.accent : t_.dark ? t_.accent : t_.link;
             if (!t_.contrast) fill.a = 1 - 0.1f * lit;
