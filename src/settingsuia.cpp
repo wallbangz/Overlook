@@ -531,6 +531,7 @@ std::wstring AutomationId(const Window& w, int i) {
     switch (c.action) {
     case kScope: return L"Scope";
     case kUrl: return L"Link:" + c.url + (c.args.empty() ? L"" : L" " + c.args);
+    case kFileNote: return L"FileNote";
     case kNone: return c.kind == Kind::Static ? L"DebugModeNote" : L"Control" + std::to_wstring(c.id);
     default: return L"Action" + std::to_wstring((int)c.action);
     }
@@ -569,7 +570,7 @@ IFACEMETHODIMP Element::GetPropertyValue(PROPERTYID p, VARIANT* v) {
     case UIA_AcceleratorKeyPropertyId:
         if (c.kind == Kind::NavItem) str(L"Ctrl+Tab");
         else if (c.action == kBack) str(L"Alt+Left");
-        else if (c.kind == Kind::Static) str(L"Ctrl+Shift+D");
+        else if (c.kind == Kind::Static && c.action == kNone) str(L"Ctrl+Shift+D");
         break;
     case UIA_AutomationIdPropertyId: str(AutomationId(w, i)); break;
     case UIA_ControlTypePropertyId: {

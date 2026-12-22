@@ -119,7 +119,8 @@ bool IniDoc::LoadBytes(const std::vector<char>& bytes) {
     return true;
 }
 
-bool IniDoc::Load(const std::wstring& path) {
+bool IniDoc::Load(const std::wstring& path, std::vector<char>* raw) {
+    if (raw) raw->clear();
     std::vector<char> bytes;
     if (!ReadFileBytes(path, bytes)) {
         const DWORD e = GetLastError();
@@ -127,6 +128,7 @@ bool IniDoc::Load(const std::wstring& path) {
         lines_.clear(); enc_ = Enc::Utf16; bom_ = true; crlf_ = true;
         return false;
     }
+    if (raw) *raw = bytes;
     return LoadBytes(bytes);
 }
 
@@ -849,6 +851,9 @@ int RunIniTest(const std::wstring& dir) {
         r.Check(SaveStringTo(path, L"Gap", L"31"), "locked file: a write works once it is released");
         const Settings s = LoadSettingsFrom(path, &unread);
         r.Check(!unread && s.timeSize == 77 && s.gap == 31 && s.log, "locked file: then every setting is there");
+        std::vector<char> raw;
+        ReadFileBytes(path, after);
+        r.Check(d.Load(path, &raw) && !d.Unread() && raw == after, "locked file: then Load works again and hands over its bytes (Undo changes)");
         IniDoc m;
         r.Check(!m.Load(dir + L"\\does-not-exist.ini") && !m.Unread(), "missing file: not taken for a locked one");
     }

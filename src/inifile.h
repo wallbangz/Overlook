@@ -5,7 +5,8 @@
 // Line-based editor for Overlook.ini: changes only the lines it is asked to.
 class IniDoc {
 public:
-    bool Load(const std::wstring& path);   // false if missing/unreadable: then an empty doc (UTF-16LE + BOM, CRLF)
+    // false if missing/unreadable: then an empty doc (UTF-16LE + BOM, CRLF). raw: the file's bytes as read.
+    bool Load(const std::wstring& path, std::vector<char>* raw = nullptr);
     bool Unread() const { return unread_; }   // the last Load found a file it couldn't read (locked by another program)
     bool LoadBytes(const std::vector<char>& bytes);
     std::vector<char> Bytes() const;       // encoded back in the file's own encoding (an ANSI file

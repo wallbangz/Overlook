@@ -31,7 +31,7 @@ enum class Kind {
     Button,
     Link,
     Reset,      // "Reset": removes a monitor's override
-    Static,     // text only (the DEBUG MODE footer): never focused or clicked
+    Static,     // text only (the DEBUG MODE footer, the Overlook.ini note): never focused or clicked
     Chevron,    // a card's expand/collapse button, or (with subPage) the one that opens a sub-page
 };
 
@@ -39,7 +39,8 @@ enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, k
               kUpdateStatus, kCheckUpdates, kGetUpdate, kWhatsNew,   // the update check (About page)
               kZipDigest, kCopyDigest,                               // the offered zip's SHA-256: its row, and Copy
               kUseSaver, kSaverNote,                                 // Screensaver page: the button, and the line under it
-              kBack };                                               // the breadcrumb's parent: back from a sub-page
+              kBack,                                                 // the breadcrumb's parent: back from a sub-page
+              kFileNote };                                           // the strip saying that Overlook.ini can't be read or saved
 
 struct Option { std::wstring value, label; };
 
@@ -268,6 +269,9 @@ private:
     void ResetOverride(int i);
     void WriteShowMonitor(int i, bool on);
     void Undo();
+    void ReadIni(IniDoc& d);                           // the file as it is now; its first bytes are kept for Undo
+    void Saved();                                      // after a write: the clock reloads, Undo wakes
+    void NotSaved();                                   // a write failed: a warning sound, and the note says why
     void SetScope(int s);
     // layout and drawing
     void Layout();
@@ -351,6 +355,11 @@ private:
     std::wstring iniPath_;
     IniDoc doc_;                   // the file as last read
     std::vector<char> original_;   // the file as it was when the window opened (Undo changes)
+    bool originalRead_ = false;    // ... once it could be read (another program may have it locked at first)
+    bool iniUnread_ = false;       // Overlook.ini can't be read now: looked at again every second (TIMER_FILE)
+    bool notSaved_ = false;        // the last change couldn't be written
+    int fileNote_ = -1;            // the strip under the content that says so
+    float fileNoteH_ = 0;          // its height, 0 while it isn't shown
     bool changed_ = false;
     std::vector<SettingsMonitor> monitors_;
     std::vector<MonitorInfo> allMons_;

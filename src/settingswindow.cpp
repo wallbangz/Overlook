@@ -29,7 +29,7 @@ namespace sw {
 namespace {
 
 const wchar_t kClass[] = L"OverlookSettings";
-enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2, TIMER_THEME = 3, TIMER_SPIN = 4 };
+enum : UINT_PTR { TIMER_SLIDER = 1, TIMER_PREVIEW = 2, TIMER_THEME = 3, TIMER_SPIN = 4, TIMER_FILE = 5 };
 enum : UINT { WM_APP_MOVEFOCUS = WM_APP + 40, WM_APP_DEBUG = WM_APP + 42, WM_APP_PREVIEW = WM_APP + 43,
               WM_APP_POPUP = WM_APP + 44 };   // (+41: UI Automation Invoke)
 
@@ -309,6 +309,10 @@ void Window::BuildControls() {
         // The DEBUG MODE footer: drawn under the content on every page, exposed as text.
         debugLabel_ = add(Kind::Static, -1, L"", L"Debug mode is on", L"Ctrl+Shift+D turns it off", L"");
         ctls[debugLabel_].visible = false;
+        // Above it, while Overlook.ini can't be read or saved: why a change only gave a warning sound.
+        fileNote_ = add(Kind::Static, -1, L"", L"", L"", L"");
+        ctls[fileNote_].action = kFileNote;
+        ctls[fileNote_].visible = false;
         // A sub-page's title is "<page> > <sub-page>": the page's name is this link, back one level.
         crumb_ = add(Kind::Link, -1, L"", L"Weather", L"Back to the page", L"");
         ctls[crumb_].action = kBack;
@@ -818,6 +822,14 @@ std::wstring Window::Effective(const Ctl& c, bool* overridden) const {
     return v;
 }
 
+void Window::ReadIni(IniDoc& d) {
+    std::vector<char> raw;
+    d.Load(iniPath_, &raw);
+    if (originalRead_ || d.Unread()) return;
+    originalRead_ = true;
+    original_ = std::move(raw);   // (empty: there was no file)
+}
+
 void Window::LoadValues() {
     // With a screen reader connected: remember the tree's shape, to tell it when rows came or went (a monitor
     // plugged in, the Debug page, a note appearing, an update offered...).
@@ -826,8 +838,17 @@ void Window::LoadValues() {
     if (listen) sigBefore = UiaSig();
     const bool debugWas = debug_;
     if (!shot_) {   // (--settings-shot sets doc_ and allMons_ itself: made-up content)
-        // (a file another program has locked for a moment: the values stay as they were)
-        if (IniDoc now; now.Load(iniPath_) || !now.Unread()) doc_ = std::move(now);
+        // A file another program has locked: the values stay as they were (the defaults, if it was locked when
+        // the window opened) and the note says so, until the timer finds that it can be read.
+        IniDoc now;
+        ReadIni(now);
+        if (!now.Unread()) {
+            doc_ = std::move(now);
+            if (iniUnread_) notSaved_ = false;   // whatever held it is gone
+        }
+        iniUnread_ = now.Unread();
+        if (hwnd && iniUnread_) SetTimer(hwnd, TIMER_FILE, 1000, nullptr);
+        else if (hwnd) KillTimer(hwnd, TIMER_FILE);
         allMons_ = EnumMonitors();
     }
     auto mons = host_.monitors ? host_.monitors() : std::vector<SettingsMonitor>();
@@ -845,6 +866,19 @@ void Window::LoadValues() {
     debug_ = doc_.Get(L"Clock", L"DebugMode", dm) && ParseBool(Trim(dm), false);
     if (debugNav_ >= 0) ctls[debugNav_].visible = debug_;
     if (debugLabel_ >= 0) ctls[debugLabel_].visible = debug_;
+    bool sayNote = false;
+    if (fileNote_ >= 0) {
+        const std::wstring note =
+            iniUnread_ && !originalRead_ ? L"Overlook.ini can’t be read now, so these are the default settings, not yours, and changes "
+                                           L"aren’t saved. Another program may have it open. Your settings show here as soon as it can be read."
+            : iniUnread_ ? L"Overlook.ini can’t be read now, so changes aren’t saved. Another program may have it open."
+            : notSaved_ ? L"The last change wasn’t saved, because Overlook.ini couldn’t be written. Another program may have it open, "
+                          L"or it may be read-only." : L"";
+        Ctl& c = ctls[fileNote_];
+        sayNote = !note.empty() && note != c.label;
+        c.label = note;
+        c.visible = !note.empty();
+    }
     if (!debug_ && page_ == kDebugPage) {   // turned off while on it: back to the first page
         if (popup_.ctl >= 0) popup_.ctl = -1;
         if (sliderPending_ && ctls[sliderCtl_].page == kDebugPage) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }
@@ -945,6 +979,7 @@ void Window::LoadValues() {
         if (debug_ != debugWas) UiaRaiseStructure(*this, UiaNode::Tab);   // the Debug page came or went
         UiaRaiseStructure(*this, UiaNode::Root);
     }
+    if (sayNote) UiaRaiseNotice(*this, fileNote_, ctls[fileNote_].label, L"OverlookIniFile");
 }
 
 void Window::UpdateEnabled() {
@@ -1272,31 +1307,42 @@ void Window::Write(int i, const std::wstring& v) {
     const bool global = c.appWide || scope_ == 0;
     if (v == now && (global || overridden)) { c.value = v; Invalidate(); return; }
     IniDoc d;
-    d.Load(iniPath_);   // fresh: the tray or an editor may have changed it since
+    ReadIni(d);   // fresh: the tray or an editor may have changed it since
     BackupIniOnce(iniPath_);
     d.Set(global ? L"Clock" : scopes_[scope_].section, c.key, v);
-    if (!d.Save(iniPath_)) { MessageBeep(MB_ICONWARNING); LoadValues(); return; }
-    changed_ = true;
+    if (!d.Save(iniPath_)) { NotSaved(); return; }
+    Saved();
     c.value = v;
     const bool wasOver = c.overridden;
-    if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
     LoadValues();
     NotifyValue(i);
     if (ctls[i].overridden != wasOver) UiaRaiseStatus(*this, i);
 }
 
+void Window::Saved() {
+    changed_ = true;
+    notSaved_ = false;
+    if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
+}
+
+void Window::NotSaved() {
+    MessageBeep(MB_ICONWARNING);
+    notSaved_ = true;
+    iniUnread_ = false;   // LoadValues looks again; if the file is free by now, the note stays with this change
+    if (fileNote_ >= 0) ctls[fileNote_].label.clear();   // a screen reader hears it each time
+    LoadValues();
+}
+
 void Window::ResetOverride(int i) {
     const Ctl& o = ctls[ctls[i].owner];
     IniDoc d;
-    d.Load(iniPath_);
+    ReadIni(d);
     BackupIniOnce(iniPath_);
     bool removed = false;
     if (scope_ > 0) removed = d.Remove(scopes_[scope_].section, o.key);
     else for (auto& sec : o.elsewhereSections) removed |= d.Remove(sec, o.key);   // every monitor back on [Clock]
-    if (removed && d.Save(iniPath_)) {
-        changed_ = true;
-        if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
-    }
+    if (d.Unread() || (removed && !d.Save(iniPath_))) { NotSaved(); return; }
+    if (removed) Saved();
     const int owner = ctls[i].owner;
     LoadValues();
     if (focus_ == i) SetFocusCtl(owner, kbdCues_);
@@ -1306,7 +1352,7 @@ void Window::ResetOverride(int i) {
 
 void Window::WriteShowMonitor(int i, bool on) {
     IniDoc d;
-    d.Load(iniPath_);
+    ReadIni(d);
     std::wstring hidden;
     d.Get(L"Clock", L"HiddenMonitors", hidden);
     std::wstring list;
@@ -1315,9 +1361,8 @@ void Window::WriteShowMonitor(int i, bool on) {
     if (!on) list += (list.empty() ? L"" : L";") + ctls[i].monitorId;
     BackupIniOnce(iniPath_);
     d.Set(L"Clock", L"HiddenMonitors", list);
-    if (!d.Save(iniPath_)) { MessageBeep(MB_ICONWARNING); return; }
-    changed_ = true;
-    if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
+    if (!d.Save(iniPath_)) { NotSaved(); return; }
+    Saved();
     LoadValues();
     UiaRaiseToggle(*this, i, on);
 }
@@ -1326,9 +1371,10 @@ void Window::Undo() {
     if (!changed_) return;
     EndEdit(false);
     if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }   // not written back afterwards
-    if (original_.empty() || !WriteFileReplace(iniPath_, original_)) { MessageBeep(MB_ICONWARNING); return; }
+    if (original_.empty()) { MessageBeep(MB_ICONWARNING); return; }   // there was no file when the window opened
+    if (!WriteFileReplace(iniPath_, original_)) { NotSaved(); return; }
+    Saved();
     changed_ = false;
-    if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
     LoadValues();
     for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].action == kUndo && focus_ == (int)i) focus_ = -1;
     if (focus_ < 0) SetFocusCtl(0, kbdCues_);
@@ -1954,7 +2000,7 @@ bool Window::CreateTarget() {
 
 float Window::Snap(float v) const { return std::round(v * scale_) / scale_; }
 
-D2D1_RECT_F Window::ContentRect() const { return { kPaneW, kTitleH, w_, h_ - (debug_ ? kFooterH : 0) }; }
+D2D1_RECT_F Window::ContentRect() const { return { kPaneW, kTitleH, w_, h_ - (debug_ ? kFooterH : 0) - fileNoteH_ }; }
 // The page column (title and cards) is at most kMaxCardW wide. In a wider window (maximised, say) it is centred in
 // the space right of the nav pane, as in Windows Settings, instead of staying at the left with a gap on the right.
 float Window::ColLeft() const { return kPaneW + 4 + std::max(0.f, (w_ - 24 - (kPaneW + 4) - kMaxCardW) / 2); }
@@ -1997,7 +2043,14 @@ void Window::Layout() {
         case Kind::NavItem:
             if (!c.visible) { c.box = {}; break; }   // the Debug page outside debug mode
             c.box = { 8, y, kPaneW - 8, y + kNavH }; y += kNavH + kNavGap; break;
-        case Kind::Static:   // the DEBUG MODE badge, bottom-left of the content area
+        case Kind::Static:
+            if (c.action == kFileNote) {   // the Overlook.ini note, above the debug strip: as tall as its text
+                const float bottom = h_ - (debug_ ? kFooterH : 0);
+                fileNoteH_ = !c.visible ? 0 : std::ceil(TextHeight(dw_.Get(), c.label, caption_.Get(), w_ - 24 - kPaneW - kCautionText)) + 20;
+                c.box = c.visible ? D2D1_RECT_F{ kPaneW, bottom - fileNoteH_, w_, bottom } : D2D1_RECT_F{};
+                break;
+            }
+            // the DEBUG MODE badge, bottom-left of the content area
             c.box = { kPaneW + 6, h_ - kFooterH + 5, kPaneW + 6 + TextWidth(L"DEBUG MODE", badge_.Get()) + 40, h_ - 5 };
             break;
         case Kind::Button: c.box = { kPad, h_ - 96, kPad + TextWidth(c.label, body_.Get()) + 52, h_ - 96 + kCtlH }; break;
@@ -2602,7 +2655,7 @@ void Window::DrawContent() {
             FillRound(r, 6, bg);
             StrokeRound(r, 6, fg);
             const wchar_t warn[2] = { 0xE7BA, 0 };
-            DrawText(warn, iconSmall_.Get(), { r.left + 16, r.top + 10, r.left + 32, r.top + 30 }, fg);
+            DrawText(warn, iconSmall_.Get(), { r.left + 16, r.top + 10, r.left + 32, r.top + 26 }, fg);
             DrawText(it.note, caption_.Get(), { r.left + kCautionText, r.top + 10, r.right - kPad, r.bottom - 10 }, t_.text,
                      DWRITE_TEXT_ALIGNMENT_LEADING, false);
             continue;
@@ -2904,14 +2957,25 @@ void Window::DrawCtl(int i, bool inContent) {
         if (focused) FocusRing(r, 4);
         break;
     }
-    case Kind::Static: {   // DEBUG MODE: a strip under the content, a caution-coloured badge and how to leave
-        const D2D1_RECT_F cr = ContentRect();
-        brush_->SetColor(t_.cardStroke);
-        const float ly = Snap(cr.bottom) + 0.5f / scale_;
-        rt_->DrawLine({ kPaneW, ly }, { w_, ly }, brush_.Get(), 1 / scale_);
+    case Kind::Static: {   // a strip under the content
         // Windows' caution colours (SystemFillColorCaution and its background); high contrast: outlined.
         const D2D1_COLOR_F fg = t_.contrast ? t_.text : t_.dark ? Rgb(252, 225, 0) : Rgb(157, 93, 0);
         const D2D1_COLOR_F bg = t_.contrast ? t_.bg : t_.dark ? Rgb(67, 53, 25) : Rgb(255, 244, 206);
+        const float ly = Snap(c.action == kFileNote ? r.top : h_ - kFooterH) + 0.5f / scale_;
+        if (c.action == kFileNote) {   // Overlook.ini can't be read or saved: a warning glyph and the reason
+            brush_->SetColor(bg);
+            rt_->FillRectangle({ r.left, Snap(r.top), r.right, r.bottom }, brush_.Get());
+            brush_->SetColor(fg);
+            rt_->DrawLine({ r.left, ly }, { r.right, ly }, brush_.Get(), 1 / scale_);
+            const wchar_t warn[2] = { 0xE7BA, 0 };
+            DrawText(warn, iconSmall_.Get(), { r.left + 16, r.top + 10, r.left + 32, r.top + 26 }, fg);
+            DrawText(c.label, caption_.Get(), { r.left + kCautionText, r.top + 10, r.right - 24, r.bottom - 10 }, t_.text,
+                     DWRITE_TEXT_ALIGNMENT_LEADING, false);
+            break;
+        }
+        // DEBUG MODE: a caution-coloured badge and how to leave
+        brush_->SetColor(t_.cardStroke);
+        rt_->DrawLine({ kPaneW, ly }, { w_, ly }, brush_.Get(), 1 / scale_);
         const float rad = (r.bottom - r.top) / 2;
         FillRound(r, rad, bg);
         StrokeRound(r, rad, fg);
@@ -3129,12 +3193,11 @@ void Window::ToggleDebug() {
     if (sliderPending_) CommitSlider();
     const bool on = !debug_;
     IniDoc d;
-    d.Load(iniPath_);
+    ReadIni(d);
     BackupIniOnce(iniPath_);
     d.Set(L"Clock", L"DebugMode", on ? L"1" : L"0");
-    if (!d.Save(iniPath_)) { MessageBeep(MB_ICONWARNING); return; }
-    changed_ = true;
-    if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
+    if (!d.Save(iniPath_)) { NotSaved(); return; }
+    Saved();
     LoadValues();
     if (debug_) SetPage(kDebugPage);
     for (size_t j = 0; j < ctls.size(); ++j)
@@ -3784,6 +3847,11 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == TIMER_SLIDER && drag_ < 0) CommitSlider();
         else if (wp == TIMER_SPIN) { KillTimer(hwnd, TIMER_SPIN); Invalidate(); }
         else if (wp == TIMER_PREVIEW) { RequestPreview(); ArmPreviewTimer(); }   // the minute changed
+        else if (wp == TIMER_FILE) {   // Overlook.ini couldn't be read: can it now?
+            IniDoc d;
+            d.Load(iniPath_);
+            if (!d.Unread()) { LoadValues(); RequestPreview(); }   // (stops the timer)
+        }
         else if (wp == TIMER_THEME) {   // a second look, for a light/dark setting written after its message
             KillTimer(hwnd, TIMER_THEME);
             const bool dark = t_.dark;
@@ -3837,6 +3905,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(hwnd, TIMER_SLIDER);
         KillTimer(hwnd, TIMER_PREVIEW);
         KillTimer(hwnd, TIMER_SPIN);
+        KillTimer(hwnd, TIMER_FILE);
         prev_ = Preview();
         if (host_.previewDone) host_.previewDone();
         UiaDetach(*this);
@@ -3847,7 +3916,6 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
 
 bool Window::Create() {
     iniPath_ = IniPath();
-    ReadFileBytes(iniPath_, original_);
     WNDCLASSEXW wc{ sizeof(wc) };
     if (!GetClassInfoExW(inst_, kClass, &wc)) {
         wc = { sizeof(wc) };
@@ -4127,6 +4195,8 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"weather-line", 2, false, false, false, -1, kSubWeatherLine, false },
         { L"weather-effects-forced", 2, false, false, false, -1, kSubWeatherEffects, false },
         { L"debug-forced", 7, false, true, false, -1, -1, false },
+        { L"clock-unread", 0, false, false, false, -1, -1, false },   // the Overlook.ini note, alone and above the debug strip
+        { L"debug-notsaved", 7, false, true, false, -1, -1, false },
         { L"weather-collapsed", 2, false, false, false, 0, -1, false },
         { L"weather-expanded", 2, false, false, false, 1, -1, false },
         { L"weather-monitor2", 2, true, false, false, -1, -1, false },
@@ -4152,6 +4222,8 @@ int Window::Shot(const std::wstring& dir, bool light) {
         d.Set(L"Monitor 2", L"NightDim", L"1");
         d.Set(L"Monitor 2", L"RainThreshold", L"40");
         doc_ = d;
+        iniUnread_ = wcsstr(job.name, L"-unread") != nullptr;
+        notSaved_ = wcsstr(job.name, L"-notsaved") != nullptr;
         scope_ = 0;
         popup_ = Popup();
         focus_ = hot_ = -1;
@@ -4191,7 +4263,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         }
         h_ = 720;
         Layout();
-        h_ = std::max(720.f, kTitleH + Cur().height + (debug_ ? kFooterH : 0));
+        h_ = std::max(720.f, kTitleH + Cur().height + (debug_ ? kFooterH : 0) + fileNoteH_);
         Layout();
         prev_ = Preview();
         UpdatePreview();   // (synchronously: the picture is part of the shot)
