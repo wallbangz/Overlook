@@ -573,6 +573,11 @@ int RunUpdateTest(const std::wstring& dir) {
         r.Check(PickRelease("[]", true, i) && i.tag.empty(), "no releases: nothing newer");
         r.Check(PickRelease("{\"message\": \"Not Found\"}", false, i) && i.tag.empty(), "an error object: nothing newer");
         r.Check(PickRelease("[{\"tag_name\": 3}, 7, null]", true, i) && i.tag.empty(), "wrong types: skipped");
+        r.Check(PickRelease("{\"tag_name\": \"v9.0.0\", \"html_url\": 7, \"assets\": {\"name\": \"Overlook.zip\"}}", false, i) &&
+                i.tag == L"v9.0.0" && i.pageUrl.empty() && i.zipUrl.empty(), "wrong types inside a release: no page, no zip");
+        r.Check(PickRelease("{\"tag_name\": \"v9.0.0\", \"assets\": [null, {\"name\": \"Overlook.zip\", \"browser_download_url\": []}]}", false, i) &&
+                i.tag == L"v9.0.0" && i.zipUrl.empty(), "wrong types inside an asset: no zip");
+        r.Check(!PickRelease(std::string(100000, '['), true, i), "100,000 nested lists: rejected");
         auto zeros = [](size_t n) {
             std::string s = "[";
             for (size_t k = 0; k < n; ++k) s += k ? ",0" : "0";
