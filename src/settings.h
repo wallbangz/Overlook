@@ -167,6 +167,9 @@ SaverSync SyncSaverCopy(bool create, DWORD* error);
 SaverSync SyncSaverCopy(const std::wstring& exe, const std::wstring& scr, bool create, DWORD* error);   // any two paths (--ini-test)
 std::wstring SaverPath();
 void WriteDefaultIni(const std::wstring& path);
+// The file back to what WriteDefaultIni writes. The one there is kept beside it first, and copy gets that file's name
+// ("" when there was nothing to change or to keep). false: the copy or the file couldn't be written, and nothing changed.
+bool RestoreDefaultIni(const std::wstring& path, std::wstring& copy);
 // [Clock]. *unread: the file is there but couldn't be read (another program has it locked), so these are the defaults.
 Settings LoadSettings(bool* unread = nullptr);
 Settings LoadSettingsAtStart(bool* unread = nullptr);   // the same, giving a locked file up to a second: before there is a window to hold up

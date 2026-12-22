@@ -36,17 +36,18 @@ enum class Kind {
 };
 
 enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, kOpenLog, kCopyReport,
-              kUpdateStatus, kCheckUpdates, kGetUpdate, kWhatsNew,   // the update check (About page)
+              kUpdateStatus, kCheckUpdates, kGetUpdate, kWhatsNew,   // the update check (General page)
               kZipDigest, kCopyDigest,                               // the offered zip's SHA-256: its row, and Copy
               kUseSaver, kSaverNote,                                 // Screensaver page: the button, and the line under it
               kBack,                                                 // the breadcrumb's parent: back from a sub-page
-              kFileNote };                                           // the strip saying that Overlook.ini can't be read or saved
+              kFileNote,                                             // the strip saying that Overlook.ini can't be read or saved
+              kRestore, kRestoreNote, kRestoreYes, kRestoreNo };     // General: Restore default settings, its line, and the two answers
 
 struct Option { std::wstring value, label; };
 
 // How a Link is drawn: text with a glyph at the end of a row, a whole clickable card (title, line
-// under it, open-in-new or chevron glyph), or the page footer's help link.
-enum class LinkLook { Inline, Card, Footer, Crumb };   // Crumb: the parent's name in a sub-page's title
+// under it, open-in-new or chevron glyph), the page footer's help link, or one of the "In Windows:" links in a row.
+enum class LinkLook { Inline, Card, Footer, Crumb, Line };   // Crumb: the parent's name in a sub-page's title
 
 struct Ctl {
     int id = 0;                   // stable while the window is open (UI Automation runtime id)
@@ -72,8 +73,8 @@ struct Ctl {
     LinkLook look = LinkLook::Inline;
     wchar_t icon = 0;             // a link card's glyph (Segoe Fluent Icons)
     int owner = -1;               // Reset: index of the setting it resets
-    std::wstring monitorId;       // Monitors page: a clock's on/off (HiddenMonitors)
-    int exp = 0;                  // Chevron: the expander it opens and closes (Item::expId); 0 with subPage
+    std::wstring monitorId;       // General page: a clock's on/off (HiddenMonitors)
+    int exp = 0;                  // Chevron, Restore: the expander it opens and closes (Item::expId); 0 with subPage
     int subPage = -1;             // Chevron: the sub-page it opens (index into subs_)
     bool cardHit = false;         // Chevron: a click anywhere on its card (a header with nothing else) toggles it
     int inExp = 0;                // the expander this control sits inside (Item::expId), 0 = none
@@ -85,6 +86,7 @@ struct Ctl {
     bool overridden = false;      // set in the scope's own [Monitor ...] section
     std::wstring allText;         // in a monitor's scope: the value under All monitors, as shown
     std::wstring elsewhere;       // All monitors: "Monitor 2 keeps its own: 16.2 %" (monitors that override it)
+    bool tagged = false;          // app-wide, a monitor is chosen, and the row has room for the "All monitors" tag (LayoutPage)
     std::vector<std::wstring> elsewhereSections;   // ... and the sections that do
     bool enabled = true;
     bool visible = true;
@@ -118,8 +120,8 @@ struct Item {
     int expId = 0, inExp = 0;
     bool expanded = false;        // header: open now
     bool expUser = false;         // header: the user chose, so it no longer follows the setting
-    std::wstring openWhen;        // header, until the user chooses: "" the settings it controls are on, "*" always,
-                                  // "!off" the combo is not "off"
+    std::wstring openWhen;        // header, until the user chooses: "" the settings it controls are on, "-" closed (they
+                                  // are used less), "update" a newer release is out
     D2D1_RECT_F grp{};            // header and children: the whole card, when open with children
 };
 
@@ -232,6 +234,9 @@ private:
     const Page& Cur() const { return sub_ >= 0 ? subs_[sub_] : pages_[page_]; }
     int ActivePage() const;                            // Ctl::page of what is shown
     void UpdateExpanders();                            // open or close the headers the user hasn't touched
+    void UpdateSummaries();                            // the line under a card's title that tells what is set inside
+    std::wstring OwnInside(int lc) const;              // the settings in a closed card that a monitor has its own value for
+    bool SharedHere(const Ctl& c) const;               // app-wide, on a page that goes by monitor, with a monitor chosen
     bool ApplyCollapse();                              // Ctl::collapsed from the headers; true if focus moved
     bool IsExpanded(int expId) const;
     void SetExpanded(int expId, bool open);            // the user's choice (chevron, keys, UI Automation)
@@ -269,6 +274,8 @@ private:
     void ResetOverride(int i);
     void WriteShowMonitor(int i, bool on);
     void Undo();
+    void RestoreDefaults();
+    void CloseRestore();                               // the question it asks first
     void ReadIni(IniDoc& d);                           // the file as it is now; its first bytes are kept for Undo
     void Saved();                                      // after a write: the clock reloads, Undo wakes
     void NotSaved();                                   // a write failed: a warning sound, and the note says why
@@ -402,6 +409,7 @@ private:
                    float y0 = 0, y1 = 0; } popup_;   // y0, y1: the strip beside its control the list grows from
     bool debug_ = false;           // DebugMode=1: the Debug page and the DEBUG MODE footer
     int debugNav_ = -1, debugLabel_ = -1, copyLink_ = -1;
+    std::wstring restoreNote_;     // what Restore default settings did, until the page changes
     std::wstring saverError_;      // the Screensaver page's note while the last copy failed
     HWND edit_ = nullptr;
     WNDPROC editBase_ = nullptr;

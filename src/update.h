@@ -5,7 +5,7 @@
 
 // The update check: about once a day, one anonymous GET to GitHub's releases API (a generic
 // User-Agent, no identifiers), on a worker thread. It only tells: the tray menu and the settings
-// window's About page offer the release's Overlook.zip in the browser. Nothing is downloaded or
+// window's General page offer the release's Overlook.zip in the browser. Nothing is downloaded or
 // installed by the app itself.
 
 // Semantic version "1.2.3" or "1.2.3-beta.2", with or without a leading "v". Build metadata
@@ -55,7 +55,7 @@ std::wstring UpdateDownloadUrl(const UpdateStatus& s);
 std::wstring UpdatePageUrl(const UpdateStatus& s);
 // True once per newer version (remembered across restarts): show the tray notification.
 bool UpdateTakeNotify();
-// One line for the About page: "Up to date", "v0.4.0 is available"...
+// One line for the General page: "Up to date", "v0.4.0 is available"...
 std::wstring UpdateStatusText(const UpdateStatus& s);
 
 // Overlook.exe --update-test <dir>: version ordering and JSON parsing checks, then one live

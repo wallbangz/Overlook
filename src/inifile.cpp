@@ -912,6 +912,33 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         r.Check(s.color == RGB(0x00, 0x0F, 0xFF) && s.darkColor == RGB(0x0F, 0xFF, 0xFF),
                 "colour: Color=0x0FFF and DarkColor=+FFFFF read as before (#000FFF, #0FFFFF)");
     }
+
+    // Restore default settings: the file a first install writes, the old one kept beside it, and nothing done twice.
+    {
+        const std::wstring p = dir + L"\\t-restore.ini", fresh = dir + L"\\t-restore-fresh.ini";
+        DeleteFileW(fresh.c_str());
+        WriteDefaultIni(fresh);
+        WriteText(p, L"[Clock]\r\nWeatherCity=Oslo\r\nStartWithWindows=1\r\n[Monitor 2]\r\nTint=5\r\n");
+        std::vector<char> before, want, got, kept;
+        ReadFileBytes(p, before);
+        ReadFileBytes(fresh, want);
+        std::wstring copy, again;
+        const bool done = RestoreDefaultIni(p, copy);
+        ReadFileBytes(p, got);
+        const std::wstring keptPath = dir + L"\\" + copy;
+        if (!copy.empty()) ReadFileBytes(keptPath, kept);
+        r.Check(done && !want.empty() && got == want, "restore: the file is the one a first install writes");
+        r.Check(!copy.empty() && kept == before, "restore: the settings from before are kept as a copy");
+        r.Check(RestoreDefaultIni(p, again) && again.empty(), "restore: a file that is the default already is left alone, without a copy");
+        if (!copy.empty()) DeleteFileW(keptPath.c_str());
+        WriteText(p, L"[Clock]\r\nWeatherCity=Oslo\r\n");
+        ReadFileBytes(p, before);
+        HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);   // another program has it
+        const bool locked = !RestoreDefaultIni(p, again) && again.empty();
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        ReadFileBytes(p, got);
+        r.Check(locked && got == before, "restore: a locked file is refused and stays as it was");
+    }
 }
 
 }   // namespace

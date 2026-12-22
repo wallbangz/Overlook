@@ -319,7 +319,7 @@ L"StartWithWindows=0\r\n"
 L"; Notification-area icon with Hide clocks / Settings / Refresh weather / Exit\r\n"
 L"TrayIcon=1\r\n"
 L"; Once a day, ask GitHub whether a newer release exists (one anonymous request to api.github.com).\r\n"
-L"; A newer one shows in the tray menu and on the settings window's About page; nothing is installed.\r\n"
+L"; A newer one shows in the tray menu and on the settings window's General page; nothing is installed.\r\n"
 L"CheckForUpdates=1\r\n"
 L"; stable, or beta to be told about pre-releases (vX.Y.Z-beta.N) too\r\n"
 L"UpdateChannel=stable\r\n"
@@ -353,6 +353,29 @@ void WriteDefaultIni(const std::wstring& path) {
     WriteFile(h, &bom, sizeof(bom), &w, nullptr);
     WriteFile(h, kDefaultIni, (DWORD)(wcslen(kDefaultIni) * sizeof(wchar_t)), &w, nullptr);
     CloseHandle(h);
+}
+
+bool RestoreDefaultIni(const std::wstring& path, std::wstring& copy) {
+    copy.clear();
+    std::vector<char> def(2 + wcslen(kDefaultIni) * sizeof(wchar_t));   // as WriteDefaultIni: UTF-16LE with a BOM
+    def[0] = (char)0xFF; def[1] = (char)0xFE;
+    memcpy(def.data() + 2, kDefaultIni, def.size() - 2);
+    IniDoc now;
+    std::vector<char> raw;
+    now.Load(path, &raw);
+    if (now.Unread()) return false;
+    if (raw == def) return true;
+    if (!raw.empty()) {
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        wchar_t stamp[64];
+        swprintf_s(stamp, L" before restore %04d-%02d-%02d %02d%02d%02d.ini", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        const size_t slash = path.find_last_of(L"\\/") + 1, dot = path.find_last_of(L'.');   // (npos + 1 is 0: a bare name)
+        const std::wstring name = path.substr(slash, dot == std::wstring::npos || dot < slash ? std::wstring::npos : dot - slash) + stamp;
+        if (!CopyFileW(path.c_str(), (path.substr(0, slash) + name).c_str(), FALSE)) return false;
+        copy = name;
+    }
+    return WriteFileReplace(path, def);
 }
 
 // Read through IniDoc, not GetPrivateProfileString: that one takes a file without a UTF-16 BOM as

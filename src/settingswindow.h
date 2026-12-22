@@ -26,7 +26,7 @@ struct SettingsHost {
     HWND ctl = nullptr;       // gets reloadMsg after each write
     UINT reloadMsg = 0;
     std::vector<SettingsMonitor> (*monitors)() = nullptr;
-    void (*checkUpdates)() = nullptr;   // About page: "Check for updates" (the result arrives as a reload)
+    void (*checkUpdates)() = nullptr;   // General page: "Check for updates" (the result arrives as a reload)
     // Look and Screensaver pages: the clock on mon (screensaver: as the screensaver shows it) at w x h px.
     // Called on the UI thread, never while building controls; false = nothing to show.
     bool (*preview)(HMONITOR mon, bool screensaver, UINT w, UINT h, SettingsPreview& out) = nullptr;
