@@ -43,6 +43,8 @@ struct Image {
     UINT origW = 0, origH = 0;          // full image size
     UINT w = 0, h = 0;                  // decoded (downscaled) size
     std::vector<uint32_t> px;           // 32bppBGR, w*h
+    int failures = 0;                   // decodes of the file at this stamp that failed, and when the last did
+    ULONGLONG failedAt = 0;
 };
 using ImagePtr = std::shared_ptr<const Image>;
 
@@ -346,7 +348,14 @@ void StoreImage(const ImagePtr& img) {
     g_images.push_back(img);
 }
 
-ImagePtr DecodeFile(IWICImagingFactory* wic, const ResolvedWallpaper& rw) {
+// A picture that couldn't be decoded may only have been locked, or half written: worth a few more tries, a
+// little apart, though its stamp is still the same.
+bool WorthRetrying(const Image& i) {
+    return !i.ok && i.failures < 5 && GetTickCount64() - i.failedAt >= 30 * 1000;
+}
+
+// `before`: the failed copy this try replaces.
+ImagePtr DecodeFile(IWICImagingFactory* wic, const ResolvedWallpaper& rw, const Image* before = nullptr) {
     auto img = std::make_shared<Image>();
     img->path = rw.path; img->mtime = rw.mtime; img->size = rw.size;
     LARGE_INTEGER f, t0, t1;
@@ -354,6 +363,7 @@ ImagePtr DecodeFile(IWICImagingFactory* wic, const ResolvedWallpaper& rw) {
     QueryPerformanceCounter(&t0);
     img->ok = wic && Decode(wic, rw.path, *img);
     QueryPerformanceCounter(&t1);
+    if (!img->ok) { img->failures = before ? before->failures + 1 : 1; img->failedAt = GetTickCount64(); }
     Log(L"wallpaper: %s via %s, %ux%u -> %ux%u, mode=%s, decoded in %.1f ms%s",
         PrivatePath(rw.path, L"wallpaper").c_str(), rw.source, img->origW, img->origH, img->w, img->h, PosName(rw.pos),
         double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart), g_async ? L" (in the background)" : L"");
@@ -373,11 +383,13 @@ IWICImagingFactory* CallerWic() {
 // rw's image, decoded now if no copy is kept (a scene's, rw.size 0: whichever copy of the file there is).
 ImagePtr ImageFor(const ResolvedWallpaper& rw) {
     if (rw.path.empty()) return nullptr;
+    ImagePtr kept;
     {
         Shared l;
-        if (auto i = FindImage(rw.path, rw.size ? &rw.mtime : nullptr, rw.size)) return i;
+        kept = FindImage(rw.path, rw.size ? &rw.mtime : nullptr, rw.size);
     }
-    ImagePtr img = DecodeFile(CallerWic(), rw);
+    if (kept && !WorthRetrying(*kept)) return kept;
+    ImagePtr img = DecodeFile(CallerWic(), rw, kept.get());
     Exclusive l;
     StoreImage(img);
     return img;
@@ -489,6 +501,14 @@ bool Pass(IWICImagingFactory* wic, const Job& job, bool& newName) {
         if (!had || rw.path != old.path) newName = true;
         if (had && SameInfo(rw, old)) {
             if (ask) { Exclusive l; StoreResolved(rect, rw, now); }
+            ImagePtr kept;
+            if (!rw.path.empty()) { Shared l; kept = FindImage(rw.path, &rw.mtime, rw.size); }
+            if (kept && WorthRetrying(*kept)) {
+                ImagePtr img = DecodeFile(wic, rw, kept.get());
+                changed |= img->ok;
+                Exclusive l;
+                StoreImage(img);
+            }
             continue;
         }
         // Decoded before it is stored, so a sample never finds a file without its image.

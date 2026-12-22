@@ -12,6 +12,10 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
 - Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.
 - Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
+- Settings could be lost if another program had `Overlook.ini` locked at the moment a setting was changed: the file was then written with that one setting only. Now nothing is written, with a warning sound, and the clock keeps its settings and reads the file again as soon as it can.
+- A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
+- Security: DLLs that Windows' own components load while Overlook runs no longer come from Overlook's folder, where a planted file could have been picked up. The ones loaded at start already didn't. **Screen saver settings** opens Windows' `control.exe` by its full path.
+- Weather effects: the desktop's mouse and keyboard no longer hitch for a moment (0.1 to 0.5 s, depending on the PC and the screen) each time clouds are drawn anew. They are painted in the background, and the effect before them stays until they are ready.
 
 ## [0.5.0-beta.3] - 2026-12-22
 

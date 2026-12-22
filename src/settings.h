@@ -165,8 +165,10 @@ SaverSync SyncSaverCopy(bool create, DWORD* error);
 SaverSync SyncSaverCopy(const std::wstring& exe, const std::wstring& scr, bool create, DWORD* error);   // any two paths (--ini-test)
 std::wstring SaverPath();
 void WriteDefaultIni(const std::wstring& path);
-Settings LoadSettings();   // [Clock]
-Settings LoadSettingsFrom(const std::wstring& path);   // the same from any file (LoadSettings minus migration and the default file)
+// [Clock]. *unread: the file is there but couldn't be read (another program has it locked), so these are the defaults.
+Settings LoadSettings(bool* unread = nullptr);
+Settings LoadSettingsAtStart(bool* unread = nullptr);   // the same, giving a locked file up to a second: before there is a window to hold up
+Settings LoadSettingsFrom(const std::wstring& path, bool* unread = nullptr);   // the same from any file (LoadSettings minus migration and the default file)
 // Spec part of each [Monitor <spec>] section, in file order.
 std::vector<std::wstring> MonitorSections();
 // base with the keys of [Monitor <spec>] applied (app-wide keys stay as in base).

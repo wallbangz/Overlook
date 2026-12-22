@@ -671,7 +671,7 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     if (mode == 'p' && !IsWindow(parent)) return 1;
     g_saver.preview = mode == 'p';
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    g_s = LoadSettings();
+    g_s = LoadSettingsAtStart();
     g_logEnabled = g_s.log;
     g_logPrivate = g_s.logPrivate;
     Log(L"screensaver: %s", g_saver.preview ? L"preview" : L"start");

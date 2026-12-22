@@ -140,24 +140,22 @@ double Luminance(COLORREF c) {   // rough, gamma-encoded: only to tell light sha
 // and settles. No per-cloud effect groups: DWM only moves and scales a few bitmaps.
 constexpr double kCloudR0 = 192;                 // a cloud's body size in its picture, px (at most 1:1)
 
-bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
-    const double W = p.width, H = p.height, k = p.dpi / 96.0;
+double CloudPeriod(const Params& p) { return p.width * 1.5; }   // px: wider than the screen plus the widest cloud
+double CloudScale(const Cloud& c) { return std::min(1.0, kCloudR0 / std::max(c.r0, 1.0)); }   // picture px per screen px
 
-    // Drift: the clouds repeat every P px in X, P wider than the screen plus the widest cloud,
-    // and the drift container slides one period and starts over (an identical picture).
-    Rng rng(p.seed);
-    const double P = W * 1.5;
-    const double driftDip = std::clamp(std::abs(p.windVx) * 0.12, 6.0, 40.0);   // DIPs/s
-    const double sign = p.windVx < 0 ? -1 : 1, T = P / (driftDip * k);
-    ComPtr<IDCompositionVisual> drift;
-    if (FAILED(dcomp->CreateVisual(&drift))) return false;
-    auto driftX = LinearLoop(dcomp, sign > 0 ? -P : 0, sign > 0 ? 0 : -P, T);
-    if (!driftX) return false;
-    drift->SetOffsetX(driftX.Get());
-    if (FAILED(layer->AddVisual(drift.Get(), TRUE, nullptr))) return false;
-    keep.push_back(drift); keep.push_back(driftX);
+// A sky's clouds, laid out and painted.
+struct CloudScene {
+    std::vector<Cloud> clouds;
+    std::vector<CloudPicture> pics;   // one per cloud
+    Rng rng{ 0 };                     // as the layout left it, for the clouds' motion
+    double ms = 0;                    // what the painting took
+};
 
-    const std::vector<Cloud> clouds = LayOutClouds(W, H, P, p.density, rng);
+// Slow, and touches nothing shared: runs on any thread. background: gives way to everything else.
+std::shared_ptr<const CloudScene> PaintClouds(const Params& p, bool background) {
+    auto scene = std::make_shared<CloudScene>();
+    scene->rng = Rng(p.seed);
+    scene->clouds = LayOutClouds(p.width, p.height, CloudPeriod(p), p.density, scene->rng);
 
     // Bright tops and grey undersides. Mid-grey shapes (a bright wallpaper) have paler tops instead
     // of darker undersides, so they stay grey overall.
@@ -169,22 +167,96 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
     const COLORREF lit = grey ? toward(0xE8, 0xF0, 0xFC, 0.5) : p.color, shade = toward(0, 0, 0, grey ? 0.1 : 0.58);
     const double alpha = std::min(p.opacity * (0.85 + 0.15 * p.density), 0.9);   // a heavier sky is a little more solid
 
-    // The pictures are painted on a few threads: this one serves the desktop's mouse and keyboard.
     LARGE_INTEGER f, t0, t1;
     QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
-    auto scaleOf = [](const Cloud& c) { return std::min(1.0, kCloudR0 / std::max(c.r0, 1.0)); };   // picture px per screen px
-    std::vector<CloudPicture> pics(clouds.size());
+    const std::vector<Cloud>& clouds = scene->clouds;
+    std::vector<CloudPicture>& pics = scene->pics;
+    pics.resize(clouds.size());
     {
         const CloudPainter painter;
         std::atomic<size_t> nextCloud{ 0 };
         auto work = [&] {
-            for (size_t i; (i = nextCloud++) < clouds.size();) pics[i] = painter.Paint(clouds[i], scaleOf(clouds[i]), lit, shade, alpha);
+            if (background) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            for (size_t i; (i = nextCloud++) < clouds.size();) pics[i] = painter.Paint(clouds[i], CloudScale(clouds[i]), lit, shade, alpha);
         };
         std::vector<std::jthread> helpers;
         for (unsigned i = std::clamp(std::thread::hardware_concurrency(), 1u, 8u); i > 1; --i) helpers.emplace_back(work);
         work();
     }   // (the helpers are joined here)
     QueryPerformanceCounter(&t1);
+    scene->ms = 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart;
+    return scene;
+}
+
+// ---- The painting thread (PaintInBackground): it runs while there is a sky to paint, then ends. ----
+struct Painting {
+    Params p;                                  // of the clouds (CloudsFor)
+    std::shared_ptr<const CloudScene> scene;   // null until painted
+    bool wanted = true;                        // a window was told to wait for it since the last DropUnused
+};
+SRWLOCK g_paintLock = SRWLOCK_INIT;            // guards the two below
+std::vector<Painting> g_paintings;
+bool g_painterRuns = false;
+HWND g_paintNotify = nullptr;                  // set once, before the first painting
+UINT g_paintMsg = 0;
+
+bool SameClouds(const Params& a, const Params& b) {   // everything PaintClouds looks at
+    return a.width == b.width && a.height == b.height && a.density == b.density && a.opacity == b.opacity &&
+           a.color == b.color && a.seed == b.seed;
+}
+
+Painting* FindPainting(const Params& p) {      // under g_paintLock
+    for (Painting& g : g_paintings) if (SameClouds(g.p, p)) return &g;
+    return nullptr;
+}
+
+DWORD WINAPI PainterMain(void*) {
+    for (;;) {
+        Params p;
+        AcquireSRWLockExclusive(&g_paintLock);
+        const auto next = std::find_if(g_paintings.begin(), g_paintings.end(), [](const Painting& g) { return !g.scene; });
+        const bool any = next != g_paintings.end();
+        if (any) p = next->p;
+        else g_painterRuns = false;
+        ReleaseSRWLockExclusive(&g_paintLock);
+        if (!any) return 0;
+
+        auto scene = PaintClouds(p, true);
+        AcquireSRWLockExclusive(&g_paintLock);
+        Painting* g = FindPainting(p);         // (gone if nobody wants it any more)
+        if (g) g->scene = std::move(scene);
+        ReleaseSRWLockExclusive(&g_paintLock);
+        if (g) PostMessageW(g_paintNotify, g_paintMsg, 0, 0);
+    }
+}
+
+// The clouds painted for p, or painted now.
+std::shared_ptr<const CloudScene> CloudsReady(const Params& p) {
+    std::shared_ptr<const CloudScene> scene;
+    AcquireSRWLockShared(&g_paintLock);
+    if (const Painting* g = FindPainting(p)) scene = g->scene;
+    ReleaseSRWLockShared(&g_paintLock);
+    return scene ? scene : PaintClouds(p, false);
+}
+
+bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
+    const double k = p.dpi / 96.0;
+    const auto scene = CloudsReady(p);
+    const std::vector<Cloud>& clouds = scene->clouds;
+    Rng rng = scene->rng;
+
+    // Drift: the clouds repeat every P px in X, and the drift container slides one period and
+    // starts over (an identical picture).
+    const double P = CloudPeriod(p);
+    const double driftDip = std::clamp(std::abs(p.windVx) * 0.12, 6.0, 40.0);   // DIPs/s
+    const double sign = p.windVx < 0 ? -1 : 1, T = P / (driftDip * k);
+    ComPtr<IDCompositionVisual> drift;
+    if (FAILED(dcomp->CreateVisual(&drift))) return false;
+    auto driftX = LinearLoop(dcomp, sign > 0 ? -P : 0, sign > 0 ? 0 : -P, T);
+    if (!driftX) return false;
+    drift->SetOffsetX(driftX.Get());
+    if (FAILED(layer->AddVisual(drift.Get(), TRUE, nullptr))) return false;
+    keep.push_back(drift); keep.push_back(driftX);
 
     int visuals = 0, copies = 0;
     size_t cloudBytes = 0;
@@ -192,9 +264,9 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
     for (size_t i = 0; i < clouds.size(); ++i) {
         const Cloud& c = clouds[i];
         const double swell = rng.Range(0.025, 0.045), period = rng.Range(22, 38), phase = rng.Range(0, period);
-        const CloudPicture& pic = pics[i];
+        const CloudPicture& pic = scene->pics[i];
         if (!pic.w) continue;
-        const double q = scaleOf(c);
+        const double q = CloudScale(c);
         auto surface = PictureSurface(dcomp, pic);
         if (!surface) return false;
         keep.push_back(surface);
@@ -238,7 +310,7 @@ bool BuildClouds(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& k
     }
     bytes += cloudBytes;
     Log(L"weatherfx: clouds: %zu clouds, %d copies, %d visuals, %.1f MB painted in %.0f ms, drift %.0f DIP/s over %.0f s",
-        clouds.size(), copies, visuals, cloudBytes / 1048576.0, 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart, sign * driftDip, T);
+        clouds.size(), copies, visuals, cloudBytes / 1048576.0, scene->ms, sign * driftDip, T);
     return true;
 }
 // ---- Rain: storm clouds above three depth layers of streaks, drawn by RainEngine. ----
@@ -904,6 +976,24 @@ bool BuildSnow(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
     return true;
 }
 
+// At night the sky is quieter: shapes a quarter fainter and a little bluer.
+Params AtNight(Params p) {
+    if (p.isDay) return p;
+    p.opacity *= 0.75f;
+    auto cool = [](BYTE v, BYTE to) { return (BYTE)std::lround(v + (to - v) * 0.25); };
+    p.color = RGB(cool(GetRValue(p.color), 0x70), cool(GetGValue(p.color), 0x84), cool(GetBValue(p.color), 0xB0));
+    return p;
+}
+
+// The clouds of the effect p (after AtNight): its own, or the cover its rain or snow falls from.
+Params CloudsFor(Params p) {
+    if (p.kind == Kind::Rain || p.kind == Kind::Snow) {
+        p.density = (float)std::clamp(0.9 + 0.5 * p.density, 1.0, 1.6);   // light: broken; heavy: overcast
+        if (p.kind == Kind::Rain) p.color = StormColor(p.color);
+    }
+    return p;
+}
+
 }   // namespace
 
 std::wstring Describe(const Params& p) {
@@ -917,14 +1007,45 @@ std::wstring Describe(const Params& p) {
     return buf;
 }
 
-bool Show(ClockRenderer& r, HWND hwnd, const Params& day, double fadeSeconds) {
-    // At night the sky is quieter: shapes a quarter fainter and a little bluer.
-    Params p = day;
-    if (!p.isDay) {
-        p.opacity *= 0.75f;
-        auto cool = [](BYTE v, BYTE to) { return (BYTE)std::lround(v + (to - v) * 0.25); };
-        p.color = RGB(cool(GetRValue(p.color), 0x70), cool(GetGValue(p.color), 0x84), cool(GetBValue(p.color), 0xB0));
+void PaintInBackground(HWND notify, UINT msg) {
+    g_paintNotify = notify;
+    g_paintMsg = msg;
+}
+
+bool Ready(const Params& day) {
+    if (!g_paintNotify || day.width <= 0 || day.height <= 0 ||
+        (day.kind != Kind::Clouds && day.kind != Kind::Rain && day.kind != Kind::Snow)) return true;
+    const Params p = CloudsFor(AtNight(day));
+    bool ready = false, start = false;
+    AcquireSRWLockExclusive(&g_paintLock);
+    if (Painting* g = FindPainting(p)) {
+        ready = g->scene != nullptr;
+        if (!ready) g->wanted = true;
+    } else {
+        g_paintings.push_back({ p });
+        start = !g_painterRuns;
+        g_painterRuns = true;
     }
+    ReleaseSRWLockExclusive(&g_paintLock);
+    if (!start) return ready;
+    if (HANDLE t = CreateThread(nullptr, 0, PainterMain, nullptr, 0, nullptr)) { CloseHandle(t); return false; }
+    Log(L"weatherfx: no painting thread (%lu); painting on the clock's thread", GetLastError());
+    AcquireSRWLockExclusive(&g_paintLock);
+    g_painterRuns = false;
+    g_paintings.clear();
+    ReleaseSRWLockExclusive(&g_paintLock);
+    return true;
+}
+
+void DropUnused() {
+    AcquireSRWLockExclusive(&g_paintLock);
+    std::erase_if(g_paintings, [](const Painting& g) { return !g.wanted; });
+    for (Painting& g : g_paintings) g.wanted = false;
+    ReleaseSRWLockExclusive(&g_paintLock);
+}
+
+bool Show(ClockRenderer& r, HWND hwnd, const Params& day, double fadeSeconds) {
+    const Params p = AtNight(day);
     Keep* keep = nullptr;
     IDCompositionVisual* layer = r.FxLayer(hwnd, &keep);
     IDCompositionDevice* dcomp = r.Dcomp();
@@ -935,7 +1056,7 @@ bool Show(ClockRenderer& r, HWND hwnd, const Params& day, double fadeSeconds) {
     size_t bytes = 0;
     bool ok;
     if (p.kind == Kind::Clouds) {
-        ok = BuildClouds(dcomp, layer, *keep, p, bytes);
+        ok = BuildClouds(dcomp, layer, *keep, CloudsFor(p), bytes);
     } else if (p.kind == Kind::Fog) {
         ok = BuildFog(dcomp, layer, *keep, p, bytes);
     } else {
@@ -947,10 +1068,9 @@ bool Show(ClockRenderer& r, HWND hwnd, const Params& day, double fadeSeconds) {
              SUCCEEDED(layer->AddVisual(sky.Get(), TRUE, fall.Get()));
         if (ok) {
             keep->push_back(fall); keep->push_back(sky);
-            Params particles = p, clouds = p;
-            clouds.density = (float)std::clamp(0.9 + 0.5 * p.density, 1.0, 1.6);   // light: broken; heavy: overcast
+            Params particles = p;
+            const Params clouds = CloudsFor(p);
             if (p.kind == Kind::Rain) {
-                clouds.color = StormColor(p.color);
                 // On a bright wallpaper mid-grey streaks would vanish: they take the storm tone too.
                 if (Luminance(p.color) < 0.6) particles.color = clouds.color;
                 ok = BuildRain(dcomp, fall.Get(), *keep, particles, bytes, hwnd);
