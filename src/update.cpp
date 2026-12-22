@@ -319,7 +319,14 @@ bool UpdateCheckAsync(HWND notify, UINT msg, bool beta) {
     try {
         std::thread([notify, msg, beta]() {
             try { RunCheck(notify, msg, beta); }
-            catch (...) { g_busy.store(false); }
+            catch (...) {   // out of memory, say: the settings window must not wait for a result that never comes
+                {
+                    Lock l;
+                    g_status.state = UpdateState::Failed;
+                }
+                g_busy.store(false);
+                if (notify) PostMessageW(notify, msg, 0, 0);
+            }
         }).detach();
     } catch (...) {
         g_busy.store(false);
