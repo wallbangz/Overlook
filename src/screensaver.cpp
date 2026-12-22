@@ -37,6 +37,7 @@ struct SaverState {
     bool settling = false;                          // from a display change until the clocks are built for it
     bool rebuild = false;                           // a window was made or removed since the clocks were built
     bool hadForeground = false;                     // before the display change
+    int recoverTries = 0;                           // SaverRecover: attempts so far
     int backdropTries = 0;                          // more looks at a wallpaper Explorer couldn't name yet
     // The weather (/s): fetched here when the clock isn't doing it.
     bool weatherBusy = false;
@@ -49,6 +50,9 @@ SaverState g_saver;
 const UINT_PTR kSaverDebugDriftTimer = 3;   // DebugMode: a drift step every few seconds
 const ULONGLONG kSaverDebugStepSec = 5;
 const UINT_PTR kSaverDisplayTimer = 4;      // the displays have settled after a change
+const UINT_PTR kSaverRecoverTimer = 5;      // the composition couldn't be rebuilt yet: try again
+const UINT kSaverRecoverMs = 2000;
+const int kSaverRecoverTries = 30;
 const UINT kSaverDisplayMs = 500;           // (a monitor coming back sends several changes)
 const UINT kSaverBackdropRetryMs = 2000;
 const int kSaverBackdropTries = 3;
@@ -191,6 +195,8 @@ const wchar_t* FxName(const weatherfx::Params& p) {
     }
 }
 
+RECT g_previewRc{};
+
 // SettingsHost::preview: monitor `h` as the desktop clock (or, saver, the screensaver without its drift)
 // shows it, w x h px. The desktop's own frame is reused when its clock is on screen; otherwise (clock
 // switched off, or not drawn yet) the frame is built here, with no window involved.
@@ -200,6 +206,7 @@ bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPrevie
     for (const Wanted& x : wanted) if (x.mon.handle == h) w = &x;
     if (!w || !pw || !ph) return false;
     const RECT& mrc = w->mon.rc;
+    g_previewRc = mrc;   // its wallpaper is followed even with no clock on it
     WallpaperInfo wi;
     const bool haveWall = WallpaperScene(mrc, wi);
     ClockRenderer::PreviewScene scene;
@@ -255,7 +262,10 @@ bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPrevie
     return true;
 }
 
-void PreviewRelease() { g_r.ReleasePreview(); }
+void PreviewRelease() {
+    g_previewRc = RECT{};
+    g_r.ReleasePreview();
+}
 
 // --settings-shot: the same with made-up content (a neutral clock, 18 degrees, a made-up track) over
 // --wallpaper <image> or a neutral gradient; nothing is read from the desktop or the ini.
@@ -484,6 +494,42 @@ void SaverBuildClocks() {
     }
 }
 
+// The composition device was lost (a driver reset, say): nothing drawn on it shows or changes any more. New
+// devices, then each window's black, wallpaper and clock again. The driver may need a moment, and until the
+// black is back the desktop can show through: tried again every 2 s, for a minute.
+void SaverRecover() {
+    KillTimer(g_saver.ctl, kSaverRecoverTimer);
+    g_r.ResetDevices();
+    bool ok = true;
+    if (!g_saver.preview)   // (the preview's window has GDI's black)
+        for (HWND h : g_saver.windows) {
+            RECT r{};
+            GetWindowRect(h, &r);
+            ok &= g_r.ShowSolid(h, SIZE{ r.right - r.left, r.bottom - r.top }, RGB(0, 0, 0));
+        }
+    for (auto& c : g_saver.clocks) {
+        StopAnimation(*c);
+        c->cur = Shown();   // (its bitmaps were the old device's)
+        if (!ok || !c->wall) continue;
+        c->wall = false;
+        c->darkState = -1;
+        const RECT rc = c->wallRc;
+        SaverBackdrop(*c, rc, c->wallK, c->wallShiftY);   // (black if it can't be read now, as at the start)
+    }
+    if (ok) SaverRenderAll(false);
+    if (ok && !g_r.DeviceLost()) {
+        g_saver.recoverTries = 0;
+        Log(L"screensaver: composition rebuilt");
+    } else if (++g_saver.recoverTries <= kSaverRecoverTries) {
+        SetTimer(g_saver.ctl, kSaverRecoverTimer, kSaverRecoverMs, nullptr);
+    } else {   // whatever can be shown; the next loss, or a display change, starts afresh
+        g_saver.recoverTries = 0;
+        for (auto& c : g_saver.clocks) c->wall = false;
+        SaverRenderAll(false);
+        Log(L"screensaver: composition not rebuilt");
+    }
+}
+
 // A display change: every monitor is covered at once, black where the picture no longer fits; the clocks
 // follow when the changes stop coming (SaverDisplaysSettled).
 void SaverDisplayChanged() {
@@ -552,7 +598,10 @@ LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!g_saver.preview && !g_saver.settling && !EqualRect(&v, &g_saver.virt)) SaverDisplayChanged();   // (a change nobody told us of)
             SaverWeather();
             SaverRenderAll(true);
+            if (g_r.DeviceLost()) SaverRecover();   // (noticed as the new minute was put on screen)
             SaverScheduleMinute();
+        } else if (wp == kSaverRecoverTimer) {
+            SaverRecover();
         }
         return 0;
     case WM_APP_MEDIA:
