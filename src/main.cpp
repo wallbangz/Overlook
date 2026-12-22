@@ -555,9 +555,11 @@ void StopAnimation(Clock& c) {
 }
 
 // The clocks' monitors, for the wallpaper worker.
-std::vector<RECT> ClockRects() {
+// The monitors whose wallpaper matters: those with a clock, and the one in the settings window's preview.
+std::vector<RECT> WallpaperRects() {
     std::vector<RECT> r;
     for (auto& c : g_clocks) r.push_back(c->mon.rc);
+    if (!IsRectEmpty(&g_previewRc)) r.push_back(g_previewRc);   // (RefreshWallpaper drops duplicates)
     return r;
 }
 
@@ -1141,7 +1143,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!Attached()) EnsureAttached();
             // A picture rewritten in place, or a change no signal reported: the worker checks the files'
             // stamps, and asks Explorer again every few minutes.
-            RefreshWallpaper(ClockRects(), false);
+            RefreshWallpaper(WallpaperRects(), false);
             // Another app's screensaver, started on idle, comes with no event: look once a minute.
             if (g_fxWatching && UpdateCoverage()) UpdateEffects();
             {
@@ -1176,7 +1178,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             // Windows names the new image a moment after its new layer appears: the worker keeps asking
             // until then. The image is decoded again only if it is a different one (the Themes folder
             // also changes for other reasons, and then nothing needs decoding).
-            RefreshWallpaper(ClockRects(), true, g_wallChangeAt && since < 800 ? (DWORD)(800 - since) : 0, kWallpaperSignal);
+            RefreshWallpaper(WallpaperRects(), true, g_wallChangeAt && since < 800 ? (DWORD)(800 - since) : 0, kWallpaperSignal);
             break;
         }
         case TIMER_RELOAD: {
@@ -1261,6 +1263,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp) for (auto& c : g_clocks) c->darkState = -1;   // a new wallpaper decides afresh
         if (since < kWallpaperFadeMs) g_fadeMs = std::max(250.0, (double)(kWallpaperFadeMs - since));
         RenderAll(true);
+        if (g_clocks.empty()) SettingsWindowPreviewDirty();   // (RenderAll does it when there are clocks)
         g_fadeMs = 0;
         return 0;
     }

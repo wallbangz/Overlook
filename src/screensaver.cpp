@@ -195,6 +195,8 @@ const wchar_t* FxName(const weatherfx::Params& p) {
     }
 }
 
+RECT g_previewRc{};
+
 // SettingsHost::preview: monitor `h` as the desktop clock (or, saver, the screensaver without its drift)
 // shows it, w x h px. The desktop's own frame is reused when its clock is on screen; otherwise (clock
 // switched off, or not drawn yet) the frame is built here, with no window involved.
@@ -204,6 +206,7 @@ bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPrevie
     for (const Wanted& x : wanted) if (x.mon.handle == h) w = &x;
     if (!w || !pw || !ph) return false;
     const RECT& mrc = w->mon.rc;
+    g_previewRc = mrc;   // its wallpaper is followed even with no clock on it
     WallpaperInfo wi;
     const bool haveWall = WallpaperScene(mrc, wi);
     ClockRenderer::PreviewScene scene;
@@ -259,7 +262,10 @@ bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPrevie
     return true;
 }
 
-void PreviewRelease() { g_r.ReleasePreview(); }
+void PreviewRelease() {
+    g_previewRc = RECT{};
+    g_r.ReleasePreview();
+}
 
 // --settings-shot: the same with made-up content (a neutral clock, 18 degrees, a made-up track) over
 // --wallpaper <image> or a neutral gradient; nothing is read from the desktop or the ini.
