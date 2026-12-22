@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+class IniDoc;
+
 // All sizes are in DIPs (1 DIP = 1/96 inch; scaled by the target monitor's DPI).
 struct Settings {
     // Placement
@@ -121,6 +123,7 @@ struct Settings {
     bool   show          = true;     // per monitor: this monitor shows a clock (tray menu checkboxes)
     bool   hideClocks    = false;    // app-wide: hide every clock (tray menu)
     std::wstring hiddenMonitors;     // app-wide: "Monitor name;\\.\DISPLAY3" - clocks switched off in the tray menu
+    std::wstring profile = L"Default";   // app-wide: the name of the profile in use (ProfileInUse checks it)
     bool   log           = false;
     bool   logPrivate    = false;    // app-wide: wallpaper names, track titles and the weather place unmasked in the log
 };
@@ -167,9 +170,24 @@ SaverSync SyncSaverCopy(bool create, DWORD* error);
 SaverSync SyncSaverCopy(const std::wstring& exe, const std::wstring& scr, bool create, DWORD* error);   // any two paths (--ini-test)
 std::wstring SaverPath();
 void WriteDefaultIni(const std::wstring& path);
-// The file back to what WriteDefaultIni writes. The one there is kept beside it first, and copy gets that file's name
-// ("" when there was nothing to change or to keep). false: the copy or the file couldn't be written, and nothing changed.
-bool RestoreDefaultIni(const std::wstring& path, std::wstring& copy);
+// The file back to what WriteDefaultIni writes, under the name of the profile in use. What was there is kept as a new
+// profile first, and kept gets its name ("" when there was nothing to change or to keep). false: the profile or the
+// file couldn't be written, and Overlook.ini is as it was.
+bool RestoreDefaultIni(const std::wstring& path, std::wstring& kept);
+
+// Profiles: <ini> is the one in use, named by its Profile= key; the others are files in "<ini's name> profiles".
+// What the General page sets (and Debug*) stays the same when switching. All of these return false when a file
+// couldn't be read or written, or the name can't be used; <ini> is then as it was.
+constexpr size_t kProfileNameMax = 40;
+bool ValidProfileName(const std::wstring& name);        // can be a file name and an ini value
+std::wstring ProfileInUse(const IniDoc& doc);
+std::vector<std::wstring> ListProfiles(const std::wstring& ini, const std::wstring& inUse);   // sorted, with the one in use
+std::wstring FreeProfileName(const std::wstring& ini, const std::wstring& inUse, const std::wstring& base, int first);   // "base", "base 2"...
+bool SwitchProfile(const std::wstring& ini, const std::wstring& name);
+bool NewProfile(const std::wstring& ini, const std::wstring& name);      // a copy of the one in use, which it then is
+bool RenameProfile(const std::wstring& ini, const std::wstring& name);   // the one in use
+bool DeleteProfileInUse(HWND owner, const std::wstring& ini);            // to the Recycle Bin, after switching to its neighbour
+
 // [Clock]. *unread: the file is there but couldn't be read (another program has it locked), so these are the defaults.
 Settings LoadSettings(bool* unread = nullptr);
 Settings LoadSettingsAtStart(bool* unread = nullptr);   // the same, giving a locked file up to a second: before there is a window to hold up
@@ -180,7 +198,6 @@ std::vector<std::wstring> MonitorSections();
 Settings MonitorSettings(const Settings& base, const std::wstring& spec);
 Settings MonitorSettingsFrom(const std::wstring& path, const Settings& base, const std::wstring& spec);   // the same from any file
 // The same two from a file already loaded (one read for many monitors).
-class IniDoc;
 std::vector<std::wstring> MonitorSections(const IniDoc& doc);
 Settings MonitorSettingsFrom(const IniDoc& doc, const Settings& base, const std::wstring& spec);
 void SaveBool(const wchar_t* key, bool v);

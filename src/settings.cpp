@@ -1,7 +1,9 @@
 #include "settings.h"
 #include "inifile.h"
 #include "strutil.h"
+#include <algorithm>
 #include <cmath>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <cstdio>
 #include <cstdarg>
@@ -73,6 +75,26 @@ static std::wstring ExeStem() {
     return dot == std::wstring::npos ? p : p.substr(0, dot);
 }
 
+// The profiles that aren't in use are files in "<name> profiles" beside "<name>.ini".
+static std::wstring ProfilesDir(const std::wstring& ini) {
+    const size_t slash = ini.find_last_of(L"\\/"), dot = ini.find_last_of(L'.');
+    const bool ext = dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash);
+    return (ext ? ini.substr(0, dot) : ini) + L" profiles";
+}
+
+static void AddProfileFiles(const std::wstring& dir, std::vector<std::wstring>& names) {
+    WIN32_FIND_DATAW f;
+    HANDLE h = FindFirstFileW((dir + L"\\*.ini").c_str(), &f);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        std::wstring n = f.cFileName;
+        if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || n.size() < 5 || _wcsicmp(n.c_str() + n.size() - 4, L".ini") != 0) continue;
+        n.resize(n.size() - 4);
+        if (ValidProfileName(n)) names.push_back(n);
+    } while (FindNextFileW(h, &f));
+    FindClose(h);
+}
+
 // Portable by default: the settings, log and caches sit beside the exe. When that folder can't be
 // written (Program Files without admin rights), they go to %APPDATA%\Overlook instead, and an
 // Overlook.ini shipped beside the exe is copied there once as the starting point.
@@ -87,7 +109,13 @@ std::wstring DataDir() {
         if (d.empty()) return exe;
         CreateDirectoryW(d.c_str(), nullptr);
         const std::wstring ini = L"\\" + ExeStem() + L".ini";
-        CopyFileW((exe + ini).c_str(), (d + ini).c_str(), TRUE);   // TRUE: never overwrite
+        if (CopyFileW((exe + ini).c_str(), (d + ini).c_str(), TRUE)) {   // TRUE: never overwrite
+            const std::wstring from = ProfilesDir(exe + ini), to = ProfilesDir(d + ini);
+            std::vector<std::wstring> names;
+            AddProfileFiles(from, names);
+            if (!names.empty()) CreateDirectoryW(to.c_str(), nullptr);
+            for (auto& n : names) CopyFileW((from + L"\\" + n + L".ini").c_str(), (to + L"\\" + n + L".ini").c_str(), TRUE);
+        }
         return d;
     }();
     return dir;
@@ -327,6 +355,9 @@ L"; Hide every clock (also from the tray menu). Show=0 in a [Monitor ...] sectio
 L"HideClocks=0\r\n"
 L"; Monitors whose clock is switched off in the tray menu, by name, separated by ;\r\n"
 L"HiddenMonitors=\r\n"
+L"; The name of the profile in use: this file holds its settings. The others are in the folder \"Overlook profiles\";\r\n"
+L"; switch in Settings > General or from the tray menu\r\n"
+L"Profile=Default\r\n"
 L"; Write Overlook.log in the settings folder\r\n"
 L"Log=0\r\n"
 L"; Write wallpaper names, track titles and the weather place in full (otherwise they are masked in the log)\r\n"
@@ -335,7 +366,7 @@ L"\r\n"
 L"; Per-monitor overrides: a [Monitor <which>] section (same names as Monitor=) can set any key above\r\n"
 L"; except Monitor, WeatherCity, WeatherUnits, RainHours, WeatherEffectsOnBattery, WeatherEffectsOverRemote,\r\n"
 L"; NowPlayingApps, StartWithWindows, TrayIcon, CheckForUpdates, UpdateChannel,\r\n"
-L"; HideClocks, HiddenMonitors, ScreensaverHiddenMonitors, Log and LogPrivate.\r\n"
+L"; HideClocks, HiddenMonitors, Profile, ScreensaverHiddenMonitors, Log and LogPrivate.\r\n"
 L"; For example:\r\n"
 L";\r\n"
 L"; [Monitor primary]\r\n"
@@ -355,8 +386,139 @@ void WriteDefaultIni(const std::wstring& path) {
     CloseHandle(h);
 }
 
-bool RestoreDefaultIni(const std::wstring& path, std::wstring& copy) {
-    copy.clear();
+// ---- profiles
+//
+// Overlook.ini always holds the profile in use, under the name in its Profile= key, so nothing else has to know about
+// profiles: the clock, the tray menu, the screensaver and an editor all work on that one file. Switching first puts
+// it in the folder under its name, then brings the other one in; if that last step fails, nothing is lost.
+
+// The keys that stay as they are when the profile changes: what the General page and the debug menu set.
+static bool StaysOnSwitch(const std::wstring& key) {
+    static const wchar_t* const kGeneral[] = { L"Monitor", L"StartWithWindows", L"TrayIcon", L"CheckForUpdates", L"UpdateChannel",
+                                               L"HideClocks", L"HiddenMonitors", L"Log", L"LogPrivate" };
+    for (auto* k : kGeneral) if (_wcsicmp(k, key.c_str()) == 0) return true;
+    return _wcsnicmp(key.c_str(), L"Debug", 5) == 0;
+}
+
+static std::wstring ProfileFile(const std::wstring& ini, const std::wstring& name) { return ProfilesDir(ini) + L"\\" + name + L".ini"; }
+
+static bool SameName(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;   // as file names compare
+}
+
+static bool SaveProfile(const std::wstring& ini, const std::wstring& name, const std::vector<char>& bytes) {
+    CreateDirectoryW(ProfilesDir(ini).c_str(), nullptr);   // no-op if it exists
+    return WriteFileReplace(ProfileFile(ini, name), bytes);
+}
+
+bool ValidProfileName(const std::wstring& name) {
+    if (name.empty() || name.size() > kProfileNameMax || name != Trim(name) || name.back() == L'.') return false;
+    for (wchar_t c : name) if (c < 32 || wcschr(L"\\/:*?\"<>|;", c)) return false;   // (; starts a comment in an ini)
+    const std::wstring stem = Trim(name.substr(0, name.find(L'.')));   // Windows' device names, also with an extension
+    for (auto* d : { L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$" }) if (_wcsicmp(stem.c_str(), d) == 0) return false;
+    if (stem.size() == 4 && (_wcsnicmp(stem.c_str(), L"COM", 3) == 0 || _wcsnicmp(stem.c_str(), L"LPT", 3) == 0) &&
+        wcschr(L"0123456789\u00B9\u00B2\u00B3", stem[3])) return false;
+    return true;
+}
+
+std::wstring ProfileInUse(const IniDoc& doc) {
+    std::wstring v;
+    if (!doc.Get(kSection, L"Profile", v)) return Settings().profile;
+    v = Trim(v);
+    return ValidProfileName(v) ? v : Settings().profile;   // (a hand-edited name never leads out of the folder)
+}
+
+std::vector<std::wstring> ListProfiles(const std::wstring& ini, const std::wstring& inUse) {
+    std::vector<std::wstring> files, names{ inUse };
+    AddProfileFiles(ProfilesDir(ini), files);
+    for (auto& n : files) if (!SameName(n, inUse)) names.push_back(n);
+    std::sort(names.begin(), names.end(), [](const std::wstring& a, const std::wstring& b) {
+        return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS, a.c_str(), -1, b.c_str(), -1,
+                               nullptr, nullptr, 0) == CSTR_LESS_THAN;
+    });
+    return names;
+}
+
+std::wstring FreeProfileName(const std::wstring& ini, const std::wstring& inUse, const std::wstring& base, int first) {
+    const auto names = ListProfiles(ini, inUse);
+    for (int n = first;; ++n) {
+        const std::wstring name = n == 1 ? base : base + L" " + std::to_wstring(n);
+        if (std::none_of(names.begin(), names.end(), [&](const std::wstring& x) { return SameName(x, name); })) return name;
+    }
+}
+
+bool SwitchProfile(const std::wstring& ini, const std::wstring& name) {
+    IniDoc now, next;
+    std::vector<char> raw;
+    now.Load(ini, &raw);
+    if (now.Unread() || !ValidProfileName(name)) return false;
+    const std::wstring inUse = ProfileInUse(now);
+    if (SameName(name, inUse)) return true;
+    if (!next.Load(ProfileFile(ini, name)) || next.Unread()) return false;
+    size_t n = 0;
+    const KeyDef* keys = SettingKeys(&n);
+    for (size_t i = 0; i < n; ++i) {
+        if (!StaysOnSwitch(keys[i].name)) continue;
+        std::wstring v;
+        if (now.Get(kSection, keys[i].name, v)) next.Set(kSection, keys[i].name, v);
+        else next.Remove(kSection, keys[i].name);
+    }
+    next.Set(kSection, L"Profile", name);
+    if (!raw.empty() && !SaveProfile(ini, inUse, raw)) return false;
+    return next.Save(ini);
+}
+
+bool NewProfile(const std::wstring& ini, const std::wstring& name) {
+    IniDoc now;
+    std::vector<char> raw;
+    now.Load(ini, &raw);
+    if (now.Unread() || !ValidProfileName(name)) return false;
+    const std::wstring inUse = ProfileInUse(now);
+    for (auto& n : ListProfiles(ini, inUse)) if (SameName(n, name)) return false;
+    if (!raw.empty() && !SaveProfile(ini, inUse, raw)) return false;
+    now.Set(kSection, L"Profile", name);
+    return now.Save(ini);
+}
+
+bool RenameProfile(const std::wstring& ini, const std::wstring& name) {
+    IniDoc now;
+    now.Load(ini);
+    if (now.Unread() || !ValidProfileName(name)) return false;
+    const std::wstring inUse = ProfileInUse(now);
+    if (name == inUse) return true;
+    if (!SameName(name, inUse))   // (else only its capitals change)
+        for (auto& n : ListProfiles(ini, inUse)) if (SameName(n, name)) return false;
+    // Its own file, from when it was last switched away from, comes along: under the old name it would be a second profile.
+    const std::wstring from = ProfileFile(ini, inUse), to = ProfileFile(ini, name);
+    const bool moved = MoveFileW(from.c_str(), to.c_str()) != 0;
+    if (!moved && GetFileAttributesW(from.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+    now.Set(kSection, L"Profile", name);
+    if (now.Save(ini)) return true;
+    if (moved) MoveFileW(to.c_str(), from.c_str());
+    return false;
+}
+
+bool DeleteProfileInUse(HWND owner, const std::wstring& ini) {
+    IniDoc now;
+    now.Load(ini);
+    if (now.Unread()) return false;
+    const std::wstring inUse = ProfileInUse(now);
+    const auto names = ListProfiles(ini, inUse);
+    const size_t at = std::find(names.begin(), names.end(), inUse) - names.begin();
+    if (names.size() < 2 || !SwitchProfile(ini, names[at + 1 < names.size() ? at + 1 : at - 1])) return false;   // (which writes its file)
+    std::wstring from = ProfileFile(ini, inUse);
+    from.push_back(L'\0');   // a list of paths, ended by an empty one
+    SHFILEOPSTRUCTW op{};
+    op.hwnd = owner;
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    // Windows asks before it deletes for good, on a drive without a Recycle Bin.
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT;
+    return SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
+}
+
+bool RestoreDefaultIni(const std::wstring& path, std::wstring& kept) {
+    kept.clear();
     std::vector<char> def(2 + wcslen(kDefaultIni) * sizeof(wchar_t));   // as WriteDefaultIni: UTF-16LE with a BOM
     def[0] = '\xFF'; def[1] = '\xFE';
     memcpy(def.data() + 2, kDefaultIni, def.size() - 2);
@@ -364,16 +526,18 @@ bool RestoreDefaultIni(const std::wstring& path, std::wstring& copy) {
     std::vector<char> raw;
     now.Load(path, &raw);
     if (now.Unread()) return false;
+    const std::wstring inUse = ProfileInUse(now);
+    if (inUse != Settings().profile) {   // it keeps its name
+        IniDoc d;
+        d.LoadBytes(def);
+        d.Set(kSection, L"Profile", inUse);
+        def = d.Bytes();
+    }
     if (raw == def) return true;
     if (!raw.empty()) {
-        SYSTEMTIME t;
-        GetLocalTime(&t);
-        wchar_t stamp[64];
-        swprintf_s(stamp, L" before restore %04d-%02d-%02d %02d%02d%02d.ini", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-        const size_t slash = path.find_last_of(L"\\/") + 1, dot = path.find_last_of(L'.');   // (npos + 1 is 0: a bare name)
-        const std::wstring name = path.substr(slash, dot == std::wstring::npos || dot < slash ? std::wstring::npos : dot - slash) + stamp;
-        if (!CopyFileW(path.c_str(), (path.substr(0, slash) + name).c_str(), FALSE)) return false;
-        copy = name;
+        const std::wstring name = FreeProfileName(path, inUse, L"Before restore", 1);
+        if (!SaveProfile(path, name, raw)) return false;
+        kept = name;
     }
     return WriteFileReplace(path, def);
 }
@@ -530,6 +694,7 @@ const KeyDef kKeys[] = {
     X(L"UpdateChannel", &St::updateBeta, L"stable", kApp),   // stable | beta
     B(L"HideClocks", &St::hideClocks, kApp),
     S(L"HiddenMonitors", &St::hiddenMonitors, kApp),
+    S(L"Profile", &St::profile, kApp),   // then ProfileInUse: a name that can't be one is "Default"
     S(L"NowPlayingApps", &St::nowPlayingApps, kApp),
     B(L"Log", &St::log, kApp),
     B(L"LogPrivate", &St::logPrivate, kApp),

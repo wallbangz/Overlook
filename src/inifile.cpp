@@ -913,6 +913,88 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
                 "colour: Color=0x0FFF and DarkColor=+FFFFF read as before (#000FFF, #0FFFFF)");
     }
 
+    // Profiles: the file is the one in use, the others are in a folder beside it.
+    {
+        const std::wstring p = dir + L"\\t-prof.ini", folder = dir + L"\\t-prof profiles";
+        auto text = [&](const std::wstring& path) {
+            std::vector<char> b;
+            ReadFileBytes(path, b);
+            return b;
+        };
+        auto get = [&](const wchar_t* sec, const wchar_t* key) {
+            IniDoc d;
+            d.Load(p);
+            std::wstring v = L"(none)";
+            d.Get(sec, key, v);
+            return v;
+        };
+        auto inUse = [&] { IniDoc d; d.Load(p); return ProfileInUse(d); };
+        auto list = [&] { std::wstring all; for (auto& n : ListProfiles(p, inUse())) all += n + L"|"; return all; };
+        for (auto* n : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + n + L".ini").c_str());
+
+        WriteText(p, L"; mine\r\n[Clock]\r\nTint=5 ; a little\r\nHideClocks=1\r\nWeatherCity=Oslo\r\nMyKey=a\r\n[Monitor 2]\r\nTint=9\r\n");
+        const auto first = text(p);
+        r.Check(inUse() == L"Default" && list() == L"Default|", "profiles: a file without a Profile key is the profile Default");
+        r.Check(NewProfile(p, L"Evening") && inUse() == L"Evening" && get(L"Clock", L"Tint") == L"5" && get(L"Monitor 2", L"Tint") == L"9" &&
+                text(folder + L"\\Default.ini") == first, "profiles: a new one is a copy, and the one before is kept as it was");
+        r.Check(!NewProfile(p, L"default") && !NewProfile(p, L"EVENING"), "profiles: a name in use can't be given again");
+        {
+            IniDoc d;
+            d.Load(p);
+            d.Set(L"Clock", L"Tint", L"70");
+            d.Set(L"Clock", L"WeatherCity", L"Porto");
+            d.Set(L"Clock", L"StartWithWindows", L"1");
+            d.Remove(L"Clock", L"HideClocks");
+            d.Save(p);
+        }
+        const auto evening = text(p);
+        r.Check(SwitchProfile(p, L"Default") && inUse() == L"Default" && get(L"Clock", L"Tint") == L"5" && get(L"Clock", L"WeatherCity") == L"Oslo" &&
+                get(L"Clock", L"MyKey") == L"a" && get(L"Monitor 2", L"Tint") == L"9", "profiles: switching brings the other's settings back");
+        r.Check(get(L"Clock", L"StartWithWindows") == L"1" && get(L"Clock", L"HideClocks") == L"(none)", "profiles: General's settings stay when switching");
+        r.Check(text(folder + L"\\Evening.ini") == evening, "profiles: the one switched away from is kept byte for byte");
+        {
+            const auto now = text(p);
+            const std::wstring all(reinterpret_cast<const wchar_t*>(now.data()), now.size() / sizeof(wchar_t));
+            const std::string narrow(now.begin(), now.end());
+            r.Check((all.find(L"; a little") != std::wstring::npos && all.find(L"; mine") != std::wstring::npos) ||
+                    (narrow.find("; a little") != std::string::npos && narrow.find("; mine") != std::string::npos), "profiles: comments survive");
+        }
+        const auto before = text(p);
+        r.Check(!SwitchProfile(p, L"Nowhere") && !SwitchProfile(p, L"..\\t-prof") && text(p) == before, "profiles: a missing or bad name changes nothing");
+        {
+            HANDLE h = CreateFileW((folder + L"\\Evening.ini").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);   // locked
+            const bool sw = SwitchProfile(p, L"Evening");
+            CloseHandle(h);
+            r.Check(!sw && text(p) == before, "profiles: one that can't be read changes nothing");
+        }
+        {
+            HANDLE h = CreateFileW((folder + L"\\Default.ini").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            const bool sw = SwitchProfile(p, L"Evening");
+            CloseHandle(h);
+            r.Check(!sw && text(p) == before, "profiles: no switch when the one in use can't be kept");
+        }
+        r.Check(RenameProfile(p, L"Night 10") && inUse() == L"Night 10" && list() == L"Evening|Night 10|", "profiles: renaming leaves no second one behind");
+        r.Check(!RenameProfile(p, L"evening") && inUse() == L"Night 10", "profiles: renaming can't take another's name");
+        r.Check(NewProfile(p, L"Night 2") && list() == L"Evening|Night 2|Night 10|", "profiles: listed in order, numbers as numbers");
+        r.Check(FreeProfileName(p, inUse(), L"Night", 2) == L"Night 3" && FreeProfileName(p, inUse(), L"Day", 1) == L"Day", "profiles: a free name is found");
+        std::string bad;
+        for (auto* n : { L"", L" a", L"a ", L"a.", L"a/b", L"a\\b", L"..", L"a:b", L"a;b", L"nul", L"COM1", L"Con.x", L"a\tb",
+                         L"12345678901234567890123456789012345678901" }) if (ValidProfileName(n)) bad += " " + Narrow(n);
+        for (auto* n : { L"Work", L"Évening = 2", L"a.b", L"[x]", L"Console", L"#1", L"It's & co" }) {
+            WriteText(p, L"[Clock]\r\nTint=5\r\n");
+            if (!ValidProfileName(n) || !RenameProfile(p, n) || inUse() != n) bad += " good:" + Narrow(n);
+        }
+        r.Check(bad.empty(), "profiles: names" + (bad.empty() ? "" : ", wrong:" + bad));
+        WriteText(p, L"[Clock]\r\nProfile=..\\..\\x\r\n");
+        r.Check(inUse() == L"Default", "profiles: a hand-edited name can't lead out of the folder");
+        std::string unknown;   // (a renamed key would silently stop staying)
+        for (auto* k : { L"Monitor", L"StartWithWindows", L"TrayIcon", L"CheckForUpdates", L"UpdateChannel", L"HideClocks", L"HiddenMonitors", L"Log", L"LogPrivate" })
+            if (const KeyDef* d = FindKey(k); !d || !d->appWide) unknown += " " + Narrow(k);
+        r.Check(unknown.empty(), "profiles: the keys that stay are app-wide keys" + (unknown.empty() ? "" : ", not:" + unknown));
+        for (auto* n : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + n + L".ini").c_str());
+        RemoveDirectoryW(folder.c_str());
+    }
+
     // Restore default settings: the file a first install writes, the old one kept beside it, and nothing done twice.
     {
         const std::wstring p = dir + L"\\t-restore.ini", fresh = dir + L"\\t-restore-fresh.ini";
@@ -925,12 +1007,23 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         std::wstring copy, again;
         const bool done = RestoreDefaultIni(p, copy);
         ReadFileBytes(p, got);
-        const std::wstring keptPath = dir + L"\\" + copy;
+        const std::wstring keptPath = dir + L"\\t-restore profiles\\" + copy + L".ini";
         if (!copy.empty()) ReadFileBytes(keptPath, kept);
         r.Check(done && !want.empty() && got == want, "restore: the file is the one a first install writes");
-        r.Check(!copy.empty() && kept == before, "restore: the settings from before are kept as a copy");
-        r.Check(RestoreDefaultIni(p, again) && again.empty(), "restore: a file that is the default already is left alone, without a copy");
-        if (!copy.empty()) DeleteFileW(keptPath.c_str());
+        r.Check(!copy.empty() && kept == before, "restore: the settings from before are kept as a profile");
+        r.Check(RestoreDefaultIni(p, again) && again.empty(), "restore: a file that is the default already is left alone, without a profile");
+        r.Check(copy == L"Before restore", "restore: that profile is called Before restore");
+        WriteText(p, L"[Clock]\r\nProfile=Evening\r\nTint=5\r\n");
+        const bool named = RestoreDefaultIni(p, copy);
+        IniDoc nd;
+        nd.Load(p);
+        std::wstring tint;
+        nd.Get(L"Clock", L"Tint", tint);
+        r.Check(named && ProfileInUse(nd) == L"Evening" && tint == DefaultText(*FindKey(L"Tint")) && copy == L"Before restore 2",
+                "restore: the profile in use keeps its name, and an earlier Before restore is kept too");
+        DeleteFileW(keptPath.c_str());
+        DeleteFileW((dir + L"\\t-restore profiles\\Before restore 2.ini").c_str());
+        RemoveDirectoryW((dir + L"\\t-restore profiles").c_str());
         WriteText(p, L"[Clock]\r\nWeatherCity=Oslo\r\n");
         ReadFileBytes(p, before);
         HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);   // another program has it

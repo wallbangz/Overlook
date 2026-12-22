@@ -532,6 +532,10 @@ std::wstring AutomationId(const Window& w, int i) {
     case kScope: return L"Scope";
     case kUrl: return L"Link:" + c.url + (c.args.empty() ? L"" : L" " + c.args);
     case kFileNote: return L"FileNote";
+    case kProfile: return L"Profile";
+    case kProfileName: return L"ProfileName";
+    case kNewProfile: return L"NewProfile";
+    case kDeleteProfile: return L"DeleteProfile";
     case kNone: return c.kind == Kind::Static ? L"DebugModeNote" : L"Control" + std::to_wstring(c.id);
     default: return L"Action" + std::to_wstring((int)c.action);
     }

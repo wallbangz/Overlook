@@ -579,6 +579,29 @@ void Window::BuildControls() {
                             { L"Power", L"When the screen turns off and the PC sleeps", L"ms-settings:powersleep" } });
 
     // General: the clocks (their rows come from BuildMonitorRows), startup, updates, the log, and starting over
+    header(kGeneralPage, L"Profiles");
+    {
+        const int p = add(Kind::Combo, kGeneralPage, L"", L"Profile", L"Changes you make are saved in the profile in use", L"");
+        ctls[p].action = kProfile;
+        expander(kGeneralPage, { p }, 0xE8F1, L"-");
+        para(kGeneralPage, L"A profile holds the settings on the pages above the line, for every monitor. General stays as it is when you switch.");
+        const int n = add(Kind::Edit, kGeneralPage, L"", L"Name", L"", L"");
+        ctls[n].action = kProfileName;
+        ctls[n].boxWidth = 200;
+        row({ n });
+        auto button = [&](const wchar_t* label, const wchar_t* desc, const wchar_t* text, Action a) {
+            Item it;
+            const int t = add(Kind::Link, -3, L"", label, desc, L"");   // the row's label
+            ctls[t].visible = false;
+            const int b = add(Kind::Button, kGeneralPage, L"", text, desc, L"");
+            ctls[b].action = a;
+            it.ctls = { t, b };
+            place(kGeneralPage, it);
+        };
+        button(L"New profile", L"Starts as a copy of the one in use", L"New profile", kNewProfile);
+        button(L"Delete this profile", L"Goes to the Recycle Bin, and the next profile is used", L"Delete", kDeleteProfile);
+        endExp();
+    }
     header(kGeneralPage, L"Show the clock on");
     note(kGeneralPage, L"", kMonitorSpec);
     header(kGeneralPage, L"Overlook");
@@ -667,7 +690,8 @@ void Window::BuildControls() {
         PG(kGeneralPage).items.push_back(it);
         curExp = expSeq;
         para(kGeneralPage, L"This puts every setting back, on every monitor. The weather city is cleared, Start with Windows is turned "
-                           L"off and hidden clocks come back. Your settings now are kept as a copy in the settings folder.");
+                           L"off and hidden clocks come back. Your settings now are kept as a profile called \u201CBefore restore\u201D; other "
+                           L"profiles aren\u2019t touched.");
         Item q;
         const int w = add(Kind::Link, -3, L"", L"Are you sure?", L"", L"");
         ctls[w].visible = false;
@@ -787,7 +811,9 @@ void Window::BuildMonitorRows() {
     for (auto& c : ctls) if (!c.monitorId.empty()) { c.visible = false; c.page = -2; }
     p.items.erase(std::remove_if(p.items.begin(), p.items.end(), [&](const Item& it) {
         return !it.ctls.empty() && ctls[it.ctls[0]].page == -2; }), p.items.end());
-    size_t at = 2;   // after the header and the note
+    size_t at = 0;   // after the note under their header
+    while (at < p.items.size() && p.items[at].noteKind != kMonitorSpec) ++at;
+    ++at;
     int nextId = 0;
     for (auto& c : ctls) nextId = std::max(nextId, c.id);
     for (auto& m : monitors_) {
@@ -870,8 +896,19 @@ std::wstring Window::Effective(const Ctl& c, bool* overridden) const {
 void Window::ReadIni(IniDoc& d) {
     std::vector<char> raw;
     d.Load(iniPath_, &raw);
-    if (originalRead_ || d.Unread()) return;
+    if (d.Unread()) return;
+    const std::wstring name = ProfileInUse(d);
+    if (originalRead_ && name == profile_) return;
+    if (originalRead_) before_[profile_] = { std::move(original_), changed_ };   // another profile came in, from here or the tray
     originalRead_ = true;
+    profile_ = name;
+    changed_ = false;
+    if (const auto it = before_.find(name); it != before_.end()) {
+        original_ = std::move(it->second.original);
+        changed_ = it->second.changed;
+        before_.erase(it);
+        return;
+    }
     original_ = std::move(raw);   // (empty: there was no file)
 }
 
@@ -895,6 +932,27 @@ void Window::LoadValues() {
         if (hwnd && iniUnread_) SetTimer(hwnd, TIMER_FILE, 1000, nullptr);
         else if (hwnd) KillTimer(hwnd, TIMER_FILE);
         allMons_ = EnumMonitors();
+    }
+    {
+        const std::wstring inUse = ProfileInUse(doc_);
+        const auto names = shot_ ? std::vector<std::wstring>{ L"Evening", inUse, L"Work" } : ListProfiles(iniPath_, inUse);
+        for (size_t i = 0; i < ctls.size(); ++i) {
+            Ctl& c = ctls[i];
+            if (c.action == kProfile) {
+                bool same = c.options.size() == names.size();
+                for (size_t k = 0; same && k < names.size(); ++k) same = c.options[k].value == names[k];
+                if (!same) {
+                    if (popup_.ctl == (int)i) popup_.ctl = -1;   // its open list is out of date
+                    c.options.clear();
+                    for (auto& n : names) c.options.push_back({ n, n });
+                }
+                c.value = inUse;
+            }
+            if (c.action == kProfileName) {
+                if ((int)i != editing_) c.value = inUse;
+                c.desc = nameNote_.empty() ? L"Type another to rename this profile" : nameNote_;
+            }
+        }
     }
     auto mons = host_.monitors ? host_.monitors() : std::vector<SettingsMonitor>();
     bool same = mons.size() == monitors_.size();
@@ -1093,6 +1151,8 @@ void Window::UpdateEnabled() {
         if (!c.monitorId.empty())
             for (auto& m : monitors_) if (m.id == c.monitorId && m.showOff) c.enabled = false;
         if (c.action == kUndo) c.enabled = changed_;
+        if (c.action == kDeleteProfile)   // the only one stays
+            for (auto& o : ctls) if (o.action == kProfile) c.enabled = o.options.size() > 1;
         if (c.action == kScope) {
             c.enabled = page_ < kGeneralPage;
             c.desc = c.enabled ? L"" : L"The settings on this page are the same on every monitor";   // (help text only)
@@ -1393,6 +1453,7 @@ bool Window::NavMarker(float& top, float& bottom) const {
 
 void Window::Write(int i, const std::wstring& v) {
     Ctl& c = ctls[i];
+    if (c.action == kProfileName) { RenameProfileTo(v); return; }
     if (c.key.empty()) return;
     bool overridden = false;
     const std::wstring now = Effective(c, &overridden);
@@ -1460,6 +1521,8 @@ void Window::WriteShowMonitor(int i, bool on) {
 }
 
 void Window::Undo() {
+    IniDoc now;
+    ReadIni(now);   // the tray may have brought another profile in just now
     if (!changed_) return;
     EndEdit(false);
     if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }   // not written back afterwards
@@ -1474,6 +1537,75 @@ void Window::Undo() {
 }
 
 // The question under Restore default settings goes away; the focus returns to the button that asked it.
+void Window::ProfileChanged() {
+    nameNote_.clear();
+    notSaved_ = false;
+    if (host_.ctl) PostMessageW(host_.ctl, host_.reloadMsg, 0, 0);
+    LoadValues();
+    for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].action == kProfile) NotifyValue((int)i);
+    RequestPreview();
+}
+
+void Window::UseProfile(const std::wstring& name) {
+    if (name == profile_) return;
+    EndEdit(true);
+    if (sliderPending_) CommitSlider();   // into the profile it was made in
+    BackupIniOnce(iniPath_);
+    if (!SwitchProfile(iniPath_, name)) { NotSaved(); return; }
+    ProfileChanged();
+}
+
+void Window::AddProfile() {
+    EndEdit(true);
+    if (sliderPending_) CommitSlider();
+    BackupIniOnce(iniPath_);
+    if (!NewProfile(iniPath_, FreeProfileName(iniPath_, profile_, L"Profile", 2))) { NotSaved(); return; }
+    ProfileChanged();
+    for (size_t i = 0; i < ctls.size(); ++i)   // its name is there to be typed over
+        if (ctls[i].action == kProfileName && Shown(ctls[i])) { StartEdit((int)i); break; }
+}
+
+void Window::RenameProfileTo(const std::wstring& name) {
+    if (name.empty() || name == profile_) { nameNote_.clear(); return; }   // (the callers show the name again)
+    int box = -1, list = -1;
+    for (size_t i = 0; i < ctls.size(); ++i) {
+        if (ctls[i].action == kProfileName) box = (int)i;
+        if (ctls[i].action == kProfile) list = (int)i;
+    }
+    bool taken = false;
+    for (auto& o : ctls[list].options)
+        taken |= o.value != profile_ && CompareStringOrdinal(o.value.c_str(), -1, name.c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (taken || !ValidProfileName(name)) {
+        MessageBeep(MB_ICONWARNING);
+        nameNote_ = taken ? L"Another profile has that name"
+                  : name.size() > kProfileNameMax ? L"A name can have up to " + std::to_wstring(kProfileNameMax) + L" characters"
+                  : L"Windows can\u2019t use that as a file name. Leave out \\ / : * ? \" < > | and ;";
+        LoadValues();
+        UiaRaiseNotice(*this, box, nameNote_, L"OverlookProfileName");
+        return;
+    }
+    if (!RenameProfile(iniPath_, name)) { NotSaved(); return; }
+    // The same profile: what Undo changes goes back to has the new name too.
+    IniDoc was;
+    if (!original_.empty() && was.LoadBytes(original_)) {
+        was.Set(L"Clock", L"Profile", name);
+        original_ = was.Bytes();
+    }
+    profile_ = name;
+    ProfileChanged();
+}
+
+void Window::DeleteProfile() {
+    EndEdit(false);
+    if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }
+    const std::wstring gone = profile_;
+    BackupIniOnce(iniPath_);
+    const bool done = DeleteProfileInUse(hwnd, iniPath_);
+    ProfileChanged();   // (also when only the switch was made: it is in the list still)
+    if (done) before_.erase(gone);
+    else if (profile_ == gone) NotSaved();
+}
+
 void Window::CloseRestore() {
     for (size_t i = 0; i < ctls.size(); ++i)
         if (ctls[i].action == kRestore) {
@@ -1490,11 +1622,11 @@ void Window::RestoreDefaults() {
     if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }
     IniDoc now;
     ReadIni(now);   // (the first bytes, for Undo, if the file couldn't be read until now)
-    std::wstring copy;
-    if (now.Unread() || !RestoreDefaultIni(iniPath_, copy)) { CloseRestore(); NotSaved(); return; }
-    restoreNote_ = copy.empty() ? L"The settings were the defaults already"
-                                : L"Done. Your settings from before are in " + copy + L", and Undo changes brings them back while this window is open";
-    if (!copy.empty()) Saved();
+    std::wstring kept;
+    if (now.Unread() || !RestoreDefaultIni(iniPath_, kept)) { CloseRestore(); NotSaved(); return; }
+    restoreNote_ = kept.empty() ? L"The settings were the defaults already"
+                                : L"Done. Your settings from before are the profile \u201C" + kept + L"\u201D, and Undo changes brings them back while this window is open";
+    if (!kept.empty()) Saved();
     CloseRestore();
     LoadValues();
     for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].action == kRestore) UiaRaiseNotice(*this, (int)i, restoreNote_, L"OverlookRestore");
@@ -3349,6 +3481,8 @@ void Window::Activate(int i) {
         else if (c.action == kCopyReport || c.action == kCopyDigest) CopyReport(i);
         else if (c.action == kUseSaver) UseAsScreensaver(i);
         else if (c.action == kRestore) SetExpanded(c.exp, !IsExpanded(c.exp));
+        else if (c.action == kNewProfile) AddProfile();
+        else if (c.action == kDeleteProfile) DeleteProfile();
         else if (c.action == kRestoreNo) CloseRestore();
         else if (c.action == kRestoreYes) RestoreDefaults();
         else if (c.action == kCheckUpdates) { if (host_.checkUpdates) host_.checkUpdates(); LoadValues(); }
@@ -3485,6 +3619,7 @@ void Window::SelectOption(int i, int opt) {
     Ctl& c = ctls[i];
     if (opt < 0 || opt >= (int)c.options.size()) return;
     if (c.action == kScope) { SetScope(opt); return; }
+    if (c.action == kProfile) { UseProfile(std::wstring(c.options[opt].value)); return; }   // (a copy: the list is made anew)
     if (editing_ == i) {
         SetWindowTextW(edit_, c.options[opt].value.c_str());
         EndEdit(true);
@@ -3627,7 +3762,7 @@ void Window::SetPage(int p) {
     const bool marked = NavMarker(navTop0_, navBottom0_);   // from where it is now, also half way to another page
     page_ = p;
     scroll_ = 0;
-    if (!restoreNote_.empty()) { restoreNote_.clear(); LoadValues(); }
+    if (!restoreNote_.empty() || !nameNote_.empty()) { restoreNote_.clear(); nameNote_.clear(); LoadValues(); }
     for (auto& it : pages_[kGeneralPage].items)   // the restore question isn't left open
         if (it.expId && ctls[it.ctls.back()].action == kRestore) it.expanded = it.expUser = false;
     UpdateEnabled();   // "Settings for" is greyed on some pages

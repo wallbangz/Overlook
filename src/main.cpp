@@ -36,7 +36,7 @@ const wchar_t kMutexName[]  = L"Local\\Overlook-7f3c2a1e";
 const UINT kWeatherEveryMs = 30 * 60 * 1000;
 // Update check: the first look a short while after start, then an hourly look at whether a day has passed.
 const UINT kUpdateFirstMs = 2 * 60 * 1000, kUpdateEveryMs = 60 * 60 * 1000;
-enum : UINT { ID_SETTINGS = 100, ID_EXIT, ID_HIDE, ID_WEATHER_NOW, ID_UPDATE, ID_MONITOR = 200 };
+enum : UINT { ID_SETTINGS = 100, ID_EXIT, ID_HIDE, ID_WEATHER_NOW, ID_UPDATE, ID_MONITOR = 200, ID_PROFILE = 400 };
 
 HINSTANCE g_inst;
 HWND g_ctl;
@@ -241,6 +241,7 @@ void UpdateTray(bool remove = false) {
 // Monitors listed in the tray menu (Monitor= set), by menu id - ID_MONITOR.
 struct TrayMonitor { std::wstring id; bool hidden; bool hiddenInSettings; };
 std::vector<TrayMonitor> g_trayMonitors;
+std::vector<std::wstring> g_trayProfiles;   // by menu id - ID_PROFILE; empty with only one
 struct Wanted;
 std::vector<Wanted> WantedClocks(bool includeHidden);
 void AppendMonitorItems(HMENU m);
@@ -355,6 +356,21 @@ void DrawTrayMenuItem(const DRAWITEMSTRUCT* dis) {
     SelectObject(dc, old);
 }
 
+// One item per profile, once there are several.
+void AppendProfileItems(HMENU m) {
+    g_trayProfiles.clear();
+    IniDoc doc;
+    doc.Load(IniPath());
+    if (doc.Unread()) return;
+    const std::wstring inUse = ProfileInUse(doc);
+    auto names = ListProfiles(IniPath(), inUse);
+    if (names.size() < 2) return;
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    for (size_t i = 0; i < names.size(); ++i)
+        AppendMenuW(m, MF_STRING | (names[i] == inUse ? MF_CHECKED : 0), ID_PROFILE + (UINT)i, (L"Profile: " + names[i]).c_str());
+    g_trayProfiles = std::move(names);
+}
+
 void ShowTrayMenu() {
     // Kept short: the settings file, its folder and Start with Windows live in the settings window,
     // and saved .ini edits apply by themselves (the folder is watched).
@@ -366,6 +382,7 @@ void ShowTrayMenu() {
     }
     AppendMenuW(m, MF_STRING | (g_s.hideClocks ? MF_CHECKED : 0), ID_HIDE, L"Hide clocks");
     AppendMonitorItems(m);
+    AppendProfileItems(m);
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ID_SETTINGS, L"Settings…");
     if (!g_s.weatherCity.empty()) AppendMenuW(m, MF_STRING, ID_WEATHER_NOW, L"Refresh weather");
@@ -1391,6 +1408,11 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if (_wcsicmp(h.c_str(), tm.id.c_str()) != 0) list += (list.empty() ? L"" : L";") + h;
                 if (!tm.hidden) list += (list.empty() ? L"" : L";") + tm.id;
                 SaveString(L"HiddenMonitors", list);
+                PostMessageW(hwnd, WM_APP_RELOAD, 0, 0);
+            }
+            else if (LOWORD(wp) >= ID_PROFILE && LOWORD(wp) < ID_PROFILE + g_trayProfiles.size()) {
+                BackupIniOnce(IniPath());
+                if (!SwitchProfile(IniPath(), g_trayProfiles[LOWORD(wp) - ID_PROFILE])) MessageBeep(MB_ICONWARNING);
                 PostMessageW(hwnd, WM_APP_RELOAD, 0, 0);
             }
             break;

@@ -41,7 +41,8 @@ enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, k
               kUseSaver, kSaverNote,                                 // Screensaver page: the button, and the line under it
               kBack,                                                 // the breadcrumb's parent: back from a sub-page
               kFileNote,                                             // the strip saying that Overlook.ini can't be read or saved
-              kRestore, kRestoreNote, kRestoreYes, kRestoreNo };     // General: Restore default settings, its line, and the two answers
+              kRestore, kRestoreNote, kRestoreYes, kRestoreNo,      // General: Restore default settings, its line, and the two answers
+              kProfile, kProfileName, kNewProfile, kDeleteProfile }; // General: the profile in use, its name, and the two buttons
 
 struct Option { std::wstring value, label; };
 
@@ -278,6 +279,11 @@ private:
     void WriteShowMonitor(int i, bool on);
     void Undo();
     void RestoreDefaults();
+    void UseProfile(const std::wstring& name);
+    void AddProfile();
+    void RenameProfileTo(const std::wstring& name);
+    void DeleteProfile();
+    void ProfileChanged();                             // after one of these: the clock reloads, the page shows it
     void CloseRestore();                               // the question it asks first
     void ReadIni(IniDoc& d);                           // the file as it is now; its first bytes are kept for Undo
     void Saved();                                      // after a write: the clock reloads, Undo wakes
@@ -371,6 +377,11 @@ private:
     int fileNote_ = -1;            // the strip under the content that says so
     float fileNoteH_ = 0;          // its height, 0 while it isn't shown
     bool changed_ = false;
+    // Undo changes is about the profile in use: original_ and changed_ are its own, the others' wait here.
+    struct Before { std::vector<char> original; bool changed = false; };
+    std::map<std::wstring, Before> before_;
+    std::wstring profile_;         // the profile in use, as last read
+    std::wstring nameNote_;        // why the last name typed can't be used
     std::vector<SettingsMonitor> monitors_;
     std::vector<MonitorInfo> allMons_;
     std::vector<Scope> scopes_;
