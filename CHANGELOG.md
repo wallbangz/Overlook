@@ -13,6 +13,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **More of the settings window moves.** What the mouse is on lights up and fades out again instead of snapping. The live preview's first picture fades in. **Check for updates** turns into a spinning ring while it checks. **Animation effects** off turns these off too; the button then says *Checking…*.
 
 ### Fixed
+- Overlook could crash when its settings window was closed while a screen reader, or another program that uses UI Automation, was reading it.
 - The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
 - Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.
 - Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
