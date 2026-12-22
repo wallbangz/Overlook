@@ -66,7 +66,7 @@ struct Settings {
     bool   weatherEffects = false;
     double weatherEffectsOpacity = 40.0;   // % the most opaque shape gets
     bool   weatherEffectsLightning = true; // soft glows in thunderstorms
-    bool   weatherEffectsSun = false;      // a sun on clear days (style paper: also a moon and stars on clear nights)
+    bool   weatherEffectsSun = false;      // a sun on clear days, a moon and stars on clear nights
     std::wstring weatherEffectsStyle = L"smooth";   // smooth | paper; anything else = smooth
     std::wstring weatherEffectsForce;      // "" = from the weather; sun | clouds-light | clouds | clouds-heavy | fog | rain-light | rain | rain-heavy | sleet | thunder | hail | snow-light | snow | snow-heavy = always that
     bool   weatherEffectsOnBattery = false;   // app-wide: keep them running on battery (PCs without one never pause)

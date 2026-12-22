@@ -26,6 +26,9 @@ double SkyUnit(int w, int h);
 // light: over a light wallpaper. gain: 1 at the default opacity.
 std::vector<SkySprite> PaintSoftSun(int w, int h, bool light, double gain);
 
+// The Smooth style's clear night: a crescent moon with a soft glow, among stars.
+std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, unsigned seed);
+
 // ---- Paper ----
 // A cut-out: round pieces and bars merged into one shape, flat on (cx, base).
 struct PaperShape {

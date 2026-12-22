@@ -53,7 +53,6 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     if (pick && pick->kind == K::Sun) {
         if (forced) p.isDay = true;   // the sun was asked for, whatever the hour
         else if (!s.weatherEffectsSun) pick = nullptr;
-        else if (!p.isDay && p.style == weatherfx::Style::Smooth) pick = nullptr;   // only Paper has a moon
     }
     if (!pick) { p.kind = K::None; return; }
     p.kind = pick->kind;

@@ -384,7 +384,7 @@ bool CheckEffects(std::wstring& report) {
         { L"clear day, sun off", 0, true, false, L"smooth", L"", K::None, St::Smooth, true },
         { L"clear night, sun off", 0, false, false, L"paper", L"", K::None, St::Paper, false },
         { L"clear day", 0, true, true, L"smooth", L"", K::Sun, St::Smooth, true },
-        { L"clear night", 0, false, true, L"smooth", L"", K::None, St::Smooth, false },
+        { L"clear night", 0, false, true, L"smooth", L"", K::Sun, St::Smooth, false },
         { L"clear day, paper", 0, true, true, L"paper", L"", K::Sun, St::Paper, true },
         { L"clear night, paper", 0, false, true, L"Paper", L"", K::Sun, St::Paper, false },
         { L"no reading, sun on", -1, true, true, L"paper", L"", K::None, St::Paper, true },
@@ -459,6 +459,7 @@ bool CheckSky(std::wstring& report) {
         const int w = z.cx, h = z.cy;
         const double P = w * 1.5, u = SkyUnit(w, h);
         check(L"sun", w, h, PaintSoftSun(w, h, false, 2.5));
+        check(L"moon", w, h, PaintSoftMoon(w, h, false, 2.5, 1));
         check(L"paper sun", w, h, PaintPaperSun(w, h, true, 2.5));
         check(L"paper moon", w, h, PaintPaperMoon(w, h, fx, 0.7, 1));
         check(L"paper bolt", w, h, { PaintPaperBolt(u, fx) });

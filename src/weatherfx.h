@@ -11,7 +11,7 @@ class ClockRenderer;
 // is the exception: drawn here at 60 Hz (see SetPaused).
 namespace weatherfx {
 
-// Sun: a clear sky. By day a sun; at night, in the Paper style only, a moon and stars.
+// Sun: a clear sky. By day a sun, at night a moon and stars.
 enum class Kind { None, Clouds, Rain, Snow, Fog, Sun };
 enum class Style { Smooth, Paper };   // Paper: flat cut-outs with a soft shadow
 

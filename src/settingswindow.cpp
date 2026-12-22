@@ -472,7 +472,7 @@ void Window::BuildControls() {
         ctls[o].dependsOn = L"WeatherEffects";
         row({ o }, kIcoOpacity);
         const int n = add(Kind::Toggle, P, L"WeatherEffectsSun", L"Sun on clear days",
-                          L"Otherwise a clear sky shows nothing. In the Paper style, also a moon and stars at night");
+                          L"And a moon and stars on clear nights. Otherwise a clear sky shows nothing");
         ctls[n].dependsOn = L"WeatherEffects";
         row({ n }, 0xE706);
         const int l = add(Kind::Toggle, P, L"WeatherEffectsLightning", L"Lightning",

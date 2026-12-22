@@ -264,10 +264,12 @@ void PaintPaperSky(const Params& p, bool background, SkyScene* scene) {   // clo
 void PaintClearSky(const Params& p, SkyScene* scene) {
     const bool light = OnLight(p);
     const double gain = p.opacity / 0.4;
-    if (!p.isDay) {
+    if (!p.isDay && p.style == Style::Paper) {
         // Moonlight is a little warm; on a light wallpaper the shapes keep their grey.
         const COLORREF color = light ? p.color : Mix(p.color, RGB(255, 240, 205), 0.4);
         scene->sprites = PaintPaperMoon(p.width, p.height, color, std::min((light ? 0.80 : 0.96) * gain, 0.95), p.seed);
+    } else if (!p.isDay) {
+        scene->sprites = PaintSoftMoon(p.width, p.height, light, gain, p.seed);
     } else if (p.style == Style::Paper) {
         scene->sprites = PaintPaperSun(p.width, p.height, light, gain);
     } else {
@@ -468,7 +470,7 @@ bool BuildPaper(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& ke
     return true;
 }
 
-// ---- Sun: a clear sky (at night, Paper's moon and stars). ----
+// ---- Sun: a clear sky (at night, a moon and stars). ----
 // It stands still, so DWM has nothing to redraw on a clear day. Once a minute, with the clock, its rays
 // turn a little further (Turn) and rest again.
 constexpr double kTurnSeconds = 3;
