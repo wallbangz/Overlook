@@ -4,6 +4,7 @@
 #include "color.h"
 #include "weather.h"
 #include "weatherfx.h"
+#include "weatherline.h"
 #include "settingsui.h"
 #include "../res/resource.h"
 #include <dwmapi.h>
@@ -162,7 +163,11 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
         }
         if (g_s.debugDensityOn) p.density *= (float)(g_s.debugDensity / 100.0);
     }
-    if (p.kind == weatherfx::Kind::Sun) { p.windVx = 0; p.density = 1; }   // the same in any wind: don't rebuild it
+    if (p.kind == weatherfx::Kind::Sun) {   // the same in any wind: don't rebuild it
+        p.windVx = 0; p.density = 1;
+        // The moon as it is now, in steps of about a day.
+        if (!p.isDay) p.moon = (float)(std::lround(MoonPhase(NowUtc(), have && wr.latitude < 0) * 30) % 30 / 30.0);
+    }
     return p;
 }
 
@@ -246,8 +251,9 @@ void UpdateEffects() {
         // thousand objects and its tiles redrawn) at every maximise and restore.
         const bool coverOnly = why == kCovered;
         const weatherfx::Params p = FxParamsFor(*c, coverOnly);
-        // (Describe leaves out day/night: added here so a change at dusk, or Pretend it's night, rebuilds)
-        const std::wstring key = p.kind == weatherfx::Kind::None ? L"none" : weatherfx::Describe(p) + (p.isDay ? L"" : L" night");
+        // (Describe leaves out day/night and the moon: added here so a change at dusk, or Pretend it's night, rebuilds)
+        std::wstring key = p.kind == weatherfx::Kind::None ? L"none" : weatherfx::Describe(p) + (p.isDay ? L"" : L" night");
+        if (p.kind == weatherfx::Kind::Sun && !p.isDay) key += L" moon " + std::to_wstring(std::lround(p.moon * 100)) + L"%";
         if (coverOnly != c->fxHidden) {
             g_r.SetFxShown(c->hwnd, !coverOnly, key == c->fxKey ? 0.6 : 0);
             c->fxHidden = coverOnly;

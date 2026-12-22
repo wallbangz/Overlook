@@ -413,6 +413,20 @@ bool CheckEffects(std::wstring& report) {
         report += Fmt(L"    %s  %s: %s, %s, %s\r\n", good ? L"ok  " : L"FAIL", r.what, kNames[(int)p.kind],
                       p.style == St::Paper ? L"paper" : L"smooth", p.isDay ? L"day" : L"night");
     }
+    // The moon on days of a known phase, UTC.
+    struct Moon { WORD year, month, day, hour; double phase; };
+    static const Moon kMoons[] = { { 2024, 4, 8, 18, 0 }, { 2025, 3, 14, 7, 0.5 }, { 2025, 9, 7, 18, 0.5 }, { 2026, 8, 12, 18, 0 } };   // (eclipses)
+    for (const Moon& m : kMoons) {
+        SYSTEMTIME st{};
+        st.wYear = m.year; st.wMonth = m.month; st.wDay = m.day; st.wHour = m.hour;
+        FILETIME ft{};
+        SystemTimeToFileTime(&st, &ft);
+        const ULONGLONG at = (ULONGLONG)ft.dwHighDateTime << 32 | ft.dwLowDateTime;
+        const double phase = MoonPhase(at, false), off = std::abs(phase - m.phase);
+        const bool good = std::min(off, 1 - off) < 0.03 && std::abs(phase + MoonPhase(at, true) - 1) < 1e-9;
+        ok = ok && good;
+        report += Fmt(L"    %s  moon %d-%02d-%02d: phase %.3f\r\n", good ? L"ok  " : L"FAIL", m.year, m.month, m.day, phase);
+    }
     // The codes whose drops or flakes have a look of their own.
     struct Look { int code; bool fine, hail; };
     static const Look kLooks[] = { { 53, true, false }, { 77, true, false }, { 63, false, false }, { 95, false, false }, { 96, false, true }, { 99, false, true } };
@@ -459,9 +473,11 @@ bool CheckSky(std::wstring& report) {
         const int w = z.cx, h = z.cy;
         const double P = w * 1.5, u = SkyUnit(w, h);
         check(L"sun", w, h, PaintSoftSun(w, h, false, 2.5));
-        check(L"moon", w, h, PaintSoftMoon(w, h, false, 2.5, 1));
+        for (const double phase : { 0.0, 0.2, 0.25, 0.4, 0.5, 0.75, 0.97 }) {
+            check(L"moon", w, h, PaintSoftMoon(w, h, false, 2.5, phase, 1));
+            check(L"paper moon", w, h, PaintPaperMoon(w, h, fx, 0.7, phase, 1));
+        }
         check(L"paper sun", w, h, PaintPaperSun(w, h, true, 2.5));
-        check(L"paper moon", w, h, PaintPaperMoon(w, h, fx, 0.7, 1));
         check(L"paper bolt", w, h, { PaintPaperBolt(u, fx) });
         for (const bool fog : { false, true }) {
             Rng rng(1);

@@ -41,6 +41,8 @@ std::wstring CleanTrackTitle(const std::wstring& title);
 
 // Moon phase 0..7 (0 new, 4 full) at nowUtc, as seen from the given hemisphere.
 int MoonPhaseIndex(ULONGLONG nowUtc, bool southern);
+// The same, not in steps: 0 new, 0.5 full, up to 1. Worked out from the date alone, a little over half a day off at most.
+double MoonPhase(ULONGLONG nowUtc, bool southern);
 
 // Whether it is night at nowUtc according to the reading's sunrise/sunset times (the next sun
 // event is a sunrise). Returns false when the reading has no usable sun times.

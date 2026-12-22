@@ -26,8 +26,9 @@ double SkyUnit(int w, int h);
 // light: over a light wallpaper. gain: 1 at the default opacity.
 std::vector<SkySprite> PaintSoftSun(int w, int h, bool light, double gain);
 
-// The Smooth style's clear night: a crescent moon with a soft glow, among stars.
-std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, unsigned seed);
+// The Smooth style's clear night: a moon with a soft glow, among stars. phase: Params::moon; a new moon is
+// drawn as a thin crescent.
+std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, double phase, unsigned seed);
 
 // ---- Paper ----
 // A cut-out: round pieces and bars merged into one shape, flat on (cx, base).
@@ -70,8 +71,8 @@ SkySprite PaintPaperSheet(const PaperSheet& sheet, int h, double P, double unit,
 
 // Two scalloped wheels behind a disc.
 std::vector<SkySprite> PaintPaperSun(int w, int h, bool light, double gain);
-// A crescent among small stars.
-std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, double alpha, unsigned seed);
+// The same in Paper: a flat moon among small stars.
+std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, double alpha, double phase, unsigned seed);
 // A lightning bolt: (cx, cy) is its top.
 SkySprite PaintPaperBolt(double unit, COLORREF color);
 

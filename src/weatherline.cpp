@@ -167,15 +167,19 @@ bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wst
     return true;
 }
 
-int MoonPhaseIndex(ULONGLONG nowUtc, bool southern) {
+double MoonPhase(ULONGLONG nowUtc, bool southern) {
     // Days since a known new moon (2000-01-06 18:14 UTC), modulo the mean synodic month.
     constexpr double kSynodic = 29.530588853;
     constexpr ULONGLONG kNewMoon2000 = 125916560400000000ULL;   // 2000-01-06 18:14 UTC as FILETIME ticks
     const double days = ((double)nowUtc - (double)kNewMoon2000) / (double)kTicksPerDay;
     double age = std::fmod(days, kSynodic);
     if (age < 0) age += kSynodic;
-    const int i = (int)std::floor(age / kSynodic * 8.0 + 0.5) % 8;
-    return southern ? (8 - i) % 8 : i;   // seen from the south, the lit side is mirrored
+    return southern ? 1 - age / kSynodic : age / kSynodic;   // seen from the south, the lit side is mirrored
+}
+
+int MoonPhaseIndex(ULONGLONG nowUtc, bool southern) {
+    const int i = (int)std::floor(MoonPhase(nowUtc, false) * 8.0 + 0.5) % 8;
+    return southern ? (8 - i) % 8 : i;
 }
 
 std::wstring CleanTrackTitle(const std::wstring& title) {
