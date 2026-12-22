@@ -55,6 +55,8 @@ constexpr ULONGLONG kResolveMaxAgeMs = 5 * 60 * 1000;
 SRWLOCK g_lock = SRWLOCK_INIT;
 std::vector<ImagePtr> g_images;       // decoded files: one per file, shared by the monitors that show it
 std::vector<Resolved> g_resolved;     // what each monitor shows
+std::vector<RECT> g_waited;           // monitors WaitForWallpaper has had its one wait for
+std::vector<RECT> g_noAnswer;         // monitors the worker asked about and got no answer for
 bool g_async = false;                 // a worker gathers all this; samples never ask Explorer or decode
 
 struct Shared {   // AcquireSRWLockShared for the scope
@@ -74,6 +76,10 @@ LONGLONG Overlap(const RECT& a, const RECT& b) {
     RECT r;
     if (!IntersectRect(&r, &a, &b)) return 0;
     return (LONGLONG)(r.right - r.left) * (r.bottom - r.top);
+}
+
+bool HasRect(const std::vector<RECT>& v, const RECT& r) {
+    return std::any_of(v.begin(), v.end(), [&](const RECT& x) { return SameRect(x, r); });
 }
 
 bool FileInfo(const std::wstring& path, FILETIME& mtime, ULONGLONG& size) {
@@ -475,7 +481,11 @@ bool Pass(IWICImagingFactory* wic, const Job& job, bool& newName) {
         rw = old;
         bool ask = !had || job.fresh || now - at >= kResolveMaxAgeMs;
         if (!ask && !rw.path.empty() && !FileInfo(rw.path, rw.mtime, rw.size)) ask = true;   // the file went away
-        if (ask && !Resolve(rect, rw)) continue;   // Explorer can't say now: keep what there is
+        if (ask && !Resolve(rect, rw)) {   // Explorer can't say now: keep what there is
+            Exclusive l;
+            if (!had && !HasRect(g_noAnswer, rect)) g_noAnswer.push_back(rect);
+            continue;
+        }
         if (!had || rw.path != old.path) newName = true;
         if (had && SameInfo(rw, old)) {
             if (ask) { Exclusive l; StoreResolved(rect, rw, now); }
@@ -499,6 +509,7 @@ bool Pass(IWICImagingFactory* wic, const Job& job, bool& newName) {
         }
         changed = true;
     }
+    SetEvent(g_passDone);
     return changed;
 }
 
@@ -526,7 +537,6 @@ DWORD WINAPI WorkerMain(void*) {
             again.fresh = true;
             changed |= Pass(wic.Get(), again, newName);
         }
-        SetEvent(g_passDone);
         PostMessageW(g_notify, g_msg, changed ? 1 : 0, job.tag);
     }
     wic.Reset();
@@ -603,9 +613,23 @@ bool WallpaperKnown(const RECT& monitorRect) {
 bool WaitForWallpaper(const std::vector<RECT>& monitors, DWORD timeoutMs) {
     if (!g_async) return true;
     RefreshWallpaper(monitors, false);
+    // Each monitor is waited for once: when Explorer didn't answer in time, or can't tell, a wait at
+    // every redraw would hold up the desktop's input each time. Its answer is posted when it comes.
+    std::vector<RECT> waitFor;
+    {
+        Exclusive l;
+        for (const RECT& m : monitors)
+            if (!HasRect(g_waited, m)) { g_waited.push_back(m); waitFor.push_back(m); }
+    }
+    auto settled = [](const RECT& m) {
+        if (WallpaperKnown(m)) return true;
+        Shared l;
+        return HasRect(g_noAnswer, m);
+    };
     const ULONGLONG end = GetTickCount64() + timeoutMs;
     for (;;) {
-        if (std::all_of(monitors.begin(), monitors.end(), [](const RECT& m) { return WallpaperKnown(m); })) return true;
+        if (std::all_of(waitFor.begin(), waitFor.end(), settled))
+            return std::all_of(monitors.begin(), monitors.end(), [](const RECT& m) { return WallpaperKnown(m); });
         const ULONGLONG now = GetTickCount64();
         if (now >= end) return false;
         WaitForSingleObject(g_passDone, (DWORD)(end - now));

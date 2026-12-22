@@ -9,6 +9,10 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **Fog looks like fog.** The mist low on the screen is now two uneven, wispy layers that drift at different speeds, instead of soft ovals that could be told apart. On light wallpapers it is paler.
 - **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
 
+### Fixed
+- When Explorer can't say which wallpaper a monitor shows, the clock no longer holds up the desktop's mouse and keyboard for up to 1.5 seconds each time it redraws. It waits at most once for each monitor, and takes the right text colour when the answer comes.
+- Overlook could crash, or hold up the desktop for 3 seconds, if the graphics driver stopped responding while a rain or thunderstorm effect was being removed.
+
 ## [0.5.0-beta.2] - 2026-12-21
 
 A second beta of 0.5.0: fixes for the screensaver, and a switch that keeps the clock centred. Settings from 0.4.0 and 0.5.0-beta.1 carry over unchanged.
