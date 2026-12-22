@@ -431,7 +431,7 @@ bool CheckSky(std::wstring& report) {
                     if ((v & 255) > a || (v >> 8 & 255) > a || (v >> 16 & 255) > a) fine = false;
                     if (a && (x == 0 || x == p.w - 1)) fine = false;
                 }
-            // (a shape wholly behind its neighbours, or above the screen, may be empty)
+            // (a shape wholly behind its neighbours may be empty)
             if (!fine || (!some && sprites.size() < 4)) ++bad;
             px += p.px.size();
         }
@@ -449,6 +449,8 @@ bool CheckSky(std::wstring& report) {
         for (const bool fog : { false, true }) {
             Rng rng(1);
             const std::vector<PaperShape> shapes = fog ? LayOutPaperFog(w, h, P, 1.3, rng) : LayOutPaperClouds(w, h, P, 1.6, rng);
+            for (const PaperShape& s : shapes)   // (no outline cut off by the screen's top edge)
+                if (s.y0 < 0) { ok = false; report += Fmt(L"    FAIL  %dx%d: a paper shape starts %.0f px above the screen\r\n", w, h, -s.y0); }
             std::vector<SkySprite> sprites;
             for (size_t i = 0; i < shapes.size(); ++i)
                 sprites.push_back(PaintPaper(shapes, i, P, u, fog ? FogTone(fx, false, shapes[i].row, 2.5)

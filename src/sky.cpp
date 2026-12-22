@@ -8,6 +8,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kMaxR0 = 192;                      // a cloud's body size in its picture, px (as weatherfx.cpp's kCloudR0)
+constexpr double kMaxBankScale = 1.5;               // a bank of fog's picture px per unit: they are long, and would take over 50 MB at 4K
 constexpr double kShadowBlur = 11, kShadowDrop = 7;  // the paper's shadow: how soft and how far below, in units
 constexpr int kShadowR = 16, kShadowG = 20, kShadowB = 48;
 
@@ -146,11 +147,16 @@ std::vector<PaperShape> LayOutPaperClouds(int w, int h, double P, double density
             PaperShape s;
             s.row = row;
             s.cx = (i + 0.5 + rng.Range(-0.25, 0.25)) / n * P;
-            const double r0 = (back ? 62 : 92) * u * rng.Range(0.8, 1.25), base = V * (back ? rng.Range(0.10, 0.20) : 0.165 + 0.10 * rng.Unit() * density);
+            const double r0 = (back ? 62 : 92) * u * rng.Range(0.8, 1.25);
+            double base = V * (back ? rng.Range(0.10, 0.20) : 0.165 + 0.10 * rng.Unit() * density);
             const double flip = rng.Unit() < 0.5 ? -1 : 1;
             s.lx = -0.10 * r0; s.ly = -0.16 * r0;
+            const auto& shape = kShapes[(i * 3 + row) % 4];
+            double tall = 0;
+            for (const auto& d : shape) tall = std::max(tall, 2 * d.r * r0);
+            base = std::max(base, tall + 8 * u);   // a big one hangs lower rather than lose its top
             double left = 1e9, right = -1e9, low = 0;   // the ends' centres, and the smaller end's height
-            for (const auto& d : kShapes[(i * 3 + row) % 4]) {
+            for (const auto& d : shape) {
                 if (d.r <= 0) continue;
                 const double x = flip * d.x * r0, r = d.r * r0;
                 if (s.discs.empty() || r < low) low = r;
@@ -225,7 +231,7 @@ SkySprite PaintPaper(const std::vector<PaperShape>& shapes, size_t i, double P, 
     out.row = s.row; out.cx = s.cx;
     double r0 = 1;
     for (const CloudPuff& d : s.discs) r0 = std::max(r0, d.r);
-    const double q = out.q = std::min(1.0, kMaxR0 / r0), blur = kShadowBlur * unit, drop = kShadowDrop * unit;
+    const double q = out.q = std::min(1.0, s.discs.empty() ? kMaxBankScale / unit : kMaxR0 / r0), blur = kShadowBlur * unit, drop = kShadowDrop * unit;
 
     // The shapes after it in its row lie over it: the nearest ones, round the end of the period too.
     struct Over { const PaperShape* s; double dx; };
