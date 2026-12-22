@@ -7,6 +7,11 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ### Changed
 - **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
 
+### Fixed
+- The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
+- Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.
+- Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
+
 ## [0.5.0-beta.3] - 2026-12-22
 
 A third beta of 0.5.0: clouds and fog that look like the real thing, and two fixes for rare stalls and a crash. Settings from 0.4.0 and the earlier 0.5.0 betas carry over unchanged.

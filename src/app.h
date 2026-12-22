@@ -149,6 +149,7 @@ double LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc,
 // monitor's wallpaper), and its --settings-shot stand-in with made-up content.
 bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& out);
 void PreviewRelease();
+extern RECT g_previewRc;     // the monitor the live preview shows (empty: no preview)
 extern ClockRenderer* g_shotRenderer;
 extern std::wstring g_shotWallpaper;
 bool PreviewForShot(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& out);
