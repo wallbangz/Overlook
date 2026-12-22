@@ -914,9 +914,9 @@ void Window::LoadValues() {
 void Window::UpdateEnabled() {
     std::vector<char> was;   // for a screen reader: which controls were greyed or woken
     if (UiaListening(*this)) for (auto& c : ctls) was.push_back(c.enabled);
-    // All monitors: does any shown monitor turn this toggle on (or off, for "!Key") in its own
-    // [Monitor ...] section? Then the rows that depend on it still matter: that monitor inherits them.
-    auto anyMonitor = [&](const Ctl& t, bool want) {
+    // All monitors: does any shown monitor turn this toggle on (or off, for "!Key"), or make this choice,
+    // in its own [Monitor ...] section? Then the rows that depend on it still matter: that monitor inherits them.
+    auto anyMonitor = [&](const Ctl& t, auto&& wanted) {
         std::wstring base;
         if (!doc_.Get(L"Clock", t.key, base) || Trim(base).empty()) base = t.defValue;
         for (auto& m : monitors_) {
@@ -927,7 +927,7 @@ void Window::UpdateEnabled() {
                 std::wstring x;
                 if (f >= 0 && allMons_[f].handle == m.mon.handle && doc_.Get(sec, t.key, x) && !Trim(x).empty()) v = x;
             }
-            if (ParseBool(Trim(v), ParseBool(t.defValue, false)) == want) return true;
+            if (wanted(Trim(v))) return true;
         }
         return false;
     };
@@ -955,11 +955,17 @@ void Window::UpdateEnabled() {
             if (eq != std::wstring::npos) key.erase(eq);
             for (size_t j = 0; j < ctls.size(); ++j) {
                 if (ctls[j].key != key) continue;
-                if (eq != std::wstring::npos) { if (ctls[j].kind == Kind::Combo && _wcsicmp(ctls[j].value.c_str(), want.c_str()) != 0) c.enabled = false; break; }
+                if (eq != std::wstring::npos) {
+                    auto same = [&](const std::wstring& v) { return _wcsicmp(v.c_str(), want.c_str()) == 0; };
+                    if (ctls[j].kind == Kind::Combo && !same(ctls[j].value) &&
+                        !(scope_ == 0 && !ctls[j].appWide && anyMonitor(ctls[j], same))) c.enabled = false;
+                    break;
+                }
                 if (ctls[j].kind == Kind::Toggle) {
                     if (c.appWide && !ctls[j].appWide) break;
                     bool on = ToggleOn((int)j) != invert;
-                    if (!on && scope_ == 0 && !ctls[j].appWide) on = anyMonitor(ctls[j], !invert);
+                    if (!on && scope_ == 0 && !ctls[j].appWide)
+                        on = anyMonitor(ctls[j], [&](const std::wstring& v) { return ParseBool(v, ParseBool(ctls[j].defValue, false)) != invert; });
                     if (!on && key == L"WeatherEffects" && fxEverywhere) on = true;
                     if (!on) c.enabled = false;
                     break;
