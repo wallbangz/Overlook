@@ -435,7 +435,7 @@ void Window::BuildControls() {
                   L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, kIcoWeatherFx);
         header(P, L"Effect");
         const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
-        ctls[f].options = { { L"", L"The real weather" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
+        ctls[f].options = { { L"", L"The real weather" }, { L"sun", L"Sun" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
                             { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
                             { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
                             { L"thunder", L"Thunderstorm" }, { L"snow-light", L"Light snow" }, { L"snow", L"Snow" },
@@ -443,11 +443,19 @@ void Window::BuildControls() {
         ctls[f].dependsOn = L"WeatherEffects";
         row({ f }, 0xE794);
         note(P, L"", kEffectForced);
-        const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the clouds, rain, snow and fog are", 0, 100, 1, 10, L" %");
+        const int y = add(Kind::Combo, P, L"WeatherEffectsStyle", L"Style", L"Soft shapes, or flat ones cut out of paper");
+        ctls[y].options = { { L"smooth", L"Smooth" }, { L"paper", L"Paper" } };
+        ctls[y].dependsOn = L"WeatherEffects";
+        row({ y }, 0xE790);
+        const int n = add(Kind::Toggle, P, L"WeatherEffectsSun", L"Sun on clear days",
+                          L"Otherwise a clear sky shows nothing. In the Paper style, also a moon and stars at night");
+        ctls[n].dependsOn = L"WeatherEffects";
+        row({ n }, 0xE706);
+        const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the effects are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
         row({ o }, kIcoOpacity);
         const int l = add(Kind::Toggle, P, L"WeatherEffectsLightning", L"Lightning",
-                          L"Soft glows in the sky during thunderstorms");
+                          L"Now and then during thunderstorms: a soft glow in the sky, or a bolt in the Paper style");
         ctls[l].dependsOn = L"WeatherEffects";
         row({ l }, kIcoLightning);
         header(P, L"Pausing");

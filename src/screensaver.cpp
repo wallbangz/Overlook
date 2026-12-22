@@ -191,6 +191,7 @@ const wchar_t* FxName(const weatherfx::Params& p) {
     case weatherfx::Kind::Rain: return p.lightning ? L"Thunderstorm" : p.icy ? L"Sleet" : L"Rain";
     case weatherfx::Kind::Snow: return L"Snow";
     case weatherfx::Kind::Fog: return L"Fog";
+    case weatherfx::Kind::Sun: return p.isDay ? L"Sun" : L"Moon and stars";
     default: return L"";
     }
 }

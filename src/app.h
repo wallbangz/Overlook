@@ -13,6 +13,8 @@
 #include "weatherfx.h"
 #include "settingswindow.h"
 
+struct WeatherReading;   // weather.h
+
 namespace app {
 
 const wchar_t kCtlClass[]   = L"OverlookController";
@@ -112,6 +114,7 @@ std::wstring WindowsVersion();   // "major.minor.build.UBR", as winver shows it
 extern bool g_fxWatching;     // the coverage and power watch is on (some clock wants effects)
 const UINT kCoverDebounceMs = 250;
 void UpdateEffects();         // builds, swaps or removes each clock's effect as needed
+void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p);   // wr: null = no fresh reading
 weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false);
 void UpdateFxWatch();         // starts or stops the watch as the clocks' settings want
 void StopFxWatch();

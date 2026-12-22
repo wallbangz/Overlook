@@ -220,8 +220,12 @@ L"; How opaque the shapes get, %\r\n"
 L"WeatherEffectsOpacity=40\r\n"
 L"; Soft glows in the sky during thunderstorms\r\n"
 L"WeatherEffectsLightning=1\r\n"
-L"; Always show one effect instead of the real weather: clouds-light, clouds, clouds-heavy, fog, rain-light, rain,\r\n"
-L"; rain-heavy, sleet, thunder, snow-light, snow or snow-heavy (empty = the real weather)\r\n"
+L"; Also show a sun on clear days (1), instead of nothing\r\n"
+L"WeatherEffectsSun=0\r\n"
+L"; How the effects are drawn: smooth, or paper (flat cut-out shapes; with the sun on, also a moon and stars on clear nights)\r\n"
+L"WeatherEffectsStyle=smooth\r\n"
+L"; Always show one effect instead of the real weather: sun, clouds-light, clouds, clouds-heavy, fog, rain-light,\r\n"
+L"; rain, rain-heavy, sleet, thunder, snow-light, snow or snow-heavy (empty = the real weather)\r\n"
 L"WeatherEffectsForce=\r\n"
 L"; Effects pause on battery and in a Remote Desktop session (every frame crosses the network) unless these are 1\r\n"
 L"WeatherEffectsOnBattery=0\r\n"
@@ -477,6 +481,8 @@ const KeyDef kKeys[] = {
     B(L"WeatherEffects", &St::weatherEffects),
     N(L"WeatherEffectsOpacity", &St::weatherEffectsOpacity, 0, 100),
     B(L"WeatherEffectsLightning", &St::weatherEffectsLightning),
+    B(L"WeatherEffectsSun", &St::weatherEffectsSun),
+    S(L"WeatherEffectsStyle", &St::weatherEffectsStyle),   // smooth | paper
     S(L"WeatherEffectsForce", &St::weatherEffectsForce),
     N(L"TransitionMs", &St::transitionMs, 0, 5000),
     B(L"Hour24", &St::hour24),

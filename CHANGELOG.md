@@ -4,6 +4,10 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Added
+- **A sun on clear days** (Settings › Weather › Effects, off by default, `WeatherEffectsSun`): a soft sun with faint beams in the top right corner. Its beams turn a little as the minute changes and then rest, so a clear day still costs almost nothing. **Effect** can also show the sun whatever the weather.
+- **A second style for the weather effects: Paper** (Settings › Weather › Effects › Style, `WeatherEffectsStyle`): flat shapes that look cut out of paper, in the wallpaper's own tones. Clouds, rain, snow, sleet, fog and a lightning bolt, and with the sun switched on, a big sun by day and a moon with stars on clear nights. The style until now, **Smooth**, is unchanged and stays the default.
+
 ### Changed
 - **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
 - **More of the settings window moves.** What the mouse is on lights up and fades out again instead of snapping. The live preview's first picture fades in. **Check for updates** turns into a spinning ring while it checks. **Animation effects** off turns these off too; the button then says *Checking…*.

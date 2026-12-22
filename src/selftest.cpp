@@ -1,7 +1,9 @@
 #include "selftest.h"
+#include "app.h"
 #include "render.h"
 #include "icons.h"
 #include "settings.h"
+#include "sky.h"
 #include "weather.h"
 #include "weatherline.h"
 #include <algorithm>
@@ -372,6 +374,91 @@ void BuildReal(Builder& b, ULONGLONG nowReal) {
     }
 }
 
+// Which weather effect each setting and weather gives (FxKindFor).
+bool CheckEffects(std::wstring& report) {
+    using K = weatherfx::Kind;
+    using St = weatherfx::Style;
+    struct Row { const wchar_t* what; int code; bool day, sun; const wchar_t *style, *force; K kind; St drawn; bool asDay; };   // code -1: no reading
+    static const Row kRows[] = {
+        { L"clear day, sun off", 0, true, false, L"smooth", L"", K::None, St::Smooth, true },
+        { L"clear night, sun off", 0, false, false, L"paper", L"", K::None, St::Paper, false },
+        { L"clear day", 0, true, true, L"smooth", L"", K::Sun, St::Smooth, true },
+        { L"clear night", 0, false, true, L"smooth", L"", K::None, St::Smooth, false },
+        { L"clear day, paper", 0, true, true, L"paper", L"", K::Sun, St::Paper, true },
+        { L"clear night, paper", 0, false, true, L"Paper", L"", K::Sun, St::Paper, false },
+        { L"no reading, sun on", -1, true, true, L"paper", L"", K::None, St::Paper, true },
+        { L"mainly clear, sun on", 1, true, true, L"smooth", L"", K::Clouds, St::Smooth, true },
+        { L"forced sun at night, sun off", 63, false, false, L"smooth", L"sun", K::Sun, St::Smooth, true },
+        { L"forced sun, no reading, paper", -1, true, false, L"paper", L"sun", K::Sun, St::Paper, true },
+        { L"forced rain on a clear day", 0, true, true, L"smooth", L"rain", K::Rain, St::Smooth, true },
+        { L"unknown style", 73, true, false, L"cardboard", L"", K::Snow, St::Smooth, true },
+        { L"unknown forced effect", 45, false, false, L"paper", L"hail", K::Fog, St::Paper, false },
+    };
+    static const wchar_t* const kNames[] = { L"none", L"clouds", L"rain", L"snow", L"fog", L"sun" };
+    bool ok = true;
+    for (const Row& r : kRows) {
+        Settings s;
+        s.weatherEffects = true;
+        s.weatherEffectsSun = r.sun;
+        s.weatherEffectsStyle = r.style;
+        s.weatherEffectsForce = r.force;
+        WeatherReading wr;
+        wr.valid = true; wr.code = r.code; wr.isDay = r.day;
+        weatherfx::Params p;
+        app::FxKindFor(s, r.code >= 0 ? &wr : nullptr, p);
+        const bool good = p.kind == r.kind && p.style == r.drawn && p.isDay == r.asDay;
+        ok = ok && good;
+        report += Fmt(L"    %s  %s: %s, %s, %s\r\n", good ? L"ok  " : L"FAIL", r.what, kNames[(int)p.kind],
+                      p.style == St::Paper ? L"paper" : L"smooth", p.isDay ? L"day" : L"night");
+    }
+    return ok;
+}
+
+// The painted pictures of the sun and the Paper style: something in each, premultiplied, and clear at the
+// sides, where the compositor's edge would show.
+bool CheckSky(std::wstring& report) {
+    using namespace weatherfx;
+    bool ok = true;
+    auto check = [&](const wchar_t* what, int w, int h, const std::vector<SkySprite>& sprites) {
+        size_t bad = sprites.empty(), px = 0;
+        for (const SkySprite& s : sprites) {
+            const CloudPicture& p = s.pic;
+            bool some = false, fine = p.w > 0 && p.h > 0 && p.px.size() == size_t(p.w) * p.h && s.q > 0 && s.q <= 1;
+            for (int y = 0; fine && y < p.h; ++y)
+                for (int x = 0; x < p.w; ++x) {
+                    const uint32_t v = p.px[size_t(y) * p.w + x], a = v >> 24;
+                    some = some || a;
+                    if ((v & 255) > a || (v >> 8 & 255) > a || (v >> 16 & 255) > a) fine = false;
+                    if (a && (x == 0 || x == p.w - 1)) fine = false;
+                }
+            // (a shape wholly behind its neighbours, or above the screen, may be empty)
+            if (!fine || (!some && sprites.size() < 4)) ++bad;
+            px += p.px.size();
+        }
+        ok = ok && !bad;
+        report += Fmt(L"    %s  %dx%d %s: %zu pictures, %.1f MB\r\n", bad ? L"FAIL" : L"ok  ", w, h, what, sprites.size(), px * 4 / 1048576.0);
+    };
+    const COLORREF fx = RGB(0xF2, 0xF5, 0xFA);
+    for (const SIZE& z : { SIZE{ 1920, 1080 }, SIZE{ 1080, 1920 }, SIZE{ 640, 480 } }) {
+        const int w = z.cx, h = z.cy;
+        const double P = w * 1.5, u = SkyUnit(w, h);
+        check(L"sun", w, h, PaintSoftSun(w, h, false, 2.5));
+        check(L"paper sun", w, h, PaintPaperSun(w, h, true, 2.5));
+        check(L"paper moon", w, h, PaintPaperMoon(w, h, fx, 0.7, 1));
+        check(L"paper bolt", w, h, { PaintPaperBolt(u, fx) });
+        for (const bool fog : { false, true }) {
+            Rng rng(1);
+            const std::vector<PaperShape> shapes = fog ? LayOutPaperFog(w, h, P, 1.3, rng) : LayOutPaperClouds(w, h, P, 1.6, rng);
+            std::vector<SkySprite> sprites;
+            for (size_t i = 0; i < shapes.size(); ++i)
+                sprites.push_back(PaintPaper(shapes, i, P, u, fog ? FogTone(fx, false, shapes[i].row, 2.5)
+                                                                  : CloudTone(fx, false, true, shapes[i].row, 2.5)));
+            check(fog ? L"paper fog" : L"paper clouds", w, h, sprites);
+        }
+    }
+    return ok;
+}
+
 }  // namespace
 
 int RunWeatherTest(const std::wstring& outDirArg) {
@@ -434,6 +521,11 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     report += L"Weather replies, good and broken:\r\n";
     const bool repliesOk = WeatherCheckReplies(report);
     report += L"\r\n";
+    report += L"Weather effects by setting and weather:\r\n";
+    const bool effectsOk = CheckEffects(report);
+    report += L"\r\nPainted skies:\r\n";
+    const bool skyOk = CheckSky(report);
+    report += L"\r\n";
     report += L"Track titles on the now-playing line (CleanTrackTitle):\r\n";
     for (const wchar_t* t : { L"Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]",
                               L"Die With A Smile (with Bruno Mars)", L"Bohemian Rhapsody - Remastered 2011",
@@ -456,7 +548,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = repliesOk ? 0 : 1;
+    int rc = repliesOk && effectsOk && skyOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {

@@ -775,7 +775,7 @@ bool DebugSimulating() { return g_s.debugMode && g_s.debugWeatherCode >= 0; }
 // simulated weather wins.
 const wchar_t* ForcedEffectName(const Settings& s) {
     static const struct { const wchar_t *key, *name; } kNames[] = {
-        { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" }, { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" },
+        { L"sun", L"Sun" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" }, { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" },
         { L"rain-light", L"Light rain" }, { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
         { L"thunder", L"Thunderstorm" }, { L"snow-light", L"Light snow" }, { L"snow", L"Snow" }, { L"snow-heavy", L"Heavy snow" },
     };
@@ -1172,6 +1172,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (dpiMoved) { Log(L"monitor scale changed"); Refresh(true); break; }   // (Refresh schedules the minute)
             }
             RenderAll(true);
+            for (auto& c : g_clocks) if (c->hwnd && !c->fxHidden) weatherfx::Turn(g_r, c->hwnd);
             ScheduleMinute();
             break;
         case TIMER_MEDIA:   // a paused track's linger time is up: fade the line out

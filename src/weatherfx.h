@@ -5,16 +5,19 @@
 class ClockRenderer;
 
 // Weather effects: abstract shapes (clouds, rain, ...) over the wallpaper, below the clock text
-// and the desktop icons. Each effect is drawn ONCE (on the renderer's WARP device; clouds and fog on the CPU, clouds.h) into a few
-// small composition surfaces; DirectComposition animations then move, scale and fade them
+// and the desktop icons. Each effect is drawn ONCE (on the renderer's WARP device; clouds, fog and the sun on the CPU, clouds.h
+// and sky.h) into a few small composition surfaces; DirectComposition animations then move, scale and fade them
 // forever, so DWM does the per-frame work and this process stays asleep. Rain's streaks are the
 // exception: drawn here at 60 Hz (see SetPaused).
 namespace weatherfx {
 
-enum class Kind { None, Clouds, Rain, Snow, Fog };
+// Sun: a clear sky. By day a sun; at night, in the Paper style only, a moon and stars.
+enum class Kind { None, Clouds, Rain, Snow, Fog, Sun };
+enum class Style { Smooth, Paper };   // Paper: flat cut-outs with a soft shadow
 
 struct Params {
     Kind kind = Kind::None;
+    Style style = Style::Smooth;
     int width = 0, height = 0;   // the monitor, physical px (the clock window covers it)
     float dpi = 96;
     float opacity = 0.4f;        // the most opaque a shape gets, 0..1
@@ -22,7 +25,7 @@ struct Params {
     bool isDay = true;
     float windVx = 0;            // horizontal drift, DIPs per second (+ = to the right)
     float density = 1;           // 1 = normal; scales the number of particles
-    bool lightning = false;      // thunderstorm: soft glows in the sky now and then (rain only)
+    bool lightning = false;      // thunderstorm: soft glows in the sky now and then, Paper: a bolt (rain only)
     bool icy = false;            // freezing drizzle/rain: paler, slower, heavier drops (rain only)
     unsigned seed = 1;           // the same seed draws the same scene (self-tests)
 };
@@ -33,6 +36,10 @@ std::wstring Describe(const Params& p);
 // Replaces whatever the clock window `hwnd` shows below its text with the effect in `p`, fading
 // it in over fadeSeconds. Kind::None (or a failure) leaves the layer empty. Commits.
 bool Show(ClockRenderer& r, HWND hwnd, const Params& p, double fadeSeconds = 1.5);
+
+// A sun stands still, so that a clear day costs nothing: call this as the clock's minute changes and its rays
+// turn a little further, once. Does nothing for a window without a sun. Commits.
+void Turn(ClockRenderer& r, HWND hwnd);
 
 // Painting a sky of clouds takes from 0.05 s to about half a second (large screen, slow CPU), too long for the
 // clock's thread, which shares its input with the desktop. After PaintInBackground the owner asks Ready before

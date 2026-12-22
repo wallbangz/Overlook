@@ -14,8 +14,8 @@ namespace app {
 
 // ------------------------------------------------------------------ weather effects
 
-// The effect, how much of it (density: 1 = normal) and its variants (lightning, icy), from
-// WeatherEffectsForce or the WMO code. Lightning also needs WeatherEffectsLightning.
+// The effect, its style, how much of it (density: 1 = normal), its variants (lightning, icy) and day or
+// night, from WeatherEffectsForce or the WMO code. Lightning also needs WeatherEffectsLightning.
 void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p) {
     using K = weatherfx::Kind;
     struct Choice { const wchar_t* force; int code; K kind; float density; bool lightning, icy; };
@@ -23,8 +23,9 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     // rain (61-67) and showers (80-82) go light/moderate/heavy by their codes, freezing drizzle
     // and rain (56/57/66/67) are icy, thunderstorms (95-99) are heavy with lightning; snow
     // (71/73/75), snow grains (77, fine and light), snow showers (85/86); 1 mainly clear,
-    // 2 partly cloudy, 3 overcast; fog and rime fog (45/48).
+    // 2 partly cloudy, 3 overcast; fog and rime fog (45/48); 0 clear sky, with WeatherEffectsSun.
     static const Choice kChoices[] = {
+        { L"sun", 0, K::Sun, 1.0f },
         { L"clouds-light", 1, K::Clouds, 0.5f }, { L"clouds", 2, K::Clouds, 1.0f }, { L"clouds-heavy", 3, K::Clouds, 1.6f },
         { L"fog", 45, K::Fog, 1.0f }, { nullptr, 48, K::Fog, 1.3f },
         { nullptr, 51, K::Rain, 0.35f }, { nullptr, 53, K::Rain, 0.5f }, { nullptr, 55, K::Rain, 0.65f },
@@ -42,8 +43,16 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     if (!DebugSimulating())
         for (auto& ch : kChoices)
             if (ch.force && _wcsicmp(s.weatherEffectsForce.c_str(), ch.force) == 0) pick = &ch;
+    const bool forced = pick != nullptr;
     if (!pick && wr)
         for (auto& ch : kChoices) if (ch.code == wr->code) pick = &ch;
+    p.style = _wcsicmp(s.weatherEffectsStyle.c_str(), L"paper") == 0 ? weatherfx::Style::Paper : weatherfx::Style::Smooth;
+    p.isDay = (!wr || wr->isDay) && !(g_s.debugMode && g_s.debugNight);
+    if (pick && pick->kind == K::Sun) {
+        if (forced) p.isDay = true;   // the sun was asked for, whatever the hour
+        else if (!s.weatherEffectsSun) pick = nullptr;
+        else if (!p.isDay && p.style == weatherfx::Style::Smooth) pick = nullptr;   // only Paper has a moon
+    }
     if (!pick) { p.kind = K::None; return; }
     p.kind = pick->kind;
     p.density = pick->density;
@@ -131,7 +140,6 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
     p.height = c.mon.rc.bottom - c.mon.rc.top;
     p.dpi = (float)c.mon.dpi;
     p.opacity = (float)(s.weatherEffectsOpacity / 100.0);
-    p.isDay = have ? wr.isDay : true;
     // Light shapes on a dark wallpaper, mid-grey ones on a bright one (overcast, not a storm:
     // the darker tone is for rain and thunder), tinted like the text.
     WallpaperSample ws;
@@ -145,13 +153,13 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
         p.windVx = std::round(p.windVx / 20) * 20;   // in steps, so a small change doesn't rebuild the scene
     }
     if (dbg) {
-        if (g_s.debugNight) p.isDay = false;
         if (g_s.debugWindOn) {   // km/h toward the right: the same conversion and steps as above
             p.windVx = (float)std::clamp(g_s.debugWind * 6.0, -400.0, 400.0);
             p.windVx = std::round(p.windVx / 20) * 20;
         }
         if (g_s.debugDensityOn) p.density *= (float)(g_s.debugDensity / 100.0);
     }
+    if (p.kind == weatherfx::Kind::Sun) { p.windVx = 0; p.density = 1; }   // the same in any wind: don't rebuild it
     return p;
 }
 
@@ -179,9 +187,10 @@ std::wstring EffectsReport() {
     if (g_clocks.empty()) out += L"  none shown\r\n";
     for (auto& c : g_clocks) {
         const std::wstring showing = c->fxKey.empty() ? L"none" : c->fxKey;
-        swprintf_s(line, L"  %s: effects %s, showing %s%s%s\r\n", c->mon.device.c_str(),
-                   c->s.weatherEffects ? L"on" : L"off", showing.c_str(), c->fxBlocked.empty() ? L"" : L", paused: ",
-                   c->fxBlocked.c_str());
+        const bool paper = _wcsicmp(c->s.weatherEffectsStyle.c_str(), L"paper") == 0;
+        swprintf_s(line, L"  %s: effects %s, style %s, sun %s, showing %s%s%s\r\n", c->mon.device.c_str(),
+                   c->s.weatherEffects ? L"on" : L"off", paper ? L"paper" : L"smooth", c->s.weatherEffectsSun ? L"on" : L"off",
+                   showing.c_str(), c->fxBlocked.empty() ? L"" : L", paused: ", c->fxBlocked.c_str());
         out += line;
     }
     // The real reading: only its code and day/night (the place and temperatures stay out).
