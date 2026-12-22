@@ -1415,6 +1415,9 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_inst = inst;
+    // DLLs loaded by name from here on (by Windows' components too) come from System32 only, as the imported ones
+    // do (build.cmd): never from the exe's own folder, often Downloads. A full path still works.
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
     const bool exitCmd = wcsstr(cmdLine, L"--exit") != nullptr;
     const bool settingsCmd = wcsstr(cmdLine, L"--settings") != nullptr;
     HWND saverParent = nullptr;

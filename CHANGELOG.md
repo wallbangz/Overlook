@@ -13,6 +13,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
 - Settings could be lost if another program had `Overlook.ini` locked at the moment a setting was changed: the file was then written with that one setting only. Now nothing is written, with a warning sound, and the clock keeps its settings and reads the file again as soon as it can.
 - A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
+- Security: DLLs that Windows' own components load while Overlook runs no longer come from Overlook's folder, where a planted file could have been picked up. The ones loaded at start already didn't. **Screen saver settings** opens Windows' `control.exe` by its full path.
 
 ## [0.5.0-beta.3] - 2026-12-22
 

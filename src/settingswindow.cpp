@@ -82,6 +82,13 @@ float Bezier(float p, float x1, float y1, float x2, float y2) {
 float EaseIn(float p) { return Bezier(p, 0, 0, 0, 1); }            // something entering: fast, then settling
 float EaseMove(float p) { return Bezier(p, 0.55f, 0.55f, 0, 1); }  // something already there, moving to a new place
 
+// A Windows program by its full path, so a file of that name elsewhere is never run instead.
+std::wstring SystemExe(const wchar_t* name) {
+    wchar_t dir[MAX_PATH];
+    const UINT n = GetSystemDirectoryW(dir, MAX_PATH);
+    return n && n < MAX_PATH ? std::wstring(dir) + L"\\" + name : name;
+}
+
 std::wstring Fmt(double v, int decimals) {
     wchar_t buf[64];
     swprintf_s(buf, L"%.*f", decimals, v);
@@ -551,7 +558,7 @@ void Window::BuildControls() {
         place(kSaverPage, it);
     }
     related(kSaverPage);
-    linkCard(kSaverPage, L"Screen saver settings", L"Wait time, and showing the sign-in screen on resume", 0xE786, L"control.exe", L"desk.cpl,,@screensaver");
+    linkCard(kSaverPage, L"Screen saver settings", L"Wait time, and showing the sign-in screen on resume", 0xE786, SystemExe(L"control.exe"), L"desk.cpl,,@screensaver");
     linkCard(kSaverPage, L"Lock screen", L"Windows' own lock-screen picture", 0xE72E, L"ms-settings:lockscreen");
     linkCard(kSaverPage, L"Power", L"When the screen turns off and the PC sleeps", 0xE7E8, L"ms-settings:powersleep");
 
