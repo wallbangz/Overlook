@@ -421,11 +421,17 @@ bool ValidProfileName(const std::wstring& name) {
     return true;
 }
 
-std::wstring ProfileInUse(const IniDoc& doc) {
+bool ProfileHasFile(const std::wstring& ini, const std::wstring& name) {
+    return GetFileAttributesW(ProfileFile(ini, name).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+std::wstring ProfileInUse(const IniDoc& doc, const std::wstring& ini) {
     std::wstring v;
-    if (!doc.Get(kSection, L"Profile", v)) return Settings().profile;
-    v = Trim(v);
-    return ValidProfileName(v) ? v : Settings().profile;   // (a hand-edited name never leads out of the folder)
+    if (doc.Get(kSection, L"Profile", v) && ValidProfileName(v = Trim(v))) return v;   // (a hand-edited name never leads out of the folder)
+    // No name: a file from before there were profiles. With a Default in the folder it was put back over a named one
+    // (an old copy, say), so it gets a name of its own: as Default it would replace that one at the next switch.
+    const std::wstring def = Settings().profile;
+    return ProfileHasFile(ini, def) ? FreeProfileName(ini, def, def, 2) : def;
 }
 
 std::vector<std::wstring> ListProfiles(const std::wstring& ini, const std::wstring& inUse) {
@@ -452,7 +458,7 @@ bool SwitchProfile(const std::wstring& ini, const std::wstring& name) {
     std::vector<char> raw;
     now.Load(ini, &raw);
     if (now.Unread() || !ValidProfileName(name)) return false;
-    const std::wstring inUse = ProfileInUse(now);
+    const std::wstring inUse = ProfileInUse(now, ini);
     if (SameName(name, inUse)) return true;
     if (!next.Load(ProfileFile(ini, name)) || next.Unread()) return false;
     size_t n = 0;
@@ -473,7 +479,7 @@ bool NewProfile(const std::wstring& ini, const std::wstring& name) {
     std::vector<char> raw;
     now.Load(ini, &raw);
     if (now.Unread() || !ValidProfileName(name)) return false;
-    const std::wstring inUse = ProfileInUse(now);
+    const std::wstring inUse = ProfileInUse(now, ini);
     for (auto& n : ListProfiles(ini, inUse)) if (SameName(n, name)) return false;
     if (!raw.empty() && !SaveProfile(ini, inUse, raw)) return false;
     now.Set(kSection, L"Profile", name);
@@ -484,7 +490,7 @@ bool RenameProfile(const std::wstring& ini, const std::wstring& name) {
     IniDoc now;
     now.Load(ini);
     if (now.Unread() || !ValidProfileName(name)) return false;
-    const std::wstring inUse = ProfileInUse(now);
+    const std::wstring inUse = ProfileInUse(now, ini);
     if (name == inUse) return true;
     if (!SameName(name, inUse))   // (else only its capitals change)
         for (auto& n : ListProfiles(ini, inUse)) if (SameName(n, name)) return false;
@@ -502,7 +508,7 @@ bool DeleteProfileInUse(HWND owner, const std::wstring& ini) {
     IniDoc now;
     now.Load(ini);
     if (now.Unread()) return false;
-    const std::wstring inUse = ProfileInUse(now);
+    const std::wstring inUse = ProfileInUse(now, ini);
     const auto names = ListProfiles(ini, inUse);
     const size_t at = std::find(names.begin(), names.end(), inUse) - names.begin();
     if (names.size() < 2 || !SwitchProfile(ini, names[at + 1 < names.size() ? at + 1 : at - 1])) return false;   // (which writes its file)
@@ -526,7 +532,7 @@ bool RestoreDefaultIni(const std::wstring& path, std::wstring& kept) {
     std::vector<char> raw;
     now.Load(path, &raw);
     if (now.Unread()) return false;
-    const std::wstring inUse = ProfileInUse(now);
+    const std::wstring inUse = ProfileInUse(now, path);
     if (inUse != Settings().profile) {   // it keeps its name
         IniDoc d;
         d.LoadBytes(def);
@@ -536,7 +542,8 @@ bool RestoreDefaultIni(const std::wstring& path, std::wstring& kept) {
     if (raw == def) return true;
     if (!raw.empty()) {
         const std::wstring name = FreeProfileName(path, inUse, L"Before restore", 1);
-        if (!SaveProfile(path, name, raw)) return false;
+        now.Set(kSection, L"Profile", name);   // (so that it is itself also when copied over Overlook.ini by hand)
+        if (!SaveProfile(path, name, now.Bytes())) return false;
         kept = name;
     }
     return WriteFileReplace(path, def);

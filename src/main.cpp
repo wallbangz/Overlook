@@ -362,7 +362,7 @@ void AppendProfileItems(HMENU m) {
     IniDoc doc;
     doc.Load(IniPath());
     if (doc.Unread()) return;
-    const std::wstring inUse = ProfileInUse(doc);
+    const std::wstring inUse = ProfileInUse(doc, IniPath());
     auto names = ListProfiles(IniPath(), inUse);
     if (names.size() < 2) return;
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
