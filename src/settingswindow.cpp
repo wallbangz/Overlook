@@ -2072,11 +2072,11 @@ void Window::UiaExpand(int i, bool open) {
 }
 
 bool Window::UiaSetValue(int i, const std::wstring& v) {
+    if (ctls[i].action == kProfile && ReadProfiles()) LoadValues();   // (as OpenPopup)
     Ctl& c = ctls[i];
     if (!c.enabled) return false;
     switch (c.kind) {
     case Kind::Combo:
-        if (c.action == kProfile && ReadProfiles()) LoadValues();
         for (size_t o = 0; o < c.options.size(); ++o)
             if (_wcsicmp(c.options[o].label.c_str(), v.c_str()) == 0 || _wcsicmp(c.options[o].value.c_str(), v.c_str()) == 0) {
                 // The value it already has changes nothing (in a monitor's scope a write would pin it as an override).
@@ -3641,8 +3641,8 @@ void Window::SelectOption(int i, int opt) {
 }
 
 void Window::OpenPopup(int i) {
+    if (ctls[i].action == kProfile && ReadProfiles()) LoadValues();   // (nothing watches the folder; before c: it can add rows to ctls)
     Ctl& c = ctls[i];
-    if (c.action == kProfile && ReadProfiles()) LoadValues();   // (nothing watches the folder)
     if (c.options.empty()) return;
     if (editing_ >= 0 && editing_ != i) EndEdit(true);
     EnsureVisible(i);
