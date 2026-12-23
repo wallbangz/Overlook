@@ -897,7 +897,7 @@ void Window::ReadIni(IniDoc& d) {
     std::vector<char> raw;
     d.Load(iniPath_, &raw);
     if (d.Unread()) return;
-    const std::wstring name = ProfileInUse(d);
+    const std::wstring name = ProfileInUse(d, iniPath_);
     if (originalRead_ && name == profile_) return;
     if (originalRead_) before_[profile_] = { std::move(original_), changed_ };   // another profile came in, from here or the tray
     originalRead_ = true;
@@ -934,8 +934,8 @@ void Window::LoadValues() {
         allMons_ = EnumMonitors();
     }
     {
-        const std::wstring inUse = ProfileInUse(doc_);
-        const auto names = shot_ ? std::vector<std::wstring>{ L"Evening", inUse, L"Work" } : ListProfiles(iniPath_, inUse);
+        const std::wstring inUse = shot_ ? L"Default" : ProfileInUse(doc_, iniPath_);
+        const auto names = shot_ ? std::vector<std::wstring>{ inUse, L"Evening", L"Work" } : ListProfiles(iniPath_, inUse);
         for (size_t i = 0; i < ctls.size(); ++i) {
             Ctl& c = ctls[i];
             if (c.action == kProfile) {
@@ -1527,7 +1527,12 @@ void Window::Undo() {
     EndEdit(false);
     if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }   // not written back afterwards
     if (original_.empty()) { MessageBeep(MB_ICONWARNING); return; }   // there was no file when the window opened
-    if (!WriteFileReplace(iniPath_, original_)) { NotSaved(); return; }
+    std::vector<char> bytes = original_;
+    if (IniDoc was; ProfileHasFile(iniPath_, profile_) && was.LoadBytes(original_) && ProfileInUse(was, iniPath_) != profile_) {
+        was.Set(L"Clock", L"Profile", profile_);   // from before it had a name: without one it would be another profile now
+        bytes = was.Bytes();
+    }
+    if (!WriteFileReplace(iniPath_, bytes)) { NotSaved(); return; }
     Saved();
     changed_ = false;
     restoreNote_.clear();

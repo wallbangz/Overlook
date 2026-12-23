@@ -180,7 +180,8 @@ bool RestoreDefaultIni(const std::wstring& path, std::wstring& kept);
 // couldn't be read or written, or the name can't be used; <ini> is then as it was.
 constexpr size_t kProfileNameMax = 40;
 bool ValidProfileName(const std::wstring& name);        // can be a file name and an ini value
-std::wstring ProfileInUse(const IniDoc& doc);
+std::wstring ProfileInUse(const IniDoc& doc, const std::wstring& ini);   // doc: <ini> as it is now
+bool ProfileHasFile(const std::wstring& ini, const std::wstring& name);
 std::vector<std::wstring> ListProfiles(const std::wstring& ini, const std::wstring& inUse);   // sorted, with the one in use
 std::wstring FreeProfileName(const std::wstring& ini, const std::wstring& inUse, const std::wstring& base, int first);   // "base", "base 2"...
 bool SwitchProfile(const std::wstring& ini, const std::wstring& name);

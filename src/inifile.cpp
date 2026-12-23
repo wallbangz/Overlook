@@ -928,9 +928,9 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             d.Get(sec, key, v);
             return v;
         };
-        auto inUse = [&] { IniDoc d; d.Load(p); return ProfileInUse(d); };
+        auto inUse = [&] { IniDoc d; d.Load(p); return ProfileInUse(d, p); };
         auto list = [&] { std::wstring all; for (auto& name : ListProfiles(p, inUse())) all += name + L"|"; return all; };
-        for (auto* name : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + name + L".ini").c_str());
+        for (auto* name : { L"Default", L"Default 2", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + name + L".ini").c_str());
 
         WriteText(p, L"; mine\r\n[Clock]\r\nTint=5 ; a little\r\nHideClocks=1\r\nWeatherCity=Oslo\r\nMyKey=a\r\n[Monitor 2]\r\nTint=9\r\n");
         const auto first = text(p);
@@ -987,11 +987,21 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         r.Check(bad.empty(), "profiles: names" + (bad.empty() ? "" : ", wrong:" + bad));
         WriteText(p, L"[Clock]\r\nProfile=..\\..\\x\r\n");
         r.Check(inUse() == L"Default", "profiles: a hand-edited name can't lead out of the folder");
+        {   // an ini from before there were profiles, put back over a named one
+            for (auto* name : { L"Default", L"Default 2", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + name + L".ini").c_str());
+            WriteText(folder + L"\\Default.ini", L"[Clock]\r\nTint=1\r\n");
+            WriteText(folder + L"\\Evening.ini", L"[Clock]\r\nTint=2\r\n");
+            const auto stored = text(folder + L"\\Default.ini");
+            WriteText(p, L"[Clock]\r\nTint=3\r\n");
+            const bool named = inUse() == L"Default 2" && list() == L"Default|Default 2|Evening|";
+            const bool sw = SwitchProfile(p, L"Evening") && list() == L"Default|Default 2|Evening|" && get(L"Clock", L"Tint") == L"2";
+            r.Check(named && sw && text(folder + L"\\Default.ini") == stored, "profiles: a file without a name doesn't replace the Default in the folder");
+        }
         std::string unknown;   // (a renamed key would silently stop staying)
         for (auto* k : { L"Monitor", L"StartWithWindows", L"TrayIcon", L"CheckForUpdates", L"UpdateChannel", L"HideClocks", L"HiddenMonitors", L"Log", L"LogPrivate" })
             if (const KeyDef* d = FindKey(k); !d || !d->appWide) unknown += " " + Narrow(k);
         r.Check(unknown.empty(), "profiles: the keys that stay are app-wide keys" + (unknown.empty() ? "" : ", not:" + unknown));
-        for (auto* name : { L"Default", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + name + L".ini").c_str());
+        for (auto* name : { L"Default", L"Default 2", L"Evening", L"Night 2", L"Night 10" }) DeleteFileW((folder + L"\\" + name + L".ini").c_str());
         RemoveDirectoryW(folder.c_str());
     }
 
@@ -1010,7 +1020,10 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         const std::wstring keptPath = dir + L"\\t-restore profiles\\" + copy + L".ini";
         if (!copy.empty()) ReadFileBytes(keptPath, kept);
         r.Check(done && !want.empty() && got == want, "restore: the file is the one a first install writes");
-        r.Check(!copy.empty() && kept == before, "restore: the settings from before are kept as a profile");
+        IniDoc bd;
+        bd.LoadBytes(before);
+        bd.Set(L"Clock", L"Profile", L"Before restore");
+        r.Check(!copy.empty() && kept == bd.Bytes(), "restore: the settings from before are kept as a profile");
         r.Check(RestoreDefaultIni(p, again) && again.empty(), "restore: a file that is the default already is left alone, without a profile");
         r.Check(copy == L"Before restore", "restore: that profile is called Before restore");
         WriteText(p, L"[Clock]\r\nProfile=Evening\r\nTint=5\r\n");
@@ -1019,7 +1032,7 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         nd.Load(p);
         std::wstring tint;
         nd.Get(L"Clock", L"Tint", tint);
-        r.Check(named && ProfileInUse(nd) == L"Evening" && tint == DefaultText(*FindKey(L"Tint")) && copy == L"Before restore 2",
+        r.Check(named && ProfileInUse(nd, p) == L"Evening" && tint == DefaultText(*FindKey(L"Tint")) && copy == L"Before restore 2",
                 "restore: the profile in use keeps its name, and an earlier Before restore is kept too");
         DeleteFileW(keptPath.c_str());
         DeleteFileW((dir + L"\\t-restore profiles\\Before restore 2.ini").c_str());
