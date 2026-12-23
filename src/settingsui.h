@@ -269,6 +269,7 @@ private:
     void BuildControls();
     void BuildMonitorRows();
     void BuildScopes();
+    bool ReadProfiles();
     void LoadValues();
     void UpdateEnabled();
     std::wstring Effective(const Ctl& c, bool* overridden) const;

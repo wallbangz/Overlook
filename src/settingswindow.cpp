@@ -912,6 +912,31 @@ void Window::ReadIni(IniDoc& d) {
     original_ = std::move(raw);   // (empty: there was no file)
 }
 
+// The profiles there are now: true if the list is another one than before.
+bool Window::ReadProfiles() {
+    const std::wstring inUse = shot_ ? L"Default" : ProfileInUse(doc_, iniPath_);
+    const auto names = shot_ ? std::vector<std::wstring>{ inUse, L"Evening", L"Work" } : ListProfiles(iniPath_, inUse);
+    bool changed = false;
+    for (size_t i = 0; i < ctls.size(); ++i) {
+        Ctl& c = ctls[i];
+        if (c.action == kProfile) {
+            changed = c.options.size() != names.size();
+            for (size_t k = 0; !changed && k < names.size(); ++k) changed = c.options[k].value != names[k];
+            if (changed) {
+                if (popup_.ctl == (int)i) popup_.ctl = -1;   // its open list is out of date
+                c.options.clear();
+                for (auto& n : names) c.options.push_back({ n, n });
+            }
+            c.value = inUse;
+        }
+        if (c.action == kProfileName) {
+            if ((int)i != editing_) c.value = inUse;
+            c.desc = nameNote_.empty() ? L"Type another to rename this profile" : nameNote_;
+        }
+    }
+    return changed;
+}
+
 void Window::LoadValues() {
     // With a screen reader connected: remember the tree's shape, to tell it when rows came or went (a monitor
     // plugged in, the Debug page, a note appearing, an update offered...).
@@ -933,27 +958,7 @@ void Window::LoadValues() {
         else if (hwnd) KillTimer(hwnd, TIMER_FILE);
         allMons_ = EnumMonitors();
     }
-    {
-        const std::wstring inUse = shot_ ? L"Default" : ProfileInUse(doc_, iniPath_);
-        const auto names = shot_ ? std::vector<std::wstring>{ inUse, L"Evening", L"Work" } : ListProfiles(iniPath_, inUse);
-        for (size_t i = 0; i < ctls.size(); ++i) {
-            Ctl& c = ctls[i];
-            if (c.action == kProfile) {
-                bool same = c.options.size() == names.size();
-                for (size_t k = 0; same && k < names.size(); ++k) same = c.options[k].value == names[k];
-                if (!same) {
-                    if (popup_.ctl == (int)i) popup_.ctl = -1;   // its open list is out of date
-                    c.options.clear();
-                    for (auto& n : names) c.options.push_back({ n, n });
-                }
-                c.value = inUse;
-            }
-            if (c.action == kProfileName) {
-                if ((int)i != editing_) c.value = inUse;
-                c.desc = nameNote_.empty() ? L"Type another to rename this profile" : nameNote_;
-            }
-        }
-    }
+    ReadProfiles();
     auto mons = host_.monitors ? host_.monitors() : std::vector<SettingsMonitor>();
     bool same = mons.size() == monitors_.size();
     for (size_t k = 0; same && k < mons.size(); ++k)
@@ -1188,6 +1193,7 @@ void Window::UpdateExpanders() {
                         const size_t eq = dep.find(L'=');
                         if (eq != std::wstring::npos) dep.erase(eq);
                         if (dep.empty() || dep != ctls[main].key) continue;
+                        if (c.appWide && !ctls[main].appWide) continue;   // never greyed by it (UpdateEnabled), so it tells nothing
                         any = true;
                         open |= c.enabled;
                     }
@@ -2070,6 +2076,7 @@ bool Window::UiaSetValue(int i, const std::wstring& v) {
     if (!c.enabled) return false;
     switch (c.kind) {
     case Kind::Combo:
+        if (c.action == kProfile && ReadProfiles()) LoadValues();
         for (size_t o = 0; o < c.options.size(); ++o)
             if (_wcsicmp(c.options[o].label.c_str(), v.c_str()) == 0 || _wcsicmp(c.options[o].value.c_str(), v.c_str()) == 0) {
                 // The value it already has changes nothing (in a monitor's scope a write would pin it as an override).
@@ -3635,6 +3642,7 @@ void Window::SelectOption(int i, int opt) {
 
 void Window::OpenPopup(int i) {
     Ctl& c = ctls[i];
+    if (c.action == kProfile && ReadProfiles()) LoadValues();   // (nothing watches the folder)
     if (c.options.empty()) return;
     if (editing_ >= 0 && editing_ != i) EndEdit(true);
     EnsureVisible(i);
@@ -4215,7 +4223,8 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KILLFOCUS: Invalidate(); return 0;
     case WM_ACTIVATE:
         if (LOWORD(wp) == WA_INACTIVE) ClosePopup(false);
-        else if (editing_ >= 0) { SetFocus(edit_); return 0; }
+        else if (ReadProfiles()) LoadValues();   // a file put into the folder or taken out meanwhile, in Explorer say
+        if (LOWORD(wp) != WA_INACTIVE && editing_ >= 0) { SetFocus(edit_); return 0; }
         break;
     case WM_GETOBJECT:
         return UiaGetObject(*this, wp, lp);
