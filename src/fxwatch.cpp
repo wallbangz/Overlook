@@ -26,7 +26,7 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     // (71/73/75), snow grains (77, fine and light), snow showers (85/86); 1 mainly clear,
     // 2 partly cloudy, 3 overcast; fog and rime fog (45/48); 0 clear sky, with WeatherEffectsSun.
     static const Choice kChoices[] = {
-        { L"sun", 0, K::Sun, 1.0f },
+        { L"sun", 0, K::Sun, 1.0f }, { L"moon", -1, K::Sun, 1.0f },   // (-1: no weather code of its own)
         { L"clouds-light", 1, K::Clouds, 0.5f }, { L"clouds", 2, K::Clouds, 1.0f }, { L"clouds-heavy", 3, K::Clouds, 1.6f },
         { L"fog", 45, K::Fog, 1.0f }, { nullptr, 48, K::Fog, 1.3f },
         { nullptr, 51, K::Rain, 0.35f, false, false, true }, { nullptr, 53, K::Rain, 0.5f, false, false, true },
@@ -52,7 +52,7 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     p.style = _wcsicmp(s.weatherEffectsStyle.c_str(), L"paper") == 0 ? weatherfx::Style::Paper : weatherfx::Style::Smooth;
     p.isDay = (!wr || DayAt(*wr, NowUtc())) && !(g_s.debugMode && g_s.debugNight);
     if (pick && pick->kind == K::Sun) {
-        if (forced) p.isDay = true;   // the sun was asked for, whatever the hour
+        if (forced) p.isDay = pick->code == 0;   // the sun or the moon was asked for, whatever the hour
         else if (!s.weatherEffectsSun) pick = nullptr;
     }
     if (!pick) { p.kind = K::None; return; }
@@ -167,7 +167,10 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
     if (p.kind == weatherfx::Kind::Sun) {   // the same in any wind: don't rebuild it
         p.windVx = 0; p.density = 1;
         // The moon as it is now, in steps of about a day.
-        if (!p.isDay) p.moon = (float)(std::lround(MoonPhase(NowUtc(), have && wr.latitude < 0) * 30) % 30 / 30.0);
+        if (!p.isDay) {
+            p.south = have && wr.latitude < 0;
+            p.moon = (float)(std::lround(MoonPhase(NowUtc(), p.south) * 30) % 30 / 30.0);
+        }
     }
     return p;
 }

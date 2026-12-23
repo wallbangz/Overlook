@@ -24,6 +24,7 @@ struct Params {
     COLORREF color = RGB(255, 255, 255);   // the shapes' colour (already chosen against the wallpaper)
     bool isDay = true;
     float moon = 0;              // a clear night's moon, 0..1: 0 new, 0.25 half and waxing, 0.5 full, 0.75 half and waning
+    bool south = false;          // south of the equator, where the moon's face is upside down (moon is already mirrored)
     float windVx = 0;            // horizontal drift, DIPs per second (+ = to the right)
     float density = 1;           // 1 = normal; scales the number of particles
     bool lightning = false;      // thunderstorm: soft glows in the sky now and then, Paper: a bolt (rain only)

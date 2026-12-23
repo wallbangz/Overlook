@@ -1,4 +1,5 @@
 #include "sky.h"
+#include "moonmap.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -62,9 +63,8 @@ void Measure(PaperShape& s) {
 }
 
 // A picture of one flat shape around (0, 0) with the paper's shadow, `half` screen px to each side.
-// outside(x, y): as Outside. inlay(x, y): how much of a second tone, `second`, is on it there, 0..1.
-template <class F, class I> CloudPicture Flat(double half, double q, COLORREF color, double alpha, double shadow, double unit, F&& outside,
-                                              COLORREF second, I&& inlay) {
+// outside(x, y): as Outside. tone(x, y): its colour there.
+template <class T, class F> CloudPicture Flat(double half, double q, T&& tone, double alpha, double shadow, double unit, F&& outside) {
     CloudPicture pic;
     pic.w = pic.h = std::max(3, (int)std::ceil(2 * half * q));
     pic.x = pic.y = -pic.w / 2.0 / q;
@@ -74,15 +74,15 @@ template <class F, class I> CloudPicture Flat(double half, double q, COLORREF co
             const double x = pic.x + (i + 0.5) / q, y = pic.y + (j + 0.5) / q, d = outside(x, y);
             const double c = Cover(d, q), s = shadow > 0 ? shadow * Shade(d, kShadowBlur * unit) * (1 - c) : 0;
             // (nothing in the outermost pixels: a turned picture is sampled up to its edge)
-            const double a = i && j && i < pic.w - 1 && j < pic.h - 1 ? alpha : 0, in = c > 0 ? inlay(x, y) : 0;
-            auto part = [&](int from, int inlaid, int to) { return a * ((from + (inlaid - from) * in) * c + to * s); };
-            pic.px[size_t(j) * pic.w + i] = Bgra(a * (c + s), part(GetRValue(color), GetRValue(second), kShadowR),
-                                                 part(GetGValue(color), GetGValue(second), kShadowG), part(GetBValue(color), GetBValue(second), kShadowB));
+            const double a = i && j && i < pic.w - 1 && j < pic.h - 1 ? alpha : 0;
+            const COLORREF color = c > 0 ? tone(x, y) : 0;
+            auto part = [&](int own, int shade) { return a * (own * c + shade * s); };
+            pic.px[size_t(j) * pic.w + i] = Bgra(a * (c + s), part(GetRValue(color), kShadowR), part(GetGValue(color), kShadowG), part(GetBValue(color), kShadowB));
         }
     return pic;
 }
 template <class F> CloudPicture Flat(double half, double q, COLORREF color, double alpha, double shadow, double unit, F&& outside) {
-    return Flat(half, q, color, alpha, shadow, unit, outside, color, [](double, double) { return 0.0; });
+    return Flat(half, q, [color](double, double) { return color; }, alpha, shadow, unit, outside);
 }
 
 // Fills a square picture's inner circle, clear all round: pixel(x, y, r), all from -1 to 1 across it.
@@ -351,36 +351,33 @@ std::vector<SkySprite> PaintPaperSun(int w, int h, bool light, double gain) {
     return out;
 }
 
+// How bright the moon's surface is at (x, y), in moon radii from the middle of its near side, y down: 0..1. Smooth
+// between the map's squares (a cubic B-spline).
+double MoonSurface(double x, double y) {
+    const double u = (x + 1) / 2 * kMoonMapSize - 0.5, v = (y + 1) / 2 * kMoonMapSize - 0.5, fu = std::floor(u), fv = std::floor(v);
+    auto weights = [](double t, double (&w)[4]) {
+        w[0] = (1 - t) * (1 - t) * (1 - t) / 6; w[1] = (3 * t * t * t - 6 * t * t + 4) / 6;
+        w[3] = t * t * t / 6; w[2] = 1 - w[0] - w[1] - w[3];
+    };
+    double wx[4], wy[4], sum = 0;
+    weights(u - fu, wx); weights(v - fv, wy);
+    auto at = [](double i) { return (int)std::clamp(i, 0.0, kMoonMapSize - 1.0); };
+    for (int j = 0; j < 4; ++j)
+        for (int i = 0; i < 4; ++i) sum += wy[j] * wx[i] * (kMoonMap[at(fv - 1 + j)][at(fu - 1 + i)] - ']');
+    return sum / kMoonMapTop;
+}
+
 // How much of a moon is lit, and from where.
-struct Moonlight { double x, y, inner; };   // towards its lit side; and where along that way the light ends: 1 none of it is lit, 0 half, -1 all
-Moonlight LitBy(double phase) {
+struct Moonlight {
+    double x, y, inner;   // towards its lit side; and where along that way the light ends: 1 none of it is lit, 0 half, -1 all
+    double eastX, eastY;  // towards the eastern edge of its face, the first one lit after a new moon
+    double Surface(double X, double Y) const { return MoonSurface(X * eastX + Y * eastY, Y * eastX - X * eastY); }   // in moon radii, y down
+};
+// The face turns with the light, as in the sky, and stands upright when full. South of the equator it is upside down.
+Moonlight LitBy(double phase, bool south) {
     const double round = std::max(2 * kPi * std::min(phase, 1 - phase), 35 * kPi / 180);   // how far from the sun it is seen; never quite new
-    return { (phase < 0.5 ? 1 : -1) * std::cos(kMoonTilt), -std::sin(kMoonTilt), std::cos(round) };
-}
-
-// The moon's seas: darker patches, roughly where the real ones are; each x, y and radius in moon radii. (x, y): in
-// moon radii too. How much of the bright land they leave there, 1 = all of it; their shores are uneven.
-double Land(double x, double y) {
-    static constexpr double kSeas[][3] = { { -0.30, -0.46, 0.34 }, { 0.22, -0.40, 0.24 }, { 0.40, -0.12, 0.25 }, { 0.72, -0.28, 0.12 }, { 0.62, 0.12, 0.20 },
-                                           { -0.64, -0.12, 0.30 }, { -0.60, 0.16, 0.24 }, { -0.50, 0.44, 0.16 }, { -0.20, 0.34, 0.26 }, { 0.00, -0.10, 0.20 } };
-    const double sx = x + 0.07 * std::sin(6.3 * y + 1.1) + 0.035 * std::sin(15 * y + 4 * x), sy = y + 0.07 * std::sin(5.7 * x + 0.4) + 0.035 * std::sin(13 * x - 5 * y);
-    double land = 1;
-    for (const auto& s : kSeas) {
-        const double dx = (sx - s[0]) / s[2], dy = (sy - s[1]) / s[2];
-        land *= 1 - 0.8 * std::exp(-1.3 * (dx * dx + dy * dy));
-    }
-    return land;
-}
-
-// The same in Paper: how far (x, y) is outside the seas, in moon radii (< 0 in one). Round pieces that grow together
-// where they nearly touch, and two that stand alone.
-double PaperSeas(double x, double y) {
-    static constexpr double kSeas[][3] = { { -0.27, -0.45, 0.26 }, { 0.20, -0.40, 0.17 }, { 0.37, -0.13, 0.20 }, { 0.58, 0.13, 0.13 }, { 0.04, -0.16, 0.10 },
-                                           { -0.58, -0.12, 0.24 }, { -0.50, 0.12, 0.18 }, { -0.21, 0.27, 0.18 }, { 0.72, -0.34, 0.09 }, { -0.50, 0.47, 0.10 } };
-    constexpr double kGrow = 0.06;
-    double grown = 0;
-    for (const auto& s : kSeas) grown += std::exp((s[2] - std::hypot(x - s[0], y - s[1])) / kGrow);
-    return -kGrow * std::log(std::max(grown, 1e-30));
+    const double side = phase < 0.5 ? 1 : -1, inner = std::cos(round), turn = kMoonTilt * std::min(1 + inner, 1.0), up = south ? -1 : 1;
+    return { side * std::cos(kMoonTilt), -std::sin(kMoonTilt), inner, up * std::cos(turn), -up * side * std::sin(turn) };
 }
 
 // The stars of a clear night: star(sprite, r, strength) paints one of radius r px. The same in both styles.
@@ -401,7 +398,7 @@ template <class F> std::vector<SkySprite> Stars(int w, int h, unsigned seed, F&&
     return out;
 }
 
-std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF starColor, double alpha, double phase, unsigned seed) {
+std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF night, COLORREF starColor, double alpha, double phase, bool south, unsigned seed) {
     const double u = SkyUnit(w, h);
     std::vector<SkySprite> out = Stars(w, h, seed, [&](SkySprite& s, double r, double strength) {
         s.pic = Flat(r + 2, 1, starColor, alpha * strength, 0, u, [&](double x, double y) { return std::hypot(x, y) - r; });
@@ -410,35 +407,28 @@ std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF sta
     moon.cx = w - kMoonX * u; moon.cy = kMoonY * u;
     const double R = kMoonR * u, half = R + 3 * kShadowBlur * u + 2;
     moon.q = std::min(1.0, 256 / half);
-    const Moonlight sun = LitBy(phase);
+    const Moonlight sun = LitBy(phase, south);
+    auto deep = [](int c) { return (int)(c * (0.38 + 0.415 * c / 255)); };   // the seas' tone: the same colour, darker and richer
+    const COLORREF bright = Mix(color, RGB(255, 255, 255), 0.2), sea = RGB(deep(GetRValue(color)), deep(GetGValue(color)), deep(GetBValue(color)));
     // A crescent is what a second circle leaves of the disc: rounder than the real edge of the light, which gives
-    // it its horns. From a half moon on, the edge is the real one, half an ellipse, with the rest of the disc
-    // just showing behind it.
+    // it its horns. From a half moon on, the edge is the real one, half an ellipse.
     const double in = std::max(sun.inner, 0.01), cut = (in < 0.34 ? 0.292 / in : 0.86 + (in - 0.34) * 0.25) * R, at = in * R - cut;
-    const double behind = 0.24 * std::clamp((0.3 - sun.inner) / 0.3, 0.0, 1.0);
-    if (behind > 0) {
-        SkySprite rest = moon;
-        rest.pic = Flat(R + 2, moon.q, color, alpha * behind, 0, u, [&](double x, double y) { return std::hypot(x, y) - R; });
-        out.push_back(std::move(rest));
-    }
-    const COLORREF seaTone = RGB(GetRValue(color) * 39 / 50, GetGValue(color) * 39 / 50, GetBValue(color) * 41 / 50);
-    const double seas = std::clamp((0.45 - sun.inner) / 0.3, 0.0, 1.0);   // none on a crescent: they would look like nicks in it
-    moon.pic = Flat(half, moon.q, color, alpha, 0.25, u, [&](double x, double y) {
-        const double disc = std::hypot(x, y) - R;
-        if (sun.inner > 0) return std::max(disc, cut - std::hypot(x - at * sun.x, y - at * sun.y));
-        const double along = (x * sun.x + y * sun.y) / R, across = (x * sun.y - y * sun.x) / R, deep = std::max(-sun.inner, 0.01);
-        if (along >= 0) return disc;
-        const double f = std::hypot(across, along / deep), g = std::hypot(across, along / (deep * deep));
+    auto unlit = [&](double x, double y) {   // how far (x, y) is from the lit part, as Outside
+        if (sun.inner > 0) return cut - std::hypot(x - at * sun.x, y - at * sun.y);
+        const double along = (x * sun.x + y * sun.y) / R, across = (x * sun.y - y * sun.x) / R, flat = std::max(-sun.inner, 0.01);
+        if (along >= 0) return -R;
+        const double f = std::hypot(across, along / flat), g = std::hypot(across, along / (flat * flat));
         return f * (f - 1) / g * R;
-    }, seaTone, [&](double x, double y) {   // the seas are cut out of it: a darker sheet below, in the shadow of their upper edge
-        const double cover = seas > 0 ? seas * Cover(PaperSeas(x / R, y / R) * R, moon.q) : 0;
-        return cover > 0 ? cover * (0.72 + 0.28 * Shade(-PaperSeas(x / R, y / R - 0.035) * R, 0.04 * R)) : 0;
-    });
+    };
+    moon.pic = Flat(half, moon.q, [&](double x, double y) {
+        const COLORREF day = Mix(bright, sea, std::clamp((0.88 - sun.Surface(x / R, y / R)) / 0.72, 0.0, 1.0));
+        return Mix(Mix(day, night, 0.8), day, Cover(unlit(x, y), moon.q));
+    }, alpha, 0.25, u, [&](double x, double y) { return std::hypot(x, y) - R; });
     out.push_back(std::move(moon));
     return out;
 }
 
-std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, double phase, unsigned seed) {
+std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, double phase, bool south, unsigned seed) {
     const double u = SkyUnit(w, h);
     const COLORREF face = light ? RGB(255, 255, 255) : RGB(244, 240, 228), glow = light ? RGB(255, 255, 255) : RGB(176, 196, 240),
                    shaded = light ? RGB(168, 182, 204) : RGB(128, 140, 172);
@@ -464,7 +454,7 @@ std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, doub
     halo.pic.w = halo.pic.h = side;
     halo.pic.x = halo.pic.y = -reach;
     halo.pic.px.resize(size_t(side) * side);
-    const Moonlight sun = LitBy(phase);
+    const Moonlight sun = LitBy(phase, south);
     const double full = std::clamp(-sun.inner, 0.0, 1.0);   // from half to full, it glows all round
     Round(halo.pic, [&](double x, double y, double r) {   // brightest along the lit edge, and only round the disc
         const double off = r * reach / R - 1, facing = r > 0 ? 0.5 + 0.5 * (x * sun.x + y * sun.y) / r : 0.5;
@@ -493,7 +483,7 @@ std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, doub
         double day = std::clamp((along - sun.inner * std::sqrt(std::max(1 - across * across, 0.0))) / soft, 0.0, 1.0);
         day = day * day * (3 - 2 * day);
         const double a = std::lerp(light ? 0.16 : 0.05, light ? 0.95 : 0.92, day) * gain;
-        return Dithered(std::min(a, 0.97) * cover, Mix(face, shaded, 0.36 * (1 - Land(X, Y)) * day), rng);
+        return Dithered(std::min(a, 0.97) * cover, Mix(face, shaded, 0.52 * std::clamp((0.8 - sun.Surface(X, Y)) / 0.65, 0.0, 1.0) * day), rng);
     });
     out.push_back(std::move(moon));
     return out;

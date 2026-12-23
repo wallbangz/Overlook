@@ -105,5 +105,6 @@ Run `build.cmd`. It needs Visual Studio 2022 or later (any edition, or the Build
 
 - Code: MIT licence, see [LICENSE](LICENSE).
 - [Inter](https://rsms.me/inter/) typeface by Rasmus Andersson, under the SIL Open Font License 1.1 ([fonts/OFL.txt](fonts/OFL.txt)).
+- The moon's face is drawn from the [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) by NASA's Scientific Visualization Studio, made with images from the Lunar Reconnaissance Orbiter.
 - [Weather data by Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Their free API is for non-commercial use.
 - Inspired by the macOS lock screen; not affiliated with Apple.

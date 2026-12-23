@@ -278,9 +278,10 @@ void PaintClearSky(const Params& p, SkyScene* scene) {
     if (!p.isDay && p.style == Style::Paper) {
         // Moonlight is a little warm. On a light wallpaper, where a grey moon looks like a hole, it is a pale gold, and the small stars stay grey.
         const COLORREF color = light ? RGB(248, 229, 182) : Mix(p.color, RGB(255, 240, 205), 0.4);
-        scene->sprites = PaintPaperMoon(p.width, p.height, color, light ? p.color : color, std::min((light ? 0.86 : 0.96) * gain, 0.95), p.moon, p.seed);
+        const COLORREF night = light ? Mix(p.color, RGB(255, 255, 255), 0.35) : Mix(p.color, RGB(16, 24, 44), 0.8);   // its dark side
+        scene->sprites = PaintPaperMoon(p.width, p.height, color, night, light ? p.color : color, std::min((light ? 0.89 : 0.96) * gain, 0.95), p.moon, p.south, p.seed);
     } else if (!p.isDay) {
-        scene->sprites = PaintSoftMoon(p.width, p.height, light, gain, p.moon, p.seed);
+        scene->sprites = PaintSoftMoon(p.width, p.height, light, gain, p.moon, p.south, p.seed);
     } else if (p.style == Style::Paper) {
         scene->sprites = PaintPaperSun(p.width, p.height, light, gain);
     } else {
@@ -333,7 +334,7 @@ UINT g_paintMsg = 0;
 
 bool SameSky(const Params& a, const Params& b) {   // everything PaintSky looks at
     return a.kind == b.kind && a.style == b.style && a.isDay == b.isDay && a.width == b.width && a.height == b.height &&
-           a.density == b.density && a.opacity == b.opacity && a.color == b.color && a.moon == b.moon && a.seed == b.seed;
+           a.density == b.density && a.opacity == b.opacity && a.color == b.color && a.moon == b.moon && a.south == b.south && a.seed == b.seed;
 }
 
 Painting* FindPainting(const Params& p) {      // under g_paintLock

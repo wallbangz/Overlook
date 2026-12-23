@@ -455,7 +455,7 @@ void Window::BuildControls() {
         row({ add(Kind::Toggle, P, L"WeatherEffects", L"Weather effects",
                   L"Clouds, rain, snow, the sun and the moon over the wallpaper, below the clock and icons") }, kIcoWeatherFx);
         const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
-        ctls[f].options = { { L"", L"The real weather" }, { L"sun", L"Sun" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
+        ctls[f].options = { { L"", L"The real weather" }, { L"sun", L"Sun" }, { L"moon", L"Moon" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
                             { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
                             { L"rain", L"Rain" }, { L"rain-heavy", L"Heavy rain" }, { L"sleet", L"Freezing rain" },
                             { L"thunder", L"Thunderstorm" }, { L"hail", L"Hail" }, { L"snow-light", L"Light snow" }, { L"snow", L"Snow" },
