@@ -90,7 +90,7 @@ Overlook has only been tested on a few setups so far, so reports from yours are 
 ## How it works
 
 - It's a window inside the Windows desktop itself, between the wallpaper and the icons, so it never covers your apps, and it shows when you press Win+D.
-- The clock is drawn once a minute, and Windows animates the change. Weather effects are drawn once and moved by Windows too, except what falls: rain, snow and hail cost a few percent of one CPU core, up to about 9% for snow.
+- The clock is drawn once a minute, and Windows animates the change. Weather effects are drawn once and moved by Windows too, except what falls: rain, snow and hail cost about 1 to 2% of one CPU core.
 - Weather comes from [Open-Meteo](https://open-meteo.com) every 30 minutes. Only your city name (once) and its coordinates are sent.
 - The update check sends one anonymous request a day to GitHub, with nothing about you or your PC. Turn it off on the General page.
 - Now playing listens to Windows' media controls, the same source as the volume flyout.
