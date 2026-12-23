@@ -670,16 +670,24 @@ private:
                 std::copy_n(&scene_.pics[i].px[size_t(y) * scene_.pics[i].w], scene_.pics[i].w, &px[(size_t(cells_[i].top) + y) * kAtlasW + cells_[i].left]);
         const HRESULT hr = dc_->CreateBitmap(D2D1::SizeU(kAtlasW, atlasH), px.data(), kAtlasW * 4, D2D1::BitmapProperties1(
             D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &atlas_);
-        if (FAILED(hr)) { Log(L"weatherfx: falling: atlas setup failed 0x%08X", hr); return false; }
+        if (FAILED(hr)) {
+            Log(L"weatherfx: falling: atlas setup failed 0x%08X", hr);
+            NoteLost(hr);
+            return false;
+        }
         for (CloudPicture& pic : scene_.pics) pic.px = {};   // (in the atlas now)
         return true;
     }
 
     void Main() {
-        // A C++ exception (no memory for the pictures) must not end the clock.
+        // A C++ exception (no memory for the pictures, or for the first frame's list) must not end the clock.
         try {
-            if (!Init() || stop_ || !MakeScene() || stop_) return;
-        } catch (const std::exception&) { Log(L"weatherfx: falling: out of memory"); return; }
+            Show();
+        } catch (const std::exception&) { Log(L"weatherfx: falling: out of memory"); }
+    }
+
+    void Show() {
+        if (!Init() || stop_ || !MakeScene() || stop_) return;
         LARGE_INTEGER now; QueryPerformanceCounter(&now);
         Log(L"weatherfx: falling: %zu pieces in %zu layers, drawn at %dx%d, %.0f Hz on the %s, ready after %.0f ms", scene_.Count(),
             scene_.layers.size(), bw_, bh_, kFallHz, hw_ ? L"GPU" : L"CPU (WARP)", 1000.0 * (now.QuadPart - t0_.QuadPart) / freq_.QuadPart);
