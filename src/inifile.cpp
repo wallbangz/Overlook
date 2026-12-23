@@ -952,6 +952,7 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
                 get(L"Clock", L"MyKey") == L"a" && get(L"Monitor 2", L"Tint") == L"9", "profiles: switching brings the other's settings back");
         r.Check(get(L"Clock", L"StartWithWindows") == L"1" && get(L"Clock", L"HideClocks") == L"(none)", "profiles: General's settings stay when switching");
         r.Check(text(folder + L"\\Evening.ini") == evening, "profiles: the one switched away from is kept byte for byte");
+        r.Check(!ProfileHasFile(p, L"Default"), "profiles: the one in use has no file in the folder");
         {
             const auto now = text(p);
             const std::wstring all(reinterpret_cast<const wchar_t*>(now.data()), now.size() / sizeof(wchar_t));
@@ -968,7 +969,7 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             r.Check(!sw && text(p) == before, "profiles: one that can't be read changes nothing");
         }
         {
-            HANDLE h = CreateFileW((folder + L"\\Default.ini").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            HANDLE h = CreateFileW((folder + L"\\Default.ini.tmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
             const bool sw = SwitchProfile(p, L"Evening");
             CloseHandle(h);
             r.Check(!sw && text(p) == before, "profiles: no switch when the one in use can't be kept");
@@ -996,6 +997,35 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             const bool named = inUse() == L"Default 2" && list() == L"Default|Default 2|Evening|";
             const bool sw = SwitchProfile(p, L"Evening") && list() == L"Default|Default 2|Evening|" && get(L"Clock", L"Tint") == L"2";
             r.Check(named && sw && text(folder + L"\\Default.ini") == stored, "profiles: a file without a name doesn't replace the Default in the folder");
+        }
+        {   // the name of one in the folder typed into the file, or an older copy with that name put back
+            const auto stored = text(folder + L"\\Default 2.ini");
+            WriteText(p, L"[Clock]\r\nProfile=Default 2\r\nTint=4\r\n");
+            const bool named = inUse() == L"Default 2 2" && list() == L"Default|Default 2|Default 2 2|";
+            const bool sw = SwitchProfile(p, L"Default") && list() == L"Default|Default 2|Default 2 2|" && get(L"Clock", L"Tint") == L"1";
+            r.Check(named && sw && text(folder + L"\\Default 2.ini") == stored, "profiles: a file with the name of one in the folder doesn't replace it");
+            r.Check(SwitchProfile(p, L"Default 2 2") && inUse() == L"Default 2 2" && get(L"Clock", L"Tint") == L"4", "profiles: and it can be switched back to");
+            SwitchProfile(p, L"Default");
+            DeleteFileW((folder + L"\\Default 2 2.ini").c_str());
+        }
+        {
+            const std::wstring longest = L"1234567890123456789012345678901234567 90";
+            const std::wstring next = FreeProfileName(p, longest, longest, 2);
+            r.Check(ValidProfileName(longest) && next == L"1234567890123456789012345678901234567 2" && ValidProfileName(next),
+                    "profiles: a number still fits after the longest name");
+        }
+        {
+            IniDoc was, now, to;
+            WriteText(p, L"[Clock]\r\nTint=1\r\nLog=1\r\nCheckForUpdates=1\r\nTrayIcon=1\r\n");
+            was.Load(p);
+            WriteText(p, L"[Clock]\r\nTint=2\r\nLog=1\r\nCheckForUpdates=0\r\nStartWithWindows=1\r\n");
+            now.Load(p);
+            WriteText(p, L"[Clock]\r\nTint=3\r\nLog=0\r\nCheckForUpdates=1\r\nTrayIcon=1\r\n");
+            to.Load(p);
+            CopyGeneral(now, to, &was);
+            to.Save(p);
+            r.Check(get(L"Clock", L"Tint") == L"3" && get(L"Clock", L"Log") == L"0" && get(L"Clock", L"CheckForUpdates") == L"0" &&
+                    get(L"Clock", L"StartWithWindows") == L"1" && get(L"Clock", L"TrayIcon") == L"(none)", "profiles: only what General changed since is taken over");
         }
         std::string unknown;   // (a renamed key would silently stop staying)
         for (auto* k : { L"Monitor", L"StartWithWindows", L"TrayIcon", L"CheckForUpdates", L"UpdateChannel", L"HideClocks", L"HiddenMonitors", L"Log", L"LogPrivate" })

@@ -185,6 +185,7 @@ bool ProfileHasFile(const std::wstring& ini, const std::wstring& name);
 std::vector<std::wstring> ListProfiles(const std::wstring& ini, const std::wstring& inUse);   // sorted, with the one in use
 std::wstring FreeProfileName(const std::wstring& ini, const std::wstring& inUse, const std::wstring& base, int first);   // "base", "base 2"...
 bool SwitchProfile(const std::wstring& ini, const std::wstring& name);
+void CopyGeneral(const IniDoc& from, IniDoc& to, const IniDoc* since);   // the keys that stay when switching; since: only those that changed from it
 bool NewProfile(const std::wstring& ini, const std::wstring& name);      // a copy of the one in use, which it then is
 bool RenameProfile(const std::wstring& ini, const std::wstring& name);   // the one in use
 bool DeleteProfileInUse(HWND owner, const std::wstring& ini);            // to the Recycle Bin, after switching to its neighbour

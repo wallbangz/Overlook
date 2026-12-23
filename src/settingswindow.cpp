@@ -690,8 +690,8 @@ void Window::BuildControls() {
         PG(kGeneralPage).items.push_back(it);
         curExp = expSeq;
         para(kGeneralPage, L"This puts every setting back, on every monitor. The weather city is cleared, Start with Windows is turned "
-                           L"off and hidden clocks come back. Your settings now are kept as a profile called \u201CBefore restore\u201D; other "
-                           L"profiles aren\u2019t touched.");
+                           L"off and hidden clocks come back. Your settings now are kept as a profile called \u201CBefore restore\u201D, "
+                           L"except those on this page: only Undo changes brings them back. Other profiles aren\u2019t touched.");
         Item q;
         const int w = add(Kind::Link, -3, L"", L"Are you sure?", L"", L"");
         ctls[w].visible = false;
@@ -899,13 +899,19 @@ void Window::ReadIni(IniDoc& d) {
     if (d.Unread()) return;
     const std::wstring name = ProfileInUse(d, iniPath_);
     if (originalRead_ && name == profile_) return;
-    if (originalRead_) before_[profile_] = { std::move(original_), changed_ };   // another profile came in, from here or the tray
+    if (originalRead_) before_[profile_] = { std::move(original_), changed_, raw };   // another profile came in, from here or the tray
     originalRead_ = true;
     profile_ = name;
     changed_ = false;
     if (const auto it = before_.find(name); it != before_.end()) {
         original_ = std::move(it->second.original);
         changed_ = it->second.changed;
+        // What General changed meanwhile, in another profile, isn't this one's to undo.
+        IniDoc was, left;
+        if (!original_.empty() && was.LoadBytes(original_) && left.LoadBytes(it->second.left)) {
+            CopyGeneral(d, was, &left);
+            original_ = was.Bytes();
+        }
         before_.erase(it);
         return;
     }
@@ -916,6 +922,8 @@ void Window::ReadIni(IniDoc& d) {
 bool Window::ReadProfiles() {
     const std::wstring inUse = shot_ ? L"Default" : ProfileInUse(doc_, iniPath_);
     const auto names = shot_ ? std::vector<std::wstring>{ inUse, L"Evening", L"Work" } : ListProfiles(iniPath_, inUse);
+    if (!shot_)   // one deleted in Explorer takes its Undo with it: a new one could get its name
+        std::erase_if(before_, [&](const auto& b) { return !ProfileHasFile(iniPath_, b.first); });
     bool changed = false;
     for (size_t i = 0; i < ctls.size(); ++i) {
         Ctl& c = ctls[i];
@@ -1534,7 +1542,7 @@ void Window::Undo() {
     if (sliderPending_) { KillTimer(hwnd, TIMER_SLIDER); sliderPending_ = false; }   // not written back afterwards
     if (original_.empty()) { MessageBeep(MB_ICONWARNING); return; }   // there was no file when the window opened
     std::vector<char> bytes = original_;
-    if (IniDoc was; ProfileHasFile(iniPath_, profile_) && was.LoadBytes(original_) && ProfileInUse(was, iniPath_) != profile_) {
+    if (IniDoc was; was.LoadBytes(original_) && ProfileInUse(was, iniPath_) != profile_) {
         was.Set(L"Clock", L"Profile", profile_);   // from before it had a name: without one it would be another profile now
         bytes = was.Bytes();
     }

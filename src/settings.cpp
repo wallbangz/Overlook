@@ -390,7 +390,8 @@ void WriteDefaultIni(const std::wstring& path) {
 //
 // Overlook.ini always holds the profile in use, under the name in its Profile= key, so nothing else has to know about
 // profiles: the clock, the tray menu, the screensaver and an editor all work on that one file. Switching first puts
-// it in the folder under its name, then brings the other one in; if that last step fails, nothing is lost.
+// it in the folder under its name, then brings the other one in and takes that one's file out of the folder; if a step
+// fails, nothing is lost. So a file in the folder under the name in use is another profile's: ProfileInUse.
 
 // The keys that stay as they are when the profile changes: what the General page and the debug menu set.
 static bool StaysOnSwitch(const std::wstring& key) {
@@ -427,11 +428,11 @@ bool ProfileHasFile(const std::wstring& ini, const std::wstring& name) {
 
 std::wstring ProfileInUse(const IniDoc& doc, const std::wstring& ini) {
     std::wstring v;
-    if (doc.Get(kSection, L"Profile", v) && ValidProfileName(v = Trim(v))) return v;   // (a hand-edited name never leads out of the folder)
-    // No name: a file from before there were profiles. With a Default in the folder it was put back over a named one
-    // (an old copy, say), so it gets a name of its own: as Default it would replace that one at the next switch.
-    const std::wstring def = Settings().profile;
-    return ProfileHasFile(ini, def) ? FreeProfileName(ini, def, def, 2) : def;
+    // (A hand-edited name never leads out of the folder. No name: a file from before there were profiles.)
+    if (!doc.Get(kSection, L"Profile", v) || !ValidProfileName(v = Trim(v))) v = Settings().profile;
+    // The folder has a profile of that name already: this file was put back over another one (an old copy, say), or its
+    // name was typed. It gets a name of its own: under that one it would replace the profile at the next switch.
+    return ProfileHasFile(ini, v) ? FreeProfileName(ini, v, v, 2) : v;
 }
 
 std::vector<std::wstring> ListProfiles(const std::wstring& ini, const std::wstring& inUse) {
@@ -448,8 +449,22 @@ std::vector<std::wstring> ListProfiles(const std::wstring& ini, const std::wstri
 std::wstring FreeProfileName(const std::wstring& ini, const std::wstring& inUse, const std::wstring& base, int first) {
     const auto names = ListProfiles(ini, inUse);
     for (int n = first;; ++n) {
-        const std::wstring name = n == 1 ? base : base + L" " + std::to_wstring(n);
+        const std::wstring end = n == 1 ? L"" : L" " + std::to_wstring(n);
+        const std::wstring name = Trim(base.substr(0, kProfileNameMax - end.size())) + end;   // (a longer one couldn't be chosen)
         if (std::none_of(names.begin(), names.end(), [&](const std::wstring& x) { return SameName(x, name); })) return name;
+    }
+}
+
+void CopyGeneral(const IniDoc& from, IniDoc& to, const IniDoc* since) {
+    size_t n = 0;
+    const KeyDef* keys = SettingKeys(&n);
+    for (size_t i = 0; i < n; ++i) {
+        if (!StaysOnSwitch(keys[i].name)) continue;
+        std::wstring v, was;
+        const bool has = from.Get(kSection, keys[i].name, v);
+        if (since && since->Get(kSection, keys[i].name, was) == has && was == v) continue;
+        if (has) to.Set(kSection, keys[i].name, v);
+        else to.Remove(kSection, keys[i].name);
     }
 }
 
@@ -461,17 +476,12 @@ bool SwitchProfile(const std::wstring& ini, const std::wstring& name) {
     const std::wstring inUse = ProfileInUse(now, ini);
     if (SameName(name, inUse)) return true;
     if (!next.Load(ProfileFile(ini, name)) || next.Unread()) return false;
-    size_t n = 0;
-    const KeyDef* keys = SettingKeys(&n);
-    for (size_t i = 0; i < n; ++i) {
-        if (!StaysOnSwitch(keys[i].name)) continue;
-        std::wstring v;
-        if (now.Get(kSection, keys[i].name, v)) next.Set(kSection, keys[i].name, v);
-        else next.Remove(kSection, keys[i].name);
-    }
+    CopyGeneral(now, next, nullptr);
     next.Set(kSection, L"Profile", name);
     if (!raw.empty() && !SaveProfile(ini, inUse, raw)) return false;
-    return next.Save(ini);
+    if (!next.Save(ini)) return false;
+    DeleteFileW(ProfileFile(ini, name).c_str());   // (if it stays, held by another program, it is listed as one more profile)
+    return true;
 }
 
 bool NewProfile(const std::wstring& ini, const std::wstring& name) {
@@ -494,14 +504,8 @@ bool RenameProfile(const std::wstring& ini, const std::wstring& name) {
     if (name == inUse) return true;
     if (!SameName(name, inUse))   // (else only its capitals change)
         for (auto& n : ListProfiles(ini, inUse)) if (SameName(n, name)) return false;
-    // Its own file, from when it was last switched away from, comes along: under the old name it would be a second profile.
-    const std::wstring from = ProfileFile(ini, inUse), to = ProfileFile(ini, name);
-    const bool moved = MoveFileW(from.c_str(), to.c_str()) != 0;
-    if (!moved && GetFileAttributesW(from.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
-    now.Set(kSection, L"Profile", name);
-    if (now.Save(ini)) return true;
-    if (moved) MoveFileW(to.c_str(), from.c_str());
-    return false;
+    now.Set(kSection, L"Profile", name);   // (the one in use has no file in the folder)
+    return now.Save(ini);
 }
 
 bool DeleteProfileInUse(HWND owner, const std::wstring& ini) {

@@ -379,7 +379,8 @@ private:
     float fileNoteH_ = 0;          // its height, 0 while it isn't shown
     bool changed_ = false;
     // Undo changes is about the profile in use: original_ and changed_ are its own, the others' wait here.
-    struct Before { std::vector<char> original; bool changed = false; };
+    // left: the file as the next profile came in, to tell what General changed until this one is back.
+    struct Before { std::vector<char> original; bool changed = false; std::vector<char> left; };
     std::map<std::wstring, Before> before_;
     std::wstring profile_;         // the profile in use, as last read
     std::wstring nameNote_;        // why the last name typed can't be used
