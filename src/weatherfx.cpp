@@ -989,12 +989,12 @@ bool BuildLightning(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep
         ComPtr<ID2D1DeviceContext> dc;
         if (!Begin(glow.Get(), kGlow, kGlow, dc)) return false;
         // Brightest at the top centre, fading out downwards and sideways; a cool white whatever
-        // the wallpaper, since lightning lights things up.
-        const D2D1_COLOR_F c = D2D1::ColorF(0.92f, 0.94f, 1.0f, 1.f), c0 = D2D1::ColorF(0.92f, 0.94f, 1.0f, 0.f);
-        const D2D1_GRADIENT_STOP gs[3] = { { 0.f, c }, { 0.4f, D2D1::ColorF(c.r, c.g, c.b, 0.45f) }, { 1.f, c0 } };
+        // the wallpaper, since lightning lights things up, and bluer in a dark sky.
+        const COLORREF c = OnLight(p) ? RGB(235, 240, 255) : RGB(208, 224, 255);
+        const D2D1_GRADIENT_STOP gs[4] = { { 0.f, Color(c, 1.f) }, { 0.38f, Color(c, 0.48f) }, { 0.7f, Color(c, 0.14f) }, { 1.f, Color(c, 0.f) } };
         ComPtr<ID2D1GradientStopCollection> stops;
         ComPtr<ID2D1RadialGradientBrush> brush;
-        if (SUCCEEDED(dc->CreateGradientStopCollection(gs, 3, &stops)) &&
+        if (SUCCEEDED(dc->CreateGradientStopCollection(gs, 4, &stops)) &&
             SUCCEEDED(dc->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(
                 D2D1::Point2F(kGlow / 2.f, 0), {}, kGlow / 2.f, (float)kGlow), stops.Get(), &brush)))
             dc->FillRectangle(D2D1::RectF(0, 0, (float)kGlow, (float)kGlow), brush.Get());
@@ -1005,7 +1005,7 @@ bool BuildLightning(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep
 
     // On a bright wallpaper the glow lies over dark storm clouds and has a pale sky around it, so
     // it needs more strength to read as a flash.
-    const double gain = p.opacity / 0.4 * (OnLight(p) && !paper ? 2.2 : 1.0);
+    const double gain = p.opacity / 0.4 * (OnLight(p) && !paper ? 1.5 : 1.0);
     // The visual's left edge for a flash centred on x.
     const double left = paper ? bolt.pic.x : -W * 0.6;
     Rng rng(p.seed ^ 0x7C3Fu);
@@ -1013,8 +1013,8 @@ bool BuildLightning(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep
     double t = rng.Range(3, 9), last = 0, lastX = 0;
     int flashes = 0;
     while (t < kStormPeriod - 1.5) {
-        const double strength = rng.Range(0.16, 0.28);
-        const double peak = paper ? std::min(0.85 * gain, 0.95) : std::min(strength * gain, 0.6), up = 0.08, down = rng.Range(0.35, 0.55);
+        const double strength = rng.Range(0.36, 0.60);
+        const double peak = paper ? std::min(0.85 * gain, 0.95) : std::min(strength * gain, 0.8), up = 0.08, down = rng.Range(0.35, 0.55);
         const double x = rng.Range(0.1, 0.9) * W;
         op.push_back({ last, t - last, { 0, 0, 0, 0 } });                       // dark
         op.push_back({ t, up, { 0, peak / up, 0, 0 } });                       // rise
