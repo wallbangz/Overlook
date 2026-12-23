@@ -277,9 +277,11 @@ void PaintClearSky(const Params& p, SkyScene* scene) {
     const double gain = p.opacity / 0.4;
     if (!p.isDay && p.style == Style::Paper) {
         // Moonlight is a little warm. On a light wallpaper, where a grey moon looks like a hole, it is a pale gold, and the small stars stay grey.
-        const COLORREF color = light ? RGB(248, 229, 182) : Mix(p.color, RGB(255, 240, 205), 0.4);
-        const COLORREF night = light ? Mix(p.color, RGB(255, 255, 255), 0.35) : Mix(p.color, RGB(16, 24, 44), 0.8);   // its dark side
-        scene->sprites = PaintPaperMoon(p.width, p.height, color, night, light ? p.color : color, std::min((light ? 0.89 : 0.96) * gain, 0.95), p.moon, p.south, p.seed);
+        const PaperMoonTones tone = light
+            ? PaperMoonTones{ RGB(249, 234, 197), RGB(194, 172, 123), Mix(p.color, RGB(255, 255, 255), 0.35), p.color, RGB(255, 250, 232), 0.62, 2.6, 0.12 }
+            : PaperMoonTones{ Mix(p.color, RGB(255, 243, 218), 0.75), Mix(p.color, RGB(56, 52, 50), 0.34), Mix(p.color, RGB(16, 24, 44), 0.8),
+                              Mix(p.color, RGB(255, 240, 205), 0.4), RGB(176, 196, 240), 0.34, 1, 0 };
+        scene->sprites = PaintPaperMoon(p.width, p.height, tone, std::min((light ? 0.89 : 0.96) * gain, 0.95), p.moon, p.south, p.seed);
     } else if (!p.isDay) {
         scene->sprites = PaintSoftMoon(p.width, p.height, light, gain, p.moon, p.south, p.seed);
     } else if (p.style == Style::Paper) {

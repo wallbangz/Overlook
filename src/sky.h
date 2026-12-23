@@ -71,8 +71,12 @@ SkySprite PaintPaperSheet(const PaperSheet& sheet, int h, double P, double unit,
 
 // Two scalloped wheels behind a disc.
 std::vector<SkySprite> PaintPaperSun(int w, int h, bool light, double gain);
-// The same in Paper: a flat disc with a clean edge, printed with the moon's face, among small stars.
-std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF night, COLORREF starColor, double alpha, double phase, bool south, unsigned seed);
+struct PaperMoonTones {
+    COLORREF land, sea, night, stars, glow;   // night: of its dark side
+    double halo, sheets, shadow;              // how strong the glow, the two sheets of light behind the moon, and its shadow are
+};
+// The same in Paper: a flat disc with a clean edge, printed with the moon's face, on two sheets of light, among small stars.
+std::vector<SkySprite> PaintPaperMoon(int w, int h, const PaperMoonTones& tone, double alpha, double phase, bool south, unsigned seed);
 // A lightning bolt: (cx, cy) is its top.
 SkySprite PaintPaperBolt(double unit, COLORREF color);
 

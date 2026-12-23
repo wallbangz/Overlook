@@ -398,18 +398,36 @@ template <class F> std::vector<SkySprite> Stars(int w, int h, unsigned seed, F&&
     return out;
 }
 
-std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF night, COLORREF starColor, double alpha, double phase, bool south, unsigned seed) {
+// The glow round a moon: brightest along its lit edge, and only outside the disc.
+SkySprite MoonGlow(int w, double u, const Moonlight& sun, COLORREF color, double alpha, Rng& rng) {
+    const double R = kMoonR * u, reach = 4 * R;
+    SkySprite halo;
+    const int side = std::max(16, (int)std::min(2 * reach, 480.0));   // (nothing in it is sharp)
+    halo.q = side / (2 * reach);
+    halo.cx = w - kMoonX * u; halo.cy = kMoonY * u;
+    halo.pic.w = halo.pic.h = side;
+    halo.pic.x = halo.pic.y = -reach;
+    halo.pic.px.resize(size_t(side) * side);
+    const double full = std::clamp(-sun.inner, 0.0, 1.0);   // from half to full, it glows all round
+    Round(halo.pic, [&](double x, double y, double r) {
+        const double off = r * reach / R - 1, facing = r > 0 ? 0.5 + 0.5 * (x * sun.x + y * sun.y) / r : 0.5;
+        const double fade = std::clamp((1 - r) / 0.6, 0.0, 1.0), strength = std::lerp(0.12 + 0.88 * facing * facing, 1.0, full) * fade;
+        const double at = off > 0 ? 0.75 * std::exp(-4.5 * off) + 0.25 * std::exp(-1.1 * off) : std::exp(9 * off);
+        return Dithered(std::min(alpha * at * strength, 0.9), color, rng);
+    });
+    return halo;
+}
+
+std::vector<SkySprite> PaintPaperMoon(int w, int h, const PaperMoonTones& tone, double alpha, double phase, bool south, unsigned seed) {
     const double u = SkyUnit(w, h);
     std::vector<SkySprite> out = Stars(w, h, seed, [&](SkySprite& s, double r, double strength) {
-        s.pic = Flat(r + 2, 1, starColor, alpha * strength, 0, u, [&](double x, double y) { return std::hypot(x, y) - r; });
+        s.pic = Flat(r + 2, 1, tone.stars, alpha * strength, 0, u, [&](double x, double y) { return std::hypot(x, y) - r; });
     });
     SkySprite moon;
     moon.cx = w - kMoonX * u; moon.cy = kMoonY * u;
     const double R = kMoonR * u, half = R + 3 * kShadowBlur * u + 2;
     moon.q = std::min(1.0, 256 / half);
     const Moonlight sun = LitBy(phase, south);
-    auto deep = [](int c) { return (int)(c * (0.38 + 0.415 * c / 255)); };   // the seas' tone: the same colour, darker and richer
-    const COLORREF bright = Mix(color, RGB(255, 255, 255), 0.2), sea = RGB(deep(GetRValue(color)), deep(GetGValue(color)), deep(GetBValue(color)));
     // A crescent is what a second circle leaves of the disc: rounder than the real edge of the light, which gives
     // it its horns. From a half moon on, the edge is the real one, half an ellipse.
     const double in = std::max(sun.inner, 0.01), cut = (in < 0.34 ? 0.292 / in : 0.86 + (in - 0.34) * 0.25) * R, at = in * R - cut;
@@ -421,9 +439,20 @@ std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF nig
         return f * (f - 1) / g * R;
     };
     moon.pic = Flat(half, moon.q, [&](double x, double y) {
-        const COLORREF day = Mix(bright, sea, std::clamp((0.88 - sun.Surface(x / R, y / R)) / 0.72, 0.0, 1.0));
-        return Mix(Mix(day, night, 0.8), day, Cover(unlit(x, y), moon.q));
-    }, alpha, 0.25, u, [&](double x, double y) { return std::hypot(x, y) - R; });
+        const COLORREF day = Mix(tone.land, tone.sea, std::clamp((0.88 - sun.Surface(x / R, y / R)) / 0.72, 0.0, 1.0));
+        return Mix(Mix(day, tone.night, 0.8), day, Cover(unlit(x, y), moon.q));
+    }, alpha, tone.shadow, u, [&](double x, double y) { return std::hypot(x, y) - R; });
+    // Two round sheets behind it, as behind the Paper sun, and its glow on them.
+    for (const auto& [size, strength] : { std::pair(1.62, 0.10), std::pair(1.28, 0.17) }) {
+        const double r = size * R, room = r + 3 * kShadowBlur * u + 2;
+        SkySprite sheet;
+        sheet.cx = moon.cx; sheet.cy = moon.cy;
+        sheet.q = std::min(1.0, 400 / room);
+        sheet.pic = Flat(room, sheet.q, tone.glow, alpha * strength * tone.sheets, 0.3, u, [&](double x, double y) { return std::hypot(x, y) - r; });
+        out.push_back(std::move(sheet));
+    }
+    Rng rng(seed ^ 0x3005u);
+    out.push_back(MoonGlow(w, u, sun, tone.glow, alpha * tone.halo, rng));
     out.push_back(std::move(moon));
     return out;
 }
@@ -444,25 +473,9 @@ std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, doub
         });
     });
 
-    // The glow round it.
     const double R = kMoonR * u;
-    SkySprite halo;
-    const double reach = 4 * R;
-    const int side = std::max(16, (int)std::min(2 * reach, 480.0));   // (nothing in it is sharp)
-    halo.q = side / (2 * reach);
-    halo.cx = w - kMoonX * u; halo.cy = kMoonY * u;
-    halo.pic.w = halo.pic.h = side;
-    halo.pic.x = halo.pic.y = -reach;
-    halo.pic.px.resize(size_t(side) * side);
     const Moonlight sun = LitBy(phase, south);
-    const double full = std::clamp(-sun.inner, 0.0, 1.0);   // from half to full, it glows all round
-    Round(halo.pic, [&](double x, double y, double r) {   // brightest along the lit edge, and only round the disc
-        const double off = r * reach / R - 1, facing = r > 0 ? 0.5 + 0.5 * (x * sun.x + y * sun.y) / r : 0.5;
-        const double fade = std::clamp((1 - r) / 0.6, 0.0, 1.0), strength = std::lerp(0.12 + 0.88 * facing * facing, 1.0, full) * fade;
-        const double at = off > 0 ? 0.75 * std::exp(-4.5 * off) + 0.25 * std::exp(-1.1 * off) : std::exp(9 * off);
-        return Dithered(std::min((light ? 0.55 : 0.30) * gain * at * strength, 0.9), glow, rng);
-    });
-    out.push_back(std::move(halo));
+    out.push_back(MoonGlow(w, u, sun, glow, (light ? 0.55 : 0.30) * gain, rng));
 
     // A ball lit from one side: the edge of the light soft, and the rest of the disc just showing.
     SkySprite moon;
