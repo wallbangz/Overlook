@@ -21,6 +21,9 @@ struct NowPlaying {
 // nothing, and starts it anew if it gave up because Windows' media controls couldn't be reached.
 bool MediaWatchStart(HWND notify, UINT msg);
 void MediaWatchStop();
+// Waits up to ms, after Start, until MediaLatest knows what is playing: for a first picture that is right at
+// once. Returns early if that can't be found out.
+void MediaWaitFirst(DWORD ms);
 
 // Which apps count, by part of their app id, comma separated ("Spotify, Apple Music"; spaces and
 // case are ignored); "all" = every app, browsers and video players included. Thread-safe.

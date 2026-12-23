@@ -8,7 +8,9 @@
 #include <winrt/Windows.Media.Control.h>
 #pragma warning(pop)
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cwctype>
 #include <mutex>
 #include <vector>
@@ -25,6 +27,8 @@ HWND g_notify = nullptr;
 UINT g_msg = 0;
 HANDLE g_stopEvt = nullptr;
 HANDLE g_refreshEvt = nullptr; // set by WinRT event handlers; the worker does the actual work
+HANDLE g_answeredEvt = nullptr; // a request to the media service or to an app was answered (see Answered)
+HANDLE g_lookedEvt = nullptr;   // the worker has looked at what is playing (MediaWaitFirst)
 std::thread g_thread;
 bool g_started = false;
 std::atomic<bool> g_workerAlive{ false };   // false once Worker returns, even if it was detached
@@ -85,8 +89,34 @@ void WatchSessions() {
 // Waits up to ms for the stop event; true = stop asked for.
 bool StopRequested(DWORD ms) { return WaitForSingleObject(g_stopEvt, ms) == WAIT_OBJECT_0; }
 
+// Waits up to ms for a request's answer (op.Status() then says how it went); false = stop asked for, and the
+// request is cancelled. The answer sets an event, so it is seen as soon as it comes: looking every so often
+// used to add up to half a second to the first line, and 50 ms to every track change. A late answer to an
+// earlier, abandoned request may set it too: the status is checked again, so that only costs a loop.
+template <class Op> bool Answered(const Op& op, DWORD ms) {
+    op.Completed([](auto&&, auto&&) { SetEvent(g_answeredEvt); });
+    const HANDLE h[2] = { g_stopEvt, g_answeredEvt };
+    const ULONGLONG deadline = GetTickCount64() + ms;
+    while (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= deadline) break;
+        if (WaitForMultipleObjects(2, h, FALSE, (DWORD)(deadline - now)) == WAIT_OBJECT_0) { op.Cancel(); return false; }
+    }
+    return true;
+}
+
+// How long ago a paused session last moved, in ms: that is when it was paused. An app that never says so counts
+// as paused long ago.
+ULONGLONG PausedForMs(const wmc::GlobalSystemMediaTransportControlsSession& s) {
+    using namespace std::chrono;
+    const auto gone = winrt::clock::now() - s.GetTimelineProperties().LastUpdatedTime();
+    return (ULONGLONG)std::max<long long>(0, duration_cast<milliseconds>(gone).count());
+}
+
 void Refresh() {
     NowPlaying n;
+    const bool first = WaitForSingleObject(g_lookedEvt, 0) != WAIT_OBJECT_0;
+    ULONGLONG pausedFor = 0;
     try {
         if (g_resubscribe.exchange(false)) WatchSessions();
         // Among the allowed apps: one that is playing, else a paused one; Windows' current
@@ -110,20 +140,8 @@ void Refresh() {
             // The app itself answers this, and .get() would wait for ever on one that hangs: the
             // watcher would freeze, and MediaWatchStop with it. Wait up to 2 s instead, and leave
             // the line as it was if the app doesn't answer; its next event asks again.
-            // The answer sets an event, so the line updates as soon as it comes (polling every
-            // 50 ms used to add up to 50 ms to every track change). A late answer to an earlier,
-            // abandoned request may set it too: the status is checked again, so that only costs a loop.
-            static HANDLE answered = CreateEventW(nullptr, FALSE, FALSE, nullptr);   // auto-reset, for the process
             auto op = best.TryGetMediaPropertiesAsync();
-            if (answered) op.Completed([](auto&&, auto&&) { SetEvent(answered); });
-            const ULONGLONG deadline = GetTickCount64() + 2000;
-            while (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
-                const ULONGLONG now = GetTickCount64();
-                if (now >= deadline) break;
-                if (!answered) { if (StopRequested(50)) { op.Cancel(); return; } continue; }
-                const HANDLE h[2] = { g_stopEvt, answered };
-                if (WaitForMultipleObjects(2, h, FALSE, (DWORD)(deadline - now)) == WAIT_OBJECT_0) { op.Cancel(); return; }
-            }
+            if (!Answered(op, 2000)) return;
             if (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
                 op.Cancel();
                 Log(L"media: %s did not answer in 2 s", Private(n.app).c_str());
@@ -136,6 +154,7 @@ void Refresh() {
                 if (n.artist.empty()) n.artist = props.AlbumArtist().c_str();
             }
             n.active = !n.title.empty(); // empty title (track switch in flight) hides the line
+            if (first && !n.playing) pausedFor = PausedForMs(best);   // (later pauses are seen as they happen)
         }
     } catch (winrt::hresult_error const&) {
         // Session vanished mid-query etc.: treat as inactive; the next event refreshes us.
@@ -152,7 +171,8 @@ void Refresh() {
             g_snap.artist != n.artist) {
             bool statusChanged = g_snap.playing != n.playing || g_snap.title != n.title ||
                                  g_snap.artist != n.artist || g_snap.statusSince == 0;
-            ULONGLONG since = statusChanged ? GetTickCount64() : g_snap.statusSince;
+            const ULONGLONG now = GetTickCount64();
+            ULONGLONG since = statusChanged ? now - std::min(now - 1, pausedFor) : g_snap.statusSince;
             g_snap = n;
             g_snap.statusSince = since;
             changed = true;
@@ -178,8 +198,7 @@ bool Connect() {
     for (int attempt = 0; attempt < 10; ++attempt) {
         try {
             auto op = wmc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
-            for (int i = 0; i < 20 && op.Status() == winrt::Windows::Foundation::AsyncStatus::Started; ++i)
-                if (StopRequested(500)) { op.Cancel(); return false; }   // up to 10 s
+            if (!Answered(op, 10000)) return false;
             if (op.Status() == winrt::Windows::Foundation::AsyncStatus::Completed && (g_mgr = op.GetResults())) {
                 g_tokCurrent = g_mgr.CurrentSessionChanged([](auto&&, auto&&) { Poke(); });
                 g_tokSessions = g_mgr.SessionsChanged([](auto&&, auto&&) { g_resubscribe = true; Poke(); });
@@ -211,6 +230,7 @@ void Worker() {
     }
     if (Connect()) {
         Refresh();
+        SetEvent(g_lookedEvt);
         HANDLE h[2] = { g_stopEvt, g_refreshEvt };
         for (;;) {
             DWORD r = WaitForMultipleObjects(2, h, FALSE, INFINITE);
@@ -241,9 +261,12 @@ bool MediaWatchStart(HWND notify, UINT msg) {
     // can then never signal a closed (or reused) handle.
     if (!g_stopEvt) g_stopEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!g_refreshEvt) g_refreshEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr); // auto-reset
-    if (!g_stopEvt || !g_refreshEvt) return false;
+    if (!g_answeredEvt) g_answeredEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr); // auto-reset
+    if (!g_lookedEvt) g_lookedEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!g_stopEvt || !g_refreshEvt || !g_answeredEvt || !g_lookedEvt) return false;
     ResetEvent(g_stopEvt);
     ResetEvent(g_refreshEvt);
+    ResetEvent(g_lookedEvt);
     g_notify = notify;
     g_msg = msg;
     g_workerAlive = true;
@@ -276,6 +299,12 @@ void MediaWatchStop() {
     g_notify = nullptr;
     std::lock_guard<std::mutex> lk(g_mu);
     g_snap = NowPlaying{};
+}
+
+void MediaWaitFirst(DWORD ms) {
+    if (!g_started || !g_thread.joinable()) return;
+    const HANDLE h[2] = { g_lookedEvt, g_thread.native_handle() };   // (the worker ends if there are no media controls)
+    WaitForMultipleObjects(2, h, FALSE, ms);
 }
 
 void MediaSetApps(const std::wstring& list) {

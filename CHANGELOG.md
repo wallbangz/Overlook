@@ -43,6 +43,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - Now playing: if Windows' media controls can't be reached after several tries, the next change of settings or displays tries again. Before, the line stayed away until **Now playing** was switched off and on, or Overlook restarted.
 - Weather effects go on when the PC's clock is set back. Before, they stopped until the next weather reading, up to half an hour later.
 - Weather effects: running out of memory while clouds, a sun or a moon are painted no longer closes Overlook; the sky stays empty instead.
+- The screensaver starts with the now-playing line in place. Before, the line came in about half a second later, and the clock moved up to make room for it.
+- Now playing: a track paused before the clock or the screensaver started shows only for what is left of its time (a minute by default). Before, it showed for a full minute, however long ago it was paused.
+- Windows' Screen Saver Settings: **Preview** starts the screensaver at once. Before, Windows waited 2 seconds for the small preview to close.
 - A new weather reading is saved with one write to the disk instead of 23.
 - Settings: a change is no longer lost, with a warning, when another program, such as a virus scanner, happens to have `Overlook.ini` open at that moment. Saving is tried again for up to half a second.
 

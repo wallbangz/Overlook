@@ -57,6 +57,7 @@ const UINT_PTR kSaverFadeTimer = 6;         // the fade-in at the start is over
 const UINT kSaverRecoverMs = 2000;
 const int kSaverRecoverTries = 30;
 const UINT kSaverDisplayMs = 500;           // (a monitor coming back sends several changes)
+const UINT kSaverMediaWaitMs = 700;         // the first picture waits this long at most for what is playing
 const UINT kSaverBackdropRetryMs = 2000;
 const int kSaverBackdropTries = 3;
 // The clock fetches every 30 minutes; only a reading older than that has nobody refreshing it (no clock
@@ -474,6 +475,21 @@ void SaverAddClock(HWND hwnd, const MonitorInfo& mon, const Settings& s) {
     g_saver.clocks.push_back(std::move(c));
 }
 
+// Whether a monitor of the Monitor= set shows its clock. One whose desktop clock is hidden (HideClocks, the tray
+// menu, Show=0) stays black unless ScreensaverHiddenMonitors (the default) shows its clock here too.
+bool SaverShows(const Wanted& w) {
+    return g_s.screensaverHiddenMonitors || !(g_s.hideClocks || w.trayHidden || !w.s.show);
+}
+
+// Starts following what is playing if a clock has the now-playing line.
+void SaverWatchMedia(const std::vector<Wanted>& wanted) {
+    bool media = false;
+    for (const Wanted& w : wanted) media |= w.s.nowPlaying && SaverShows(w);
+    if (!media || g_mediaOn) return;
+    MediaSetApps(g_s.nowPlayingApps);   // the same apps as the desktop clock (none set = every app)
+    g_mediaOn = MediaWatchStart(g_saver.ctl, WM_APP_MEDIA);
+}
+
 // The clocks, each with its monitor's settings, on the windows SaverCover made. After a display change all
 // are built again, as another monitor may now be the primary one, the left one...; a window that stays
 // keeps showing its old picture until the new one is drawn.
@@ -497,10 +513,7 @@ void SaverBuildClocks() {
         bool clock = false, wall = false;
         for (const Wanted& w : wanted) {
             if (w.mon.handle != m.handle) continue;
-            // A monitor whose desktop clock is hidden (HideClocks, the tray menu, Show=0) stays black
-            // unless ScreensaverHiddenMonitors (the default) shows its clock here too.
-            const bool hidden = g_s.hideClocks || w.trayHidden || !w.s.show;
-            if (!hidden || g_s.screensaverHiddenMonitors) {
+            if (SaverShows(w)) {
                 SaverAddClock(hwnd, m, w.s);
                 SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0);
                 clock = true;
@@ -513,12 +526,7 @@ void SaverBuildClocks() {
         if (before && (!clock || (before->wall && !wall)))
             g_r.ShowSolid(hwnd, SIZE{ m.rc.right - m.rc.left, m.rc.bottom - m.rc.top }, RGB(0, 0, 0));
     }
-    bool media = false;
-    for (auto& c : g_saver.clocks) media |= c->s.nowPlaying;
-    if (media && !g_mediaOn) {
-        MediaSetApps(g_s.nowPlayingApps);   // the same apps as the desktop clock (none set = every app)
-        g_mediaOn = MediaWatchStart(g_saver.ctl, WM_APP_MEDIA);
-    }
+    SaverWatchMedia(wanted);
 }
 
 // The composition device was lost (a driver reset, say): nothing drawn on it shows or changes any more. New
@@ -672,6 +680,7 @@ LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if ((wp & 0xFFF0) == SC_SCREENSAVE || (wp & 0xFFF0) == SC_MONITORPOWER) return 0;   // already the saver
         break;
     case WM_CLOSE:
+        if (g_saver.preview) break;   // Screen Saver Settings closing it, and waiting for this process to end
         SaverQuit(L"WM_CLOSE");
         return 0;
     case WM_DESTROY:
@@ -747,10 +756,14 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         g_saver.virt = VirtualScreen();
         BOOL anim = TRUE;
         g_saver.concealed = !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || anim;
+        // Asked first: the answer takes a moment, in which the windows and the wallpaper get ready.
+        if (g_saver.ctl) SaverWatchMedia(WantedClocks(true));
         if (g_saver.ctl) SaverCover();
         if (g_saver.windows.empty()) return 1;
         SetForegroundWindow(g_saver.windows.front());
         SaverBuildClocks();
+        // The line belongs in the first picture: coming later, it would move the centred clock.
+        if (g_mediaOn) MediaWaitFirst(kSaverMediaWaitMs);
     }
     SaverRenderAll(false);
     SaverScheduleMinute();
