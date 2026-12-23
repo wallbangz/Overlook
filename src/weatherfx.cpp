@@ -256,7 +256,7 @@ void PaintPaperSky(const Params& p, bool background, SkyScene* scene) {   // clo
     const bool fog = p.kind == Kind::Fog, light = OnLight(p);
     const double P = PaperPeriod(p), gain = p.opacity / 0.4;
     PaperFog mist;
-    if (fog) mist = LayOutPaperFog(p.width, p.height, P, p.density, scene->rng);
+    if (fog) mist = LayOutPaperFog(p.width, p.height, P, light ? p.density : p.density * 0.5, scene->rng);   // lower on a dark wallpaper, see BuildFog
     const std::vector<PaperShape> shapes = fog ? std::move(mist.wisps) : LayOutPaperClouds(p.width, p.height, P, p.density, scene->rng);
     const double unit = SkyUnit(p.width, p.height);
     scene->sprites.resize(shapes.size() + mist.sheets.size());
@@ -890,11 +890,12 @@ bool BuildFall(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& kee
     return true;
 }
 
-// ---- Fog: a pale veil over everything, thicker mist low down, drifting slowly. ----
-// Fog hides the distance rather than filling the sky: a faint even veil, then two layers of mist
-// over the lower part of the screen (where the land would be), denser toward the bottom. Each is
-// one picture as wide as its loop (clouds.cpp paints it); the near one drifts faster, so the mist
-// keeps changing shape.
+// ---- Fog: mist low down, drifting slowly. ----
+// Fog hides the distance rather than filling the sky: two layers of mist over the lower part of the
+// screen (where the land would be), denser toward the bottom. Each is one picture as wide as its loop
+// (clouds.cpp paints it); the near one drifts faster, so the mist keeps changing shape. A light
+// wallpaper gets a faint even veil below them too. A dark one doesn't: it would turn black grey all
+// over the screen, which shows most on an OLED. The mist lies lower there too, for more true black.
 constexpr double kFogScale = 0.25;   // picture px per screen px: mist has no fine detail
 
 // The even veil: a tiny solid surface stretched over the monitor. *out: its visual.
@@ -931,7 +932,7 @@ bool BuildFog(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep
     const double dens = std::clamp((double)p.density, 0.5, 1.6);
 
     IDCompositionVisual* below = nullptr;
-    if (!BuildVeil(dcomp, layer, keep, p, col, (grey ? 0.07 : 0.04) * gain * dens, bytes, &below)) return false;
+    if (grey && !BuildVeil(dcomp, layer, keep, p, col, 0.07 * gain * dens, bytes, &below)) return false;
     if (p.style == Style::Paper) {
         ComPtr<IDCompositionVisual> banks;
         if (FAILED(dcomp->CreateVisual(&banks)) || FAILED(layer->AddVisual(banks.Get(), TRUE, below))) return false;
@@ -945,7 +946,8 @@ bool BuildFog(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep
     const CloudPainter painter;
     struct Mist { double period, height, speed, alpha; };   // of the screen's width, of its height, DIPs/s, opacity
     const double drift = std::clamp(std::abs(p.windVx) * 0.1, 4.0, 25.0), sign = p.windVx < 0 ? -1 : 1;
-    const Mist kMist[] = { { 1.5, 0.52, drift * 0.6, grey ? 0.34 : 0.15 }, { 1.2, 0.36, drift, grey ? 0.46 : 0.17 } };   // far, near
+    const Mist kMist[] = { { 1.5, grey ? 0.52 : 0.36, drift * 0.6, grey ? 0.34 : 0.15 },   // far
+                           { 1.2, grey ? 0.36 : 0.25, drift, grey ? 0.46 : 0.17 } };       // near
     for (const Mist& m : kMist) {
         const double P = W * m.period, top = H * (1 - m.height);
         const int w = std::max(16, (int)std::lround(P * kFogScale)), h = std::max(16, (int)std::lround(H * m.height * kFogScale));
@@ -982,7 +984,7 @@ bool BuildFog(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep
         }
     }
     QueryPerformanceCounter(&t1);
-    Log(L"weatherfx: fog: veil + 2 layers of mist, drawn in %.0f ms, drift %.0f DIP/s", 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart,
+    Log(L"weatherfx: fog: %s2 layers of mist, drawn in %.0f ms, drift %.0f DIP/s", grey ? L"veil + " : L"", 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart,
         sign * drift);
     return true;
 }

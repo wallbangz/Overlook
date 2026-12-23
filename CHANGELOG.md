@@ -20,6 +20,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **More of the settings window moves.** What the mouse is on lights up and fades out again instead of snapping. The live preview's first picture fades in. **Check for updates** turns into a spinning ring while it checks. **Animation effects** off turns these off too; the button then says *Checking…*.
 
 ### Fixed
+- Fog no longer turns a dark wallpaper grey (weather effects, both styles). Above the mist, black stays black, which shows most on an OLED screen. Before, a faint pale layer lay over the whole screen; now only light wallpapers have it. The mist on dark wallpapers also lies about a third lower.
 - Weather effects: the desktop's mouse and keyboard no longer hitch for about 0.1 s when rain or a thunderstorm starts.
 - The weather icon and the weather effects change to night at sunset and to day at sunrise, to the minute. Before, they waited for the next weather reading, up to half an hour later.
 - The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
