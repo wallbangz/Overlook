@@ -101,7 +101,7 @@ double SkyUnit(int w, int h) { return std::min((double)w, h * 16.0 / 9) / 1920; 
 
 std::vector<SkySprite> PaintSoftSun(int w, int h, bool light, double gain) {
     const double u = SkyUnit(w, h);
-    const COLORREF c = light ? RGB(255, 244, 206) : RGB(255, 212, 142), core = Mix(c, RGB(255, 255, 255), light ? 0.35 : 0.3);
+    const COLORREF c = light ? RGB(255, 200, 92) : RGB(255, 212, 142), core = Mix(c, RGB(255, 255, 255), light ? 0.62 : 0.3);
     std::vector<SkySprite> out(2);
     for (SkySprite& s : out) {   // the beams, and the halo with the core over them
         const double R = (&s == &out[0] ? 280 : 500) * u;
@@ -123,14 +123,17 @@ std::vector<SkySprite> PaintSoftSun(int w, int h, bool light, double gain) {
     static constexpr Stop kBeam[] = { { 0, 0 }, { 0.17, 0.6 }, { 0.29, 1 }, { 0.55, 0.42 }, { 1, 0 } };
     static constexpr Stop kHalo[] = { { 0, 0.96 }, { 0.075, 0.9 }, { 0.105, 0.58 }, { 0.14, 0.36 }, { 0.24, 0.17 },
                                       { 0.42, 0.07 }, { 0.7, 0.018 }, { 1, 0 } };
-    const double beams = (light ? 0.22 : 0.075) * gain, halo = (light ? 1 : 0.88) * gain;
+    // Gold muddies a pale blue sky where it is thin: on a light wallpaper the halo stays close to the sun.
+    static constexpr Stop kLightHalo[] = { { 0, 0.96 }, { 0.075, 0.92 }, { 0.105, 0.6 }, { 0.14, 0.36 }, { 0.2, 0.17 },
+                                           { 0.3, 0.06 }, { 0.42, 0.015 }, { 0.55, 0 }, { 1, 0 } };
+    const double beams = (light ? 0.10 : 0.075) * gain, halo = (light ? 1 : 0.88) * gain;
     Round(out[0].pic, [&](double x, double y, double r) {
         const double at = (std::atan2(y, x) / (2 * kPi) + 0.5) * kEdges;
         const int k = std::min((int)at, kEdges - 1);
         return Dithered(std::min(beams * Along(kBeam, r), 1.0) * std::lerp(strength[k], strength[k + 1], at - k), c, rng);
     });
     Round(out[1].pic, [&](double, double, double r) {
-        return Dithered(std::min(halo * Along(kHalo, r), 1.0), Mix(core, c, std::clamp((r - 0.075) / 0.03, 0.0, 1.0)), rng);
+        return Dithered(std::min(halo * (light ? Along(kLightHalo, r) : Along(kHalo, r)), 1.0), Mix(core, c, std::clamp((r - 0.075) / 0.03, 0.0, 1.0)), rng);
     });
     return out;
 }
@@ -369,10 +372,10 @@ template <class F> std::vector<SkySprite> Stars(int w, int h, unsigned seed, F&&
     return out;
 }
 
-std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, double alpha, double phase, unsigned seed) {
+std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF starColor, double alpha, double phase, unsigned seed) {
     const double u = SkyUnit(w, h);
     std::vector<SkySprite> out = Stars(w, h, seed, [&](SkySprite& s, double r, double strength) {
-        s.pic = Flat(r + 2, 1, color, alpha * strength, 0, u, [&](double x, double y) { return std::hypot(x, y) - r; });
+        s.pic = Flat(r + 2, 1, starColor, alpha * strength, 0, u, [&](double x, double y) { return std::hypot(x, y) - r; });
     });
     SkySprite moon;
     moon.cx = w - kMoonX * u; moon.cy = kMoonY * u;

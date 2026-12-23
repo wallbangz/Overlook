@@ -491,7 +491,7 @@ bool CheckSky(std::wstring& report) {
         check(L"sun", w, h, PaintSoftSun(w, h, false, 2.5));
         for (const double phase : { 0.0, 0.2, 0.25, 0.4, 0.5, 0.75, 0.97 }) {
             check(L"moon", w, h, PaintSoftMoon(w, h, false, 2.5, phase, 1));
-            check(L"paper moon", w, h, PaintPaperMoon(w, h, fx, 0.7, phase, 1));
+            check(L"paper moon", w, h, PaintPaperMoon(w, h, fx, fx, 0.7, phase, 1));
         }
         check(L"paper sun", w, h, PaintPaperSun(w, h, true, 2.5));
         check(L"paper bolt", w, h, { PaintPaperBolt(u, fx) });
