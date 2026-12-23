@@ -604,7 +604,10 @@ private:
         // The GPU when there is one: 60 frames a second in software cost far more CPU than the
         // drawing itself (WARP clears and presents every pixel). WARP if not.
         constexpr D3D_FEATURE_LEVEL kLevels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
-        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, kLevels, 3,
+        // A frame is one small draw call: handing it to a worker thread of the driver's costs far more CPU than it saves
+        // (measured on NVIDIA: 7 to 9% of one core with that thread, 1 to 2% without). WARP keeps its threads: they do the drawing.
+        constexpr UINT kFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, kFlags, kLevels, 3,
                                        D3D11_SDK_VERSION, &d3d_, nullptr, nullptr);
         hw_ = SUCCEEDED(hr);
         if (!hw_) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, kLevels, 3,
