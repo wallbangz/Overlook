@@ -50,10 +50,8 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
                 continue;
             }
             const ClockGeometry& g = lay.g;
-            const double k = mon.dpi / 96.0;
             if (v == 1) s.verticalPos = (0.095 * monH + g.anchorY - g.ink.top) * 100.0 / PositionBase(monW, monH);   // date capitals at 9.5% of the height
-            const int cx = (int)lround(monW / 2.0 + s.horizontalOffset * k), cy = (int)lround(PositionBase(monW, monH) * s.verticalPos / 100.0);
-            const POINT pos{ cx - g.anchorX, cy - g.anchorY };   // px on the monitor
+            const POINT pos = DesktopPos({ 0, 0, monW, monH }, mon.dpi, s, g);   // px on the monitor
             RECT ink = g.ink;
             int darkState = -1;
             COLORREF color = s.color;

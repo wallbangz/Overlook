@@ -3,6 +3,7 @@
 // globals they all use. main.cpp owns these; the definitions are there.
 #include <windows.h>
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -138,6 +139,14 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
 // landscape screen, and its width on a portrait one, so the clock sits as far from the top as on a
 // landscape screen of the same size instead of almost twice as far down.
 inline int PositionBase(int monW, int monH) { return std::min(monW, monH); }
+
+// Where the desktop clock's bitmap goes on a monitor, screen px: the lines' centre on the monitor's (moved by
+// HorizontalOffset), and the middle of the date and time at VerticalPosition.
+inline POINT DesktopPos(const RECT& mon, double dpi, const Settings& s, const ClockGeometry& g) {
+    const int monW = mon.right - mon.left, monH = mon.bottom - mon.top;
+    return { mon.left + (LONG)std::lround(monW / 2.0 + s.horizontalOffset * dpi / 96.0) - g.anchorX,
+             mon.top + (LONG)std::lround(PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY };
+}
 
 // The text colour over the wallpaper, and the legibility boost (main.cpp has the details).
 void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark,

@@ -544,6 +544,97 @@ bool CheckSky(std::wstring& report) {
     return ok;
 }
 
+// Where the clock's ink lands on a screen: on every common resolution, landscape and portrait, at every scaling
+// Windows offers there, the lines are drawn as the clock draws them and placed by the clock's own DesktopPos.
+//  - each line's ink is centred on the screen: within kTol px, as in the centring test below;
+//  - nothing goes over the screen's edge, or over the bitmap's;
+//  - the lines keep their places: from the block's middle to each line's ink, top and bottom, is the same
+//    distance at every scaling. Baselines are on whole pixels and so is the block's middle: kRows px.
+bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
+    constexpr float kTol = 0.6f, kRows = 2.f;
+    static constexpr SIZE kScreens[] = {
+        { 1280, 720 }, { 1280, 800 }, { 1280, 1024 }, { 1366, 768 }, { 1440, 900 }, { 1536, 1024 }, { 1600, 900 }, { 1600, 1200 }, { 1680, 1050 },
+        { 1920, 1080 }, { 1920, 1200 }, { 2160, 1440 }, { 2256, 1504 }, { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 2880, 1800 },
+        { 2880, 1920 }, { 3000, 2000 }, { 3072, 1920 }, { 3200, 1800 }, { 3440, 1440 }, { 3840, 1080 }, { 3840, 1600 }, { 3840, 2160 },
+        { 3840, 2400 }, { 4500, 3000 }, { 5120, 1440 }, { 5120, 2160 }, { 5120, 2880 }, { 6016, 3384 }, { 7680, 2160 }, { 7680, 4320 },
+        { 1707, 961 },   // (a virtual machine's window: an odd width has no middle between two pixels, half a pixel is right)
+    };
+    static constexpr int kScales[] = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
+    struct Look { const wchar_t *date, *time; bool h24; double offset; int code; bool media; };
+    static constexpr Look kLooks[] = {
+        { L"Saturday, June 27", L"14:20", true, 0, 3, false },
+        { L"Friday, May 1", L"11:11", true, 0, 95, true },
+        { L"Wednesday, September 30", L"20:08", true, 0, 0, true },
+        { L"Tuesday, July 7", L"7:07 PM", false, 0, 71, false },
+        { L"Monday, November 11", L"01:47", true, -120, 61, true },   // (HorizontalOffset)
+    };
+    static constexpr struct { ClockRenderer::Line line; const wchar_t* name; } kLines[] = {
+        { ClockRenderer::kDateLine, L"date" }, { ClockRenderer::kTimeLine, L"time" },
+        { ClockRenderer::kWeatherLine, L"weather" }, { ClockRenderer::kMediaLine, L"now playing" },
+    };
+    std::wstring bad;
+    int n = 0, screens = 0, nBad = 0;
+    float worst = 0, worstRow = 0;
+    auto fail = [&](const std::wstring& what) { if (++nBad <= 20) bad += L"    FAIL  " + what + L"\r\n"; };
+    float rows[std::size(kLooks)][std::size(kLines)][2]{};   // top and bottom at 500%, DIPs
+    for (size_t at = std::size(kScales); at-- > 0;) {        // (from the finest)
+        const int scale = kScales[at];
+        const UINT dpi = 96 * scale / 100;
+        const float k = scale / 100.f;
+        for (size_t i = 0; i < std::size(kLooks); ++i) {
+            const Look& look = kLooks[i];
+            Settings s = base;
+            s.hour24 = look.h24; s.horizontalOffset = look.offset;
+            WeatherReading w;
+            w.valid = true; w.code = look.code; w.isDay = true; w.temp = 8; w.high = 11; w.low = -3;
+            w.fetchedUtc = ToFileTime(now);
+            std::wstring media;
+            if (look.media) media = std::wstring(1, icon::Music) + L" Bonobo \u2014 Kerala";
+            FrameLayout f;
+            const std::wstring name = Fmt(L"%s, %s at %d%%", look.date, look.time, scale);
+            if (!PrepareFitted(r, s, dpi, look.date, look.time, &w, now, false, f, nullptr, nullptr, media)) { fail(name + L": no layout"); continue; }
+            float off[std::size(kLines)]{};
+            RECT ink[std::size(kLines)]{}, all{ LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN };
+            for (size_t l = 0; l < std::size(kLines); ++l) {
+                if (kLines[l].line == ClockRenderer::kMediaLine && !look.media) continue;
+                if (!r.LineInkOffset(f, kLines[l].line, off[l], ~0u, &ink[l])) { fail(name + L": no " + kLines[l].name); continue; }
+                all = { std::min(all.left, ink[l].left), std::min(all.top, ink[l].top), std::max(all.right, ink[l].right), std::max(all.bottom, ink[l].bottom) };
+                const float edge[2] = { (float)(ink[l].top - f.g.anchorY) / k, (float)(ink[l].bottom - f.g.anchorY) / k };
+                for (int e = 0; e < 2; ++e) {
+                    if (at + 1 == std::size(kScales)) { rows[i][l][e] = edge[e]; continue; }
+                    const float moved = (edge[e] - rows[i][l][e]) * k;   // px
+                    if (std::fabs(moved) > std::fabs(worstRow)) worstRow = moved;
+                    if (std::fabs(moved) > kRows) fail(name + Fmt(L": the %s's %s is %+.1f px off its place", kLines[l].name, e ? L"bottom" : L"top", moved));
+                }
+            }
+            if (all.left <= 0 || all.top <= 0 || all.right >= f.g.width || all.bottom >= f.g.height) fail(name + L": a line reaches the bitmap's edge");
+            for (const SIZE& size : kScreens) {
+                if (std::min(size.cx, size.cy) < 600 * k) continue;   // Windows doesn't offer that much there
+                for (const bool portrait : { false, true }) {
+                    const int W = portrait ? size.cy : size.cx, H = portrait ? size.cx : size.cy;
+                    const RECT mon{ -W, 400, 0, 400 + H };   // (left of the main screen and a little lower: negative coordinates)
+                    const POINT pos = app::DesktopPos(mon, dpi, s, f.g);
+                    ++screens;
+                    for (size_t l = 0; l < std::size(kLines); ++l) {
+                        if (!ink[l].right) continue;
+                        const double middle = mon.left + W / 2.0 + look.offset * k;
+                        const float o = (float)(pos.x + f.g.anchorX + off[l] * k - middle);
+                        ++n;
+                        if (std::fabs(o) > std::fabs(worst) && W % 2 == 0) worst = o;
+                        if (std::fabs(o) > kTol + (W % 2 ? 0.5f : 0.f)) fail(name + Fmt(L" on %dx%d: the %s is %+.2f px off centre", W, H, kLines[l].name, o));
+                    }
+                    if (pos.x + all.left < mon.left || pos.x + all.right > mon.right || pos.y + all.top < mon.top || pos.y + all.bottom > mon.bottom)
+                        fail(name + Fmt(L" on %dx%d: a line goes over the screen's edge", W, H));
+                }
+            }
+        }
+    }
+    report += Fmt(L"Alignment on the screen: %d lines on %d screens (sizes x orientation x scaling x contents), worst %+.2f px off centre, "
+                  L"%+.1f px off its height%s\r\n", n, screens, worst, worstRow, nBad ? Fmt(L"  UNEXPECTED: %d", nBad).c_str() : L"  OK");
+    report += bad;
+    return nBad == 0;
+}
+
 }  // namespace
 
 int RunWeatherTest(const std::wstring& outDirArg) {
@@ -823,8 +914,10 @@ int RunWeatherTest(const std::wstring& outDirArg) {
                 checks.push_back(std::move(cm));
             }
         }
+        std::wstring placed;
+        if (!CheckAlignment(r, b.Defaults(), synthNow, placed)) rc = 1;
         std::wstring rep = Fmt(L"Centring self-test: each line's ink box against the centre line, in physical pixels (+ = right).\r\n"
-                               L"120 DPI = 125%% scaling, 192 DPI = 200%%. Over %.1f px = UNEXPECTED.\r\n\r\n", kTol);
+                               L"120 DPI = 125%% scaling, 192 DPI = 200%%. Over %.1f px = UNEXPECTED.\r\n\r\n", kTol) + placed;
         for (const Check& c : checks) {
             rep += Fmt(L"%s: %d checked, worst %+.2f (%s)%s", c.what.c_str(), c.n, c.worst, c.worstAt.c_str(), c.note.c_str());
             rep += c.bad ? Fmt(L"  UNEXPECTED: %d over %.1f:%s\r\n", c.bad, kTol, c.badList.c_str()) : std::wstring(L"  OK\r\n");

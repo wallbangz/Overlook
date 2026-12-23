@@ -176,8 +176,9 @@ public:
     // sits from the centre line, in DIPs (+ = right). Edges are estimated to a fraction of a
     // pixel from the coverage of the outermost columns.
     enum Line { kDateLine, kTimeLine, kWeatherLine, kMediaLine };
-    // timeMask (kTimeLine): which time characters count, e.g. only the colon.
-    bool LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask = ~0u);
+    // timeMask (kTimeLine): which time characters count, e.g. only the colon. box (optional): the ink's box, px
+    // in the bitmap.
+    bool LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask = ~0u, RECT* box = nullptr);
     // Step 1b, after Prepare: moves the date, weather and now-playing lines so their ink, not
     // their advance box, is centred (a leading icon or a trailing "°" otherwise pulls a line
     // aside). The time is trued up too: its ink, or with CentreOn=colon (or FixedDigits, when the

@@ -103,9 +103,8 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     const POINT d = noDrift ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s);
     POINT pos;
     if (_wcsicmp(s.screensaverPosition.c_str(), L"desktop") == 0) {
-        const double k = c.mon.dpi / 96.0;   // the preview's dpi is scaled down with it
-        pos = { c.mon.rc.left + (LONG)lround(monW / 2.0 + s.horizontalOffset * k) - g.anchorX + d.x,
-                c.mon.rc.top + (LONG)lround(PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY + d.y };
+        pos = DesktopPos(c.mon.rc, c.mon.dpi, s, g);   // (the preview's dpi is scaled down with it)
+        pos.x += d.x; pos.y += d.y;
     } else {
         pos = { c.mon.rc.left + monW / 2 - g.anchorX + d.x,
                 c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
@@ -299,8 +298,7 @@ bool PreviewForShot(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& o
     if (saver && _wcsicmp(s.screensaverPosition.c_str(), L"desktop") != 0)
         pos = { mrc.left + monW / 2 - g.anchorX, mrc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 };
     else
-        pos = { mrc.left + (LONG)lround(monW / 2.0 + s.horizontalOffset * dpi / 96.0) - g.anchorX,
-                mrc.top + (LONG)lround(PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY };
+        pos = DesktopPos(mrc, dpi, s, g);
     bool dark = false;
     if (!saver && !g_shotWallpaper.empty()) {   // dark text on a light picture, as Auto-contrast would
         RECT ink = g.ink;

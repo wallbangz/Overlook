@@ -840,12 +840,9 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     if (tx.mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
     const ClockGeometry& g = f.lay.g;
 
-    const double k = mon.dpi / 96.0;
-    const int monW = mon.rc.right - mon.rc.left, monH = mon.rc.bottom - mon.rc.top;
-    const int cx = mon.rc.left + (int)lround(monW / 2.0 + s.horizontalOffset * k);
-    const int cy = mon.rc.top + (int)lround(PositionBase(monW, monH) * s.verticalPos / 100.0);
     const POINT shift = PixelShift(s);
-    POINT pos{ cx - g.anchorX + shift.x, cy - g.anchorY + shift.y };   // screen px
+    POINT pos = DesktopPos(mon.rc, mon.dpi, s, g);   // screen px
+    pos.x += shift.x; pos.y += shift.y;
 
     RECT ink = g.ink;
     OffsetRect(&ink, pos.x, pos.y);

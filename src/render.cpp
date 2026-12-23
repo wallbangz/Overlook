@@ -1296,7 +1296,7 @@ bool ClockRenderer::Animate(HWND hwnd, const AnimLayer* layers, int count, doubl
     return true;
 }
 
-bool ClockRenderer::LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask) {
+bool ClockRenderer::LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask, RECT* box) {
     FrameLayout t = f;   // the line alone, opaque, without shadow
     t.shadow = false; t.guide = false; t.opacity = 100; t.mediaAlpha = 1; t.secondaryAlpha = 1;
     auto bmp = RenderFrame(t, RGB(255, 255, 255), false, line == kDateLine, line == kTimeLine ? timeMask : 0u,
@@ -1312,9 +1312,15 @@ bool ClockRenderer::LineInkOffset(const FrameLayout& f, Line line, float& offset
     D2D1_MAPPED_RECT mr{};
     if (FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mr))) return false;
     std::vector<BYTE> colMax(sz.width, 0);
+    int top = -1, bottom = -1;
     for (UINT y = 0; y < sz.height; ++y) {
         const BYTE* row = mr.bits + (size_t)y * mr.pitch;
-        for (UINT x = 0; x < sz.width; ++x) colMax[x] = std::max(colMax[x], row[x * 4 + 3]);
+        BYTE most = 0;
+        for (UINT x = 0; x < sz.width; ++x) {
+            colMax[x] = std::max(colMax[x], row[x * 4 + 3]);
+            most = std::max(most, row[x * 4 + 3]);
+        }
+        if (most) { if (top < 0) top = (int)y; bottom = (int)y; }
     }
     cpu->Unmap();
     int first = -1, last = -1;
@@ -1323,6 +1329,7 @@ bool ClockRenderer::LineInkOffset(const FrameLayout& f, Line line, float& offset
     // An outer column with partial coverage is taken as partly inked (vertical stems at the edges).
     const float left = first + 1.f - colMax[first] / 255.f, right = last + colMax[last] / 255.f;
     offsetDip = ((left + right) / 2.f - f.g.anchorX) * 96.f / f.dpi;
+    if (box) *box = { first, top, last + 1, bottom + 1 };
     return true;
 }
 
