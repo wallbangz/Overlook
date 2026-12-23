@@ -43,6 +43,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - Weather effects go on when the PC's clock is set back. Before, they stopped until the next weather reading, up to half an hour later.
 - Weather effects: running out of memory while clouds, a sun or a moon are painted no longer closes Overlook; the sky stays empty instead.
 - A new weather reading is saved with one write to the disk instead of 23.
+- Settings: a change is no longer lost, with a warning, when another program, such as a virus scanner, happens to have `Overlook.ini` open at that moment. Saving is tried again for up to half a second.
 
 ## [0.5.0] - 2026-12-23
 

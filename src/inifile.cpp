@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cwctype>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -362,6 +363,26 @@ bool ReadFileBytes(const std::wstring& path, std::vector<char>& out) {
     return ok;
 }
 
+// Moves the finished temp file into path's place. false: GetLastError says why.
+static bool PutInPlace(const std::wstring& tmp, const std::wstring& path) {
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        if (ReplaceFileW(path.c_str(), tmp.c_str(), nullptr, 0, nullptr, nullptr)) return true;
+        // ReplaceFileW can fail half way: with these two errors the new file was not moved
+        // into place, and with 1176 the original may already be gone. The temp file still
+        // holds the full new contents, so move it in rather than deleting it.
+        const DWORD e = GetLastError();
+        if (e != ERROR_UNABLE_TO_MOVE_REPLACEMENT && e != ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) return false;
+    }
+    return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+}
+
+// Whether e, from PutInPlace, may be gone in a moment: another program has the file open.
+static bool HeldOpen(DWORD e, const std::wstring& path) {
+    if (e == ERROR_SHARING_VIOLATION || e == ERROR_LOCK_VIOLATION || e == ERROR_UNABLE_TO_REMOVE_REPLACED) return true;
+    const DWORD a = GetFileAttributesW(path.c_str());
+    return e == ERROR_ACCESS_DENIED && (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_READONLY));
+}
+
 bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes) {
     const std::wstring tmp = path + L".tmp";
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -376,18 +397,14 @@ bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes) 
     ok = ok && FlushFileBuffers(h);
     ok = CloseHandle(h) && ok;
     if (ok) {
-        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            ok = ReplaceFileW(path.c_str(), tmp.c_str(), nullptr, 0, nullptr, nullptr) != FALSE;
-            if (!ok) {
-                // ReplaceFileW can fail half way: with these two errors the new file was not moved
-                // into place, and with 1176 the original may already be gone. The temp file still
-                // holds the full new contents, so move it in rather than deleting it.
-                const DWORD e = GetLastError();
-                if (e == ERROR_UNABLE_TO_MOVE_REPLACEMENT || e == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
-                    ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
-            }
-        } else
-            ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+        // A virus scanner or a search index may have opened a file that has just changed (the copy in
+        // BackupIniOnce is enough), for a few milliseconds: half a second in all, then it is given up.
+        ok = PutInPlace(tmp, path);
+        for (const DWORD wait : { 10, 20, 40, 80, 150, 200 }) {
+            if (ok || !HeldOpen(GetLastError(), path)) break;
+            Sleep(wait);
+            ok = PutInPlace(tmp, path);
+        }
     }
     if (!ok) DeleteFileW(tmp.c_str());
     return ok;
@@ -1195,6 +1212,30 @@ int RunIniTest(const std::wstring& dir) {
         r.Check(d.Load(path, &raw) && !d.Unread() && raw == after, "locked file: then Load works again and hands over its bytes (Undo changes)");
         IniDoc m;
         r.Check(!m.Load(dir + L"\\does-not-exist.ini") && !m.Unread(), "missing file: not taken for a locked one");
+    }
+
+    // A file another program can be reading for a moment, as a virus scanner does: the write waits for it, but not for ever.
+    {
+        const std::wstring path = dir + L"\\d-busy.ini";
+        WriteText(path, L"[Clock]\r\nTimeSize=77\r\n");
+        auto open = [&] { return CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr); };
+        HANDLE h = open();
+        r.Check(h != INVALID_HANDLE_VALUE, "busy file: held open by the test");
+        std::thread scanner([&] { Sleep(120); CloseHandle(h); });
+        const bool saved = SaveStringTo(path, L"Gap", L"31");
+        scanner.join();
+        const Settings s = LoadSettingsFrom(path);
+        r.Check(saved && s.timeSize == 77 && s.gap == 31, "busy file: saved as soon as it is free");
+        h = open();
+        const ULONGLONG t0 = GetTickCount64();
+        const bool kept = !SaveStringTo(path, L"Gap", L"32");
+        const ULONGLONG took = GetTickCount64() - t0;
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        r.Check(kept && took < 3000 && LoadSettingsFrom(path).gap == 31 && GetFileAttributesW((path + L".tmp").c_str()) == INVALID_FILE_ATTRIBUTES,
+                "busy file: given up after a while, with the file as it was");
+        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_READONLY);
+        r.Check(!SaveStringTo(path, L"Gap", L"32") && LoadSettingsFrom(path).gap == 31, "read-only file: not written over");
+        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
     }
 
     // (e) a non-ASCII value in each encoding Notepad saves: the clock (LoadSettingsFrom) and the
