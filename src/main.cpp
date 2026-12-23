@@ -1281,7 +1281,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             nid.hBalloonIcon = g_trayIcon;
             // The tag comes from GitHub: truncate, as swprintf_s would end the process on overflow (64 chars)
             wcsncpy_s(nid.szInfoTitle, UpdateStatusText(u).c_str(), _TRUNCATE);
-            wcscpy_s(nid.szInfo, L"Get it from the Overlook icon's menu, or from Settings > About.");
+            wcscpy_s(nid.szInfo, L"Get it from the Overlook icon's menu, or from Settings > General.");
             Shell_NotifyIconW(NIM_MODIFY, &nid);
         }
         SettingsWindowReloaded();
