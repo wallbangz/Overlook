@@ -118,6 +118,12 @@ public:
     bool Animate(HWND hwnd, const AnimLayer* layers, int count, double seconds, double textAlpha);
     void ReleaseTarget(HWND hwnd);   // before a target window goes away (nullptr = all)
 
+    // Everything in the window as one, for the screensaver's start: Conceal makes it fully see-through while
+    // it is drawn, Reveal fades it in over `seconds` (0: solid at once, and DWM's extra layer goes). They
+    // show at the next Commit(), so several windows change in the same frame. False = nothing changed.
+    bool Conceal(HWND hwnd);
+    bool Reveal(HWND hwnd, double seconds);
+
     // Weather effects (weatherfx.cpp) draw into a container visual that sits below the text in
     // the same window, with the same devices. keep: objects the effect must hold while it runs
     // (cleared with the layer). Changes show at the next Commit().
@@ -217,6 +223,8 @@ private:
         HWND hwnd = nullptr;
         ComPtr<IDCompositionTarget> target;
         ComPtr<IDCompositionVisual> root;       // holds fx (bottom) and visual (top)
+        ComPtr<IDCompositionEffectGroup> rootGroup;   // Conceal / Reveal: the opacity of all of it, else unused
+        ComPtr<IUnknown> rootFade;
         ComPtr<IDCompositionVisual> fx;         // weather effects
         std::vector<ComPtr<IUnknown>> fxKeep;
         bool fxShown = true;                    // fx is in the tree (SetFxShown)

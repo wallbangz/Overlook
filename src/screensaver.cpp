@@ -17,7 +17,8 @@ using namespace app;
 // to draw into the small preview in Screen Saver Settings, and /c (or nothing) to configure. It is
 // a process of its own next to a running clock: no single-instance mutex, no tray, no desktop host.
 // Each monitor gets a black, topmost window; the monitors in the Monitor= set show the clock in
-// their own settings, centred and drifting slowly (burn-in care for screens left on for hours).
+// their own settings, centred and drifting slowly (burn-in care for screens left on for hours). The windows
+// are drawn while still see-through and then fade in over the desktop (not with animation effects off).
 // Any key, click or real mouse move ends it. "On resume, display logon screen" is Windows' own.
 namespace app {
 
@@ -37,6 +38,7 @@ struct SaverState {
     bool settling = false;                          // from a display change until the clocks are built for it
     bool rebuild = false;                           // a window was made or removed since the clocks were built
     bool hadForeground = false;                     // before the display change
+    bool concealed = false;                         // the first pictures are being drawn: windows are see-through
     int recoverTries = 0;                           // SaverRecover: attempts so far
     int backdropTries = 0;                          // more looks at a wallpaper Explorer couldn't name yet
     // The weather (/s): fetched here when the clock isn't doing it.
@@ -51,6 +53,7 @@ const UINT_PTR kSaverDebugDriftTimer = 3;   // DebugMode: a drift step every few
 const ULONGLONG kSaverDebugStepSec = 5;
 const UINT_PTR kSaverDisplayTimer = 4;      // the displays have settled after a change
 const UINT_PTR kSaverRecoverTimer = 5;      // the composition couldn't be rebuilt yet: try again
+const UINT_PTR kSaverFadeTimer = 6;         // the fade-in at the start is over
 const UINT kSaverRecoverMs = 2000;
 const int kSaverRecoverTries = 30;
 const UINT kSaverDisplayMs = 500;           // (a monitor coming back sends several changes)
@@ -384,13 +387,38 @@ bool SaverForeground() {
     return w && GetWindowThreadProcessId(w, &pid) && pid == GetCurrentProcessId();
 }
 
-// A black topmost window over a monitor.
+// Tells a running clock to look again, so its effects pause underneath (and resume after).
+void SaverTellClock() {
+    if (HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, kSaverEventName)) { SetEvent(e); CloseHandle(e); }
+    else Log(L"screensaver: no clock watching for it (%lu)", GetLastError());   // none running, or no effects
+}
+
+// The first pictures are drawn: the windows fade in over the desktop, all in the same frame. With "On resume,
+// display logon screen" Windows runs the screensaver on a desktop of its own, which is black: it fades from that.
+void SaverFadeIn() {
+    g_saver.concealed = false;
+    bool fading = false;
+    for (HWND h : g_saver.windows) fading |= g_r.Reveal(h, kSaverFadeMs / 1000.0);
+    if (!fading) { SaverTellClock(); return; }
+    g_r.Commit();
+    SetTimer(g_saver.ctl, kSaverFadeTimer, kSaverFadeMs + 60, nullptr);
+}
+
+void SaverFadedIn() {
+    KillTimer(g_saver.ctl, kSaverFadeTimer);
+    for (HWND h : g_saver.windows) g_r.Reveal(h, 0);
+    g_r.Commit();
+    SaverTellClock();   // (not before: its rain is still seen through the fade)
+}
+
+// A topmost window over a monitor, black until something is drawn on it.
 HWND SaverWindow(const RECT& rc) {
     // No redirection bitmap (a full-screen GDI surface per monitor, ~33 MB at 4K, under the
     // composition one): the black is a composition layer too, shown before the window is.
     const int mw = rc.right - rc.left, mh = rc.bottom - rc.top;
     HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kSaverClass, L"Overlook",
                                 WS_POPUP, rc.left, rc.top, mw, mh, nullptr, nullptr, g_inst, nullptr);
+    if (hwnd && g_saver.concealed) g_r.Conceal(hwnd);   // (if it can't, the window is black at once)
     if (hwnd && !g_r.ShowSolid(hwnd, SIZE{ mw, mh }, RGB(0, 0, 0))) {   // then GDI's black, as before
         Log(L"screensaver: no composition black, using a redirected window");
         g_r.ReleaseTarget(hwnd);
@@ -599,6 +627,9 @@ LRESULT CALLBACK SaverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SaverRenderAll(true);
             if (g_r.DeviceLost()) SaverRecover();   // (noticed as the new minute was put on screen)
             SaverScheduleMinute();
+        } else if (wp == kSaverFadeTimer) {
+            SaverFadedIn();
+            if (g_r.DeviceLost()) SaverRecover();
         } else if (wp == kSaverRecoverTimer) {
             SaverRecover();
         }
@@ -714,6 +745,8 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         // window: those get no display changes.
         g_saver.ctl = CreateWindowExW(WS_EX_TOOLWINDOW, kSaverClass, L"Overlook", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, g_inst, nullptr);
         g_saver.virt = VirtualScreen();
+        BOOL anim = TRUE;
+        g_saver.concealed = !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || anim;
         if (g_saver.ctl) SaverCover();
         if (g_saver.windows.empty()) return 1;
         SetForegroundWindow(g_saver.windows.front());
@@ -723,12 +756,10 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     SaverScheduleMinute();
     if (g_s.debugMode && !g_saver.preview)
         SetTimer(g_saver.ctl, kSaverDebugDriftTimer, (UINT)kSaverDebugStepSec * 1000, nullptr);
-    // Tell a running clock to look again, so its effects pause underneath (and resume after).
-    auto tellClock = [] {
-        if (HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, kSaverEventName)) { SetEvent(e); CloseHandle(e); }
-        else Log(L"screensaver: no clock watching for it (%lu)", GetLastError());   // none running, or no effects
-    };
-    if (!g_saver.preview) tellClock();
+    if (!g_saver.preview) {
+        if (g_saver.concealed) SaverFadeIn(); else SaverTellClock();
+        if (g_r.DeviceLost()) SaverRecover();   // (else the windows could stay see-through)
+    }
     SaverWeather();
 
     MSG m;
@@ -740,7 +771,7 @@ int RunScreensaver(wchar_t mode, HWND parent) {
     for (auto& c : g_saver.clocks) g_r.ReleaseTarget(c->hwnd);
     for (HWND h : g_saver.windows) if (IsWindow(h)) DestroyWindow(h);
     g_saver.clocks.clear();
-    if (!g_saver.preview) tellClock();
+    if (!g_saver.preview) SaverTellClock();
     return 0;   // (COM stays up: g_r is released at exit, as with --demo)
 }
 

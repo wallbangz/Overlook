@@ -24,6 +24,7 @@ const wchar_t kSaverClass[] = L"OverlookSaver";   // the screensaver's windows (
 // Overlook.scr sets this event as it starts and ends: an idle start comes without a foreground change,
 // and on its own desktop the screensaver can't find the clock's window to post to it.
 const wchar_t kSaverEventName[] = L"Local\\Overlook.Screensaver";
+const UINT kSaverFadeMs = 600;   // its windows fade in over the desktop
 
 // On the controller window (g_ctl).
 enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,

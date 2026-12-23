@@ -971,6 +971,32 @@ void ClockRenderer::SetFxShown(HWND hwnd, bool shown, double fadeSeconds) {
     Commit();
 }
 
+bool ClockRenderer::Conceal(HWND hwnd) {
+    Target* t = EnsureTarget(hwnd);
+    ComPtr<IDCompositionEffectGroup> group;
+    if (!t || FAILED(dcomp_->CreateEffectGroup(&group)) || FAILED(group->SetOpacity(0.f)) ||
+        FAILED(t->root->SetEffect(group.Get())))
+        return false;
+    t->rootGroup = group;
+    return true;
+}
+
+bool ClockRenderer::Reveal(HWND hwnd, double seconds) {
+    for (Target& t : targets_) {
+        if (t.hwnd != hwnd || !t.rootGroup) continue;   // (a target made since, after a lost device, is solid)
+        ComPtr<IDCompositionAnimation> fade = seconds > 0 ? Ease(seconds, 0.f, 1.f) : nullptr;
+        if (fade && SUCCEEDED(t.rootGroup->SetOpacity(fade.Get()))) {
+            t.rootFade = fade;
+            return true;
+        }
+        t.root->SetEffect(nullptr);
+        t.rootGroup.Reset();
+        t.rootFade.Reset();
+        return true;
+    }
+    return false;
+}
+
 void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, int x, int y, float dpi) {
     Target* t = EnsureTarget(hwnd);
     if (!t) return;

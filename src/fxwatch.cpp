@@ -396,7 +396,11 @@ void CALLBACK FxWindowEvent(HWINEVENTHOOK, DWORD ev, HWND hwnd, LONG idObject, L
     if (idObject != OBJID_WINDOW || idChild != CHILDID_SELF || !hwnd || !g_ctl) return;
     if (ev == EVENT_OBJECT_LOCATIONCHANGE && GetAncestor(hwnd, GA_ROOT) != hwnd) return;   // top-level windows only
     if (ev == EVENT_SYSTEM_FOREGROUND) WatchForeground(hwnd);
-    SetTimer(g_ctl, TIMER_COVER, kCoverDebounceMs, nullptr);   // each event of a burst pushes it back
+    // Each event of a burst pushes it back. Overlook's own screensaver fades in over the desktop: the effects
+    // stay until it covers them (it also says when, with kSaverEventName).
+    wchar_t cls[32] = L"";
+    const bool saver = ev == EVENT_SYSTEM_FOREGROUND && GetClassNameW(hwnd, cls, 32) && wcscmp(cls, kSaverClass) == 0;
+    SetTimer(g_ctl, TIMER_COVER, saver ? 2 * kSaverFadeMs : kCoverDebounceMs, nullptr);
 }
 
 void ReadPowerStatus() {
