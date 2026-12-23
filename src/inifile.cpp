@@ -974,6 +974,14 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             CloseHandle(h);
             r.Check(!sw && text(p) == before, "profiles: no switch when the one in use can't be kept");
         }
+        {   // another program has Overlook.ini open: it can be read, but not replaced
+            const auto were = list();
+            HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            const bool done = SwitchProfile(p, L"Evening") || SwitchProfile(p, L"Evening") || NewProfile(p, L"Night 2") || NewProfile(p, L"Night 2");
+            CloseHandle(h);
+            r.Check(!done && text(p) == before && list() == were && inUse() == L"Default" && !ProfileHasFile(p, L"Default"),
+                    "profiles: tries that fail leave no extra ones behind");
+        }
         r.Check(RenameProfile(p, L"Night 10") && inUse() == L"Night 10" && list() == L"Evening|Night 10|", "profiles: renaming leaves no second one behind");
         r.Check(!RenameProfile(p, L"evening") && inUse() == L"Night 10", "profiles: renaming can't take another's name");
         r.Check(NewProfile(p, L"Night 2") && list() == L"Evening|Night 2|Night 10|", "profiles: listed in order, numbers as numbers");

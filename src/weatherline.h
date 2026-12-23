@@ -39,6 +39,10 @@ bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wst
 // Version info that changes the music ("(Live)", "(Remix)", "(Acoustic)") stays.
 std::wstring CleanTrackTitle(const std::wstring& title);
 
+// A title or an artist as the player gives it (a web page can set any text), fit for one line: line breaks and
+// other control characters become spaces, the renderer's own icon placeholders go, and a very long one is cut.
+std::wstring TrackText(const std::wstring& raw);
+
 // Moon phase 0..7 (0 new, 4 full) at nowUtc, as seen from the given hemisphere.
 int MoonPhaseIndex(ULONGLONG nowUtc, bool southern);
 // The same, not in steps: 0 new, 0.5 full, up to 1. Worked out from the date alone, 18 hours off at most.

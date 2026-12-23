@@ -37,6 +37,11 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
 - Security: DLLs that Windows' own components load while Overlook runs no longer come from Overlook's folder, where a planted file could have been picked up. The ones loaded at start already didn't. **Screen saver settings** opens Windows' `control.exe` by its full path.
 - Weather effects: the desktop's mouse and keyboard no longer hitch for a moment (0.1 to 0.5 s, depending on the PC and the screen) each time clouds are drawn anew. They are painted in the background, and the effect before them stays until they are ready.
+- Now playing: a track title or artist with line breaks in it stays on one line, and one over 200 characters is cut. Before, a player or web page that sent hundreds of lines could keep the clock from updating while it played.
+- Now playing: if Windows' media controls can't be reached after several tries, the next change of settings or displays tries again. Before, the line stayed away until **Now playing** was switched off and on, or Overlook restarted.
+- Weather effects go on when the PC's clock is set back. Before, they stopped until the next weather reading, up to half an hour later.
+- Weather effects: running out of memory while clouds, a sun or a moon are painted no longer closes Overlook; the sky stays empty instead.
+- A new weather reading is saved with one write to the disk instead of 23.
 
 ## [0.5.0] - 2026-12-23
 

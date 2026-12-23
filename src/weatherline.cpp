@@ -187,6 +187,24 @@ int MoonPhaseIndex(ULONGLONG nowUtc, bool southern) {
     return southern ? (8 - i) % 8 : i;
 }
 
+std::wstring TrackText(const std::wstring& raw) {
+    constexpr size_t kMax = 200;
+    std::wstring t;
+    for (wchar_t ch : raw) {
+        if (ch >= 0xE000 && ch <= 0xF8FF) continue;   // private use: would be taken for an icon
+        if (ch < 0x20 || (ch >= 0x7F && ch < 0xA0) || ch == 0x2028 || ch == 0x2029) ch = L' ';
+        if (ch == L' ' && (t.empty() || t.back() == L' ')) continue;
+        if (t.size() == kMax) {
+            if (t.back() >= 0xD800 && t.back() < 0xDC00) t.pop_back();   // not half a character
+            while (!t.empty() && t.back() == L' ') t.pop_back();
+            return t + L"\u2026";
+        }
+        t += ch;
+    }
+    if (!t.empty() && t.back() == L' ') t.pop_back();
+    return t;
+}
+
 std::wstring CleanTrackTitle(const std::wstring& title) {
     auto lower = [](std::wstring s) { for (auto& ch : s) ch = (wchar_t)towlower(ch); return s; };
     auto crowds = [&](const std::wstring& inside) {   // content of a bracketed group

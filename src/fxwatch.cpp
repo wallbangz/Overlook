@@ -102,7 +102,7 @@ bool FreshReading(WeatherReading& wr) {
     FILETIME now; GetSystemTimeAsFileTime(&now);
     const ULONGLONG n = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime,
                     f = ((ULONGLONG)wr.fetchedUtc.dwHighDateTime << 32) | wr.fetchedUtc.dwLowDateTime;
-    return n - f < 2ull * 3600 * 10000000;
+    return n < f || n - f < 2ull * 3600 * 10000000;   // (one "from the future": the PC's clock was set back)
 }
 
 // The reading the effects follow: false if there is none, or it is older than 2 hours (wr is then

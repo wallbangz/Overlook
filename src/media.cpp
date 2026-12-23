@@ -206,6 +206,7 @@ void Worker() {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
     } catch (...) {
         Log(L"media: no WinRT apartment");
+        g_workerAlive = false;
         return;
     }
     if (Connect()) {
@@ -231,7 +232,8 @@ void Worker() {
 } // namespace
 
 bool MediaWatchStart(HWND notify, UINT msg) {
-    if (g_started) return true;
+    if (g_started && g_workerAlive) return true;
+    MediaWatchStop();   // clears up after a worker that gave up by itself (does nothing if there was none)
     // A worker that MediaWatchStop gave up on is still stuck in a call: a second one would share
     // its state. Not now; the next settings reload or display change tries again.
     if (g_workerAlive) { Log(L"media: the previous watcher is still stuck"); return false; }

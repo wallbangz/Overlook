@@ -412,6 +412,13 @@ static bool SaveProfile(const std::wstring& ini, const std::wstring& name, const
     return WriteFileReplace(ProfileFile(ini, name), bytes);
 }
 
+// Saving over Overlook.ini failed: takes back the file SaveProfile just wrote for the profile in use, or each try would
+// leave one more profile. Only while Overlook.ini still holds what was put in that file.
+static void TakeBackProfile(const std::wstring& ini, const std::wstring& name, const std::vector<char>& bytes) {
+    std::vector<char> still;
+    if (!bytes.empty() && ReadFileBytes(ini, still) && still == bytes) DeleteFileW(ProfileFile(ini, name).c_str());
+}
+
 bool ValidProfileName(const std::wstring& name) {
     if (name.empty() || name.size() > kProfileNameMax || name != Trim(name) || name.back() == L'.') return false;
     for (wchar_t c : name) if (c < 32 || wcschr(L"\\/:*?\"<>|;", c)) return false;   // (; starts a comment in an ini)
@@ -479,7 +486,7 @@ bool SwitchProfile(const std::wstring& ini, const std::wstring& name) {
     CopyGeneral(now, next, nullptr);
     next.Set(kSection, L"Profile", name);
     if (!raw.empty() && !SaveProfile(ini, inUse, raw)) return false;
-    if (!next.Save(ini)) return false;
+    if (!next.Save(ini)) { TakeBackProfile(ini, inUse, raw); return false; }
     DeleteFileW(ProfileFile(ini, name).c_str());   // (if it stays, held by another program, it is listed as one more profile)
     return true;
 }
@@ -493,7 +500,9 @@ bool NewProfile(const std::wstring& ini, const std::wstring& name) {
     for (auto& n : ListProfiles(ini, inUse)) if (SameName(n, name)) return false;
     if (!raw.empty() && !SaveProfile(ini, inUse, raw)) return false;
     now.Set(kSection, L"Profile", name);
-    return now.Save(ini);
+    if (now.Save(ini)) return true;
+    TakeBackProfile(ini, inUse, raw);
+    return false;
 }
 
 bool RenameProfile(const std::wstring& ini, const std::wstring& name) {

@@ -17,7 +17,8 @@ struct NowPlaying {
 // to `notify` (wParam/lParam 0) whenever the current session, its track or its playback state
 // changes. Returns at once (the worker connects in the background, retrying while the media
 // service is slow to answer, e.g. right after logon); false only if the thread can't start.
-// Start and Stop may be called again (NowPlaying switched off and on).
+// Start and Stop may be called again (NowPlaying switched off and on); Start while it runs does
+// nothing, and starts it anew if it gave up because Windows' media controls couldn't be reached.
 bool MediaWatchStart(HWND notify, UINT msg);
 void MediaWatchStop();
 

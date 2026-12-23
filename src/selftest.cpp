@@ -619,6 +619,18 @@ int RunWeatherTest(const std::wstring& outDirArg) {
                               L"Lights (feat. Guest (Remix))", L"Lights (Live (feat. Guest))",
                               L"[feat. Only]" })
         report += L"    \"" + std::wstring(t) + L"\"  ->  \"" + CleanTrackTitle(t) + L"\"\r\n";
+    // A web page can set any title.
+    const std::wstring smiley = L"\xD83D\xDE00";   // one character, two halves
+    std::wstring smileys = L"a";
+    for (int i = 0; i < 150; ++i) smileys += smiley;
+    const std::wstring cut = TrackText(smileys);
+    const bool trackOk = TrackText(L"So What") == L"So What" && TrackText(L" one\r\n\ttwo\x2028three\x85 ") == L"one two three" &&
+                         TrackText(std::wstring(5000, L'\n')).empty() && TrackText(std::wstring(1, (wchar_t)0xE001) + L"x") == L"x" &&
+                         TrackText(std::wstring(200, L'x')) == std::wstring(200, L'x') &&
+                         TrackText(std::wstring(100000, L'x')) == std::wstring(200, L'x') + L"\u2026" &&
+                         cut == smileys.substr(0, 199) + L"\u2026";
+    report += trackOk ? L"PASS  one line, no control characters, at most 200 characters (TrackText)\r\n"
+                      : L"FAIL  one line, no control characters, at most 200 characters (TrackText)\r\n";
     report += L"\r\n";
     {
         const std::string u8 = "\xEF\xBB\xBF" + Utf8(report);
@@ -633,7 +645,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = repliesOk && effectsOk && skyOk ? 0 : 1;
+    int rc = repliesOk && effectsOk && skyOk && trackOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {

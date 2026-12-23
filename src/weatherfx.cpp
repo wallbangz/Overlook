@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <new>
 #include <thread>
 #include <vector>
 
@@ -211,16 +212,25 @@ struct SkyScene {
 };
 
 // Calls paint(i) for i in [0, n) on up to eight threads. background: they give way to everything else.
+// Throws bad_alloc if any of them ran out of memory (an exception that left a helper would end the clock).
 template <class F> void PaintAll(size_t n, bool background, F&& paint) {
     std::atomic<size_t> next{ 0 };
+    std::atomic<bool> failed{ false };
     auto work = [&] {
         if (background) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        for (size_t i; (i = next++) < n;) paint(i);
+        try {
+            for (size_t i; !failed && (i = next++) < n;) paint(i);
+        } catch (const std::exception&) { failed = true; }
     };
-    std::vector<std::jthread> helpers;
-    for (unsigned i = std::clamp(std::thread::hardware_concurrency(), 1u, 8u); i > 1; --i) helpers.emplace_back(work);
-    work();
-}   // (the helpers are joined here)
+    {
+        std::vector<std::jthread> helpers;
+        try {
+            for (unsigned i = std::clamp(std::thread::hardware_concurrency(), 1u, 8u); i > 1; --i) helpers.emplace_back(work);
+        } catch (const std::exception&) {}   // no more threads: those there are do it all
+        work();
+    }   // (the helpers are joined here)
+    if (failed) throw std::bad_alloc();
+}
 
 void PaintSmoothClouds(const Params& p, bool background, SkyScene* scene) {
     scene->clouds = LayOutClouds(p.width, p.height, CloudPeriod(p), p.density, scene->rng);
@@ -278,8 +288,9 @@ void PaintClearSky(const Params& p, SkyScene* scene) {
     }
 }
 
-// Slow, and touches nothing shared: runs on any thread. background: gives way to everything else.
-std::shared_ptr<const SkyScene> PaintSky(const Params& p, bool background) {
+const std::shared_ptr<const SkyScene> g_emptySky = std::make_shared<SkyScene>();   // made at the start: there may be no memory later
+
+std::shared_ptr<const SkyScene> PaintSkyNow(const Params& p, bool background) {
     auto scene = std::make_shared<SkyScene>();
     scene->rng = Rng(p.seed);
     LARGE_INTEGER f, t0, t1;
@@ -295,6 +306,17 @@ std::shared_ptr<const SkyScene> PaintSky(const Params& p, bool background) {
     QueryPerformanceCounter(&t1);
     scene->ms = 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart;
     return scene;
+}
+
+// Slow, and touches nothing shared: runs on any thread. background: gives way to everything else.
+// Without the memory for it the sky is empty, until the effect changes: that must not end the clock.
+std::shared_ptr<const SkyScene> PaintSky(const Params& p, bool background) {
+    try {
+        return PaintSkyNow(p, background);
+    } catch (const std::exception&) {
+        Log(L"weatherfx: sky: out of memory");
+        return g_emptySky;
+    }
 }
 
 // ---- The painting thread (PaintInBackground): it runs while there is a sky to paint, then ends. ----

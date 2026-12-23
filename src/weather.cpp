@@ -176,27 +176,34 @@ void SaveCachedReading(const std::wstring& city, const WeatherRequest& req, cons
     ULARGE_INTEGER u;
     u.LowPart = r.fetchedUtc.dwLowDateTime;
     u.HighPart = r.fetchedUtc.dwHighDateTime;
-    IniSet(path, L"Reading", L"City", city);
-    IniSet(path, L"Reading", L"Place", r.place);
-    IniSet(path, L"Reading", L"Temp", NumToW(r.temp));
-    IniSet(path, L"Reading", L"High", NumToW(r.high));
-    IniSet(path, L"Reading", L"Low", NumToW(r.low));
-    IniSet(path, L"Reading", L"Code", NumToW((long long)r.code));
-    IniSet(path, L"Reading", L"IsDay", r.isDay ? L"1" : L"0");
-    IniSet(path, L"Reading", L"RainChance", NumToW((long long)r.rainChance));
-    IniSet(path, L"Reading", L"RainAtUtc", NumToW((long long)r.rainAtUtc));
-    IniSet(path, L"Reading", L"UtcOffset", NumToW((long long)r.utcOffset));
-    IniSet(path, L"Reading", L"Latitude", NumToW(r.latitude, 4));
-    IniSet(path, L"Reading", L"UvIndex", NumToW(r.uvIndex));
-    IniSet(path, L"Reading", L"EuAqi", NumToW((long long)r.euAqi));
-    IniSet(path, L"Reading", L"UsAqi", NumToW((long long)r.usAqi));
-    IniSet(path, L"Reading", L"Apparent", r.hasApparent ? NumToW(r.apparent) : L"");
-    IniSet(path, L"Reading", L"WindSpeed", r.hasWind ? NumToW(r.windSpeed) : L"");
-    IniSet(path, L"Reading", L"WindDir", r.hasWind ? NumToW((long long)r.windDir) : L"");
+    // The whole section at once: one write to the disk, and a reader never sees half of a reading.
+    std::wstring all;
+    auto add = [&all](const std::wstring& key, const std::wstring& v) {
+        all += key + L"=" + v.c_str();   // (c_str: up to a NUL, which would end the line)
+        all += L'\0';
+    };
+    add(L"City", city);
+    add(L"Place", r.place);
+    add(L"Temp", NumToW(r.temp));
+    add(L"High", NumToW(r.high));
+    add(L"Low", NumToW(r.low));
+    add(L"Code", NumToW((long long)r.code));
+    add(L"IsDay", r.isDay ? L"1" : L"0");
+    add(L"RainChance", NumToW((long long)r.rainChance));
+    add(L"RainAtUtc", NumToW((long long)r.rainAtUtc));
+    add(L"UtcOffset", NumToW((long long)r.utcOffset));
+    add(L"Latitude", NumToW(r.latitude, 4));
+    add(L"UvIndex", NumToW(r.uvIndex));
+    add(L"EuAqi", NumToW((long long)r.euAqi));
+    add(L"UsAqi", NumToW((long long)r.usAqi));
+    add(L"Apparent", r.hasApparent ? NumToW(r.apparent) : L"");
+    add(L"WindSpeed", r.hasWind ? NumToW(r.windSpeed) : L"");
+    add(L"WindDir", r.hasWind ? NumToW((long long)r.windDir) : L"");
     for (int e = 0; e < 4; ++e)
-        IniSet(path, L"Reading", (L"SunUtc" + std::to_wstring(e)).c_str(), NumToW((long long)r.sunUtc[e]));
-    IniSet(path, L"Reading", L"Fahrenheit", req.fahrenheit ? L"1" : L"0");
-    IniSet(path, L"Reading", L"FetchedUtc", NumToW((long long)u.QuadPart));
+        add(L"SunUtc" + std::to_wstring(e), NumToW((long long)r.sunUtc[e]));
+    add(L"Fahrenheit", req.fahrenheit ? L"1" : L"0");
+    add(L"FetchedUtc", NumToW((long long)u.QuadPart));
+    WritePrivateProfileSectionW(L"Reading", all.c_str(), path.c_str());
 }
 
 // ---------------------------------------------------------------- geocoding
@@ -536,7 +543,7 @@ bool WeatherLatest(const std::wstring& city, WeatherReading& out) {
 
 bool WeatherReloadCache(const std::wstring& city) {
     auto ticks = [](const FILETIME& ft) { return (long long)((ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime); };
-    // The stamp first: it is written last (SaveCachedReading), so once it is new the rest is too.
+    // The stamp first: once it is new the rest is too (SaveCachedReading writes them together).
     long long stamp = 0, have = 0;
     if (!WToInt(IniGet(CachePath(), L"Reading", L"FetchedUtc"), stamp) || stamp <= 0) return false;
     {

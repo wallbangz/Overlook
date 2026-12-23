@@ -157,9 +157,10 @@ bool g_mediaOn;   // the media watcher runs (some shown clock has NowPlaying=1)
 void UpdateMediaWatch() {
     MediaSetApps(g_s.nowPlayingApps);
     const bool want = AnyClockWants(&Settings::nowPlaying);
-    if (want && !g_mediaOn) {
-        g_mediaOn = MediaWatchStart(g_ctl, WM_APP_MEDIA);
-        Log(L"media: watcher %s", g_mediaOn ? L"started" : L"could not start");
+    if (want) {
+        const bool was = g_mediaOn;
+        g_mediaOn = MediaWatchStart(g_ctl, WM_APP_MEDIA);   // (also when it was on: it may have given up)
+        if (!was || !g_mediaOn) Log(L"media: watcher %s", g_mediaOn ? L"started" : L"could not start");
     } else if (!want && g_mediaOn) {
         MediaWatchStop();
         g_mediaOn = false;
@@ -175,9 +176,7 @@ std::wstring MediaText(const Settings& s, bool* paused) {
     if (!g_mediaOn || !s.nowPlaying || !MediaLatest(np) || !np.active) return L"";
     if (!np.playing && GetTickCount64() - np.statusSince >= (ULONGLONG)(s.nowPlayingLinger * 1000.0)) return L"";
     *paused = !np.playing;
-    // Private-use characters would be taken for the renderer's own icon placeholders.
-    auto clean = [](std::wstring v) { std::erase_if(v, [](wchar_t ch) { return ch >= 0xE000 && ch <= 0xF8FF; }); return v; };
-    const std::wstring title = clean(CleanTrackTitle(np.title)), artist = clean(np.artist);   // title without "(feat. ...)" etc.
+    const std::wstring title = CleanTrackTitle(TrackText(np.title)), artist = TrackText(np.artist);   // title without "(feat. ...)" etc.
     if (title.empty()) return L"";
     std::wstring t(1, icon::Music);
     t += L"\u2002";
