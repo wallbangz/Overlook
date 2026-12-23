@@ -8,18 +8,17 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 ## Features
 
-- **A lock-screen look, on the desktop**: the date over a large time, centred on each monitor, a style that began with the macOS lock screen.
-- **Matches your wallpaper**: light or dark text chosen automatically, tinted toward the wallpaper's colour, and updated when the wallpaper or slideshow changes. On a busy wallpaper, such as bright sky through leaves, the shadow and the smaller lines get stronger so everything stays readable.
-- **Smooth minute changes**: digits that stay slide into place and new ones fade in, at your display's refresh rate.
-- **Weather**: temperature and high/low, plus extras only when they matter (feels-like, wind, rain, UV, air quality, sunrise or sunset). No account or API key.
-- **Weather effects** (new in 0.4, off by default): soft clouds, fog, drizzle, rain, sleet, hail, thunderstorms with lightning and snow drift over the wallpaper, below the clock and icons, following the current weather and the wind, fainter and bluer at night. Two styles: **Smooth**, or **Paper**, with flat cut-out shapes. Clear days can have a sun, and clear nights a moon. Or pick one effect to keep. Windows animates them, so Overlook itself uses almost no CPU while they run (what falls, rain, snow and hail, is drawn by Overlook on the GPU, for a few percent of one core, up to about 9% for snow), and they pause behind maximised or full-screen windows and in Energy Saver, and on battery or over Remote Desktop unless you let them run there.
-- **A settings window that fits Windows 11**: Mica backdrop, light and dark, page transitions like Windows' own Settings, a live preview of the clock over your wallpaper, and links to Windows' own related settings.
+- **A lock-screen look, on the desktop**: the date over a large time, centred on each monitor, a style that began with the macOS lock screen. Digits slide and fade as the minute changes.
+- **Matches your wallpaper**: light or dark text, tinted toward the wallpaper's colour, updated when the wallpaper or slideshow changes. On a busy wallpaper the shadow and the smaller lines get stronger so everything stays readable.
+- **Weather**: temperature and high/low, plus extras only when they matter (rain, feels-like, wind, UV, air quality, sunrise or sunset). No account or API key: just type your city.
+- **Weather effects** (off by default): clouds, fog, drizzle, rain, sleet, hail, snow and thunderstorms drift over the wallpaper, below the clock and icons, following the real weather and wind. Clear days can have a sun, and clear nights a moon. Two styles: **Smooth**, or **Paper**, with flat cut-out shapes. Or pick one effect to keep. They pause behind maximised windows and, unless you say otherwise, on battery.
+- **Screensaver**: the same clock on a black screen or your darkened wallpaper, drifting slowly to spare OLED screens, with the weather and what's playing.
 - **Now playing**: the artist and track from Spotify and other music apps, dimmed while paused.
 - **Several monitors**: a clock on each, with its own settings, sharp at any display scaling.
 - **OLED care**: an optional slow pixel shift and night dimming.
-- **Screensaver**: the same clock on a black screen or your darkened wallpaper, centred and drifting slowly up, down and sideways (or only up and down, or still). Windows can lock the PC when it ends.
-- **Update notices**: once a day it asks GitHub whether a newer release is out, and offers it in the tray menu and on the General page, with the download's SHA-256 so you can check it. It never downloads or installs anything by itself.
-- **Light**: one small exe with no installer. Over an hour it averages about 0.2 s of CPU per minute (under 0.4% of one core) and sleeps in between. It hands its memory back after each minute change, so Task Manager usually shows under 2 MB. The animation runs in Windows' compositor, and the clock pauses while the screen is off or locked.
+- **Profiles**: keep several setups, such as one for work and a dimmer one for the evening, and switch from the tray menu.
+- **A settings window that fits Windows 11**: light and dark, with a live preview of the clock over your wallpaper.
+- **Light**: one small exe with no installer. It sleeps between minute changes and pauses while the screen is off or locked.
 
 | The minute changes | The wallpaper changes |
 |---|---|
@@ -29,7 +28,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 ![The weather line changing through a day: clear; hot with UV 9 and poor air; 70% rain at 16:00; windy with feels-like; sunset at 21:05; a clear night with the moon](docs/demo-weather.gif)
 
-**Weather effects**: turn them on under Settings › Weather. They follow the real weather, or show one effect of your choice.
+**Weather effects**: turn them on under Settings › Weather.
 
 <table>
 <tr><th>Rain</th><th>Snow</th><th>Thunderstorm</th></tr>
@@ -44,40 +43,39 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 1. Download `Overlook.zip` from [Releases](../../releases) and unzip it to a folder you'll keep, e.g. `%LOCALAPPDATA%\Overlook`. What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 2. Run `Overlook.exe`. It isn't code-signed yet, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
-3. To start it with Windows, turn on **Start with Windows** in Settings › General.
-4. Optional, the screensaver: open Settings > Screensaver and press **Use as screensaver…**. It copies `Overlook.exe` to `Overlook.scr` in the same folder (or in `%APPDATA%\Overlook` if that folder is read-only) and opens Screen Saver Settings with Overlook selected; press OK there. (By hand: copy it yourself, right-click `Overlook.scr` and choose **Install**.) The copy is refreshed when the clock starts, so updates reach it. It uses the clock's settings. To have Windows lock the PC when the screensaver ends, tick **On resume, display logon screen** in Screen Saver Settings.
+3. Right-click the tray icon and choose **Settings…**. Type your city on the **Weather** page to get the weather, and turn on **Start with Windows** on the **General** page if you want it.
 
-Needs Windows 11 (x64). To remove it, choose **Exit** in the tray menu and delete the folder.
+Needs Windows 11 (x64).
+
+**Screensaver** (optional): in Settings › Screensaver press **Use as screensaver…**, then **OK** in the Windows dialog that opens. Tick **On resume, display logon screen** there if Windows should lock the PC when it ends.
+
+**Updating**: Overlook checks GitHub once a day and tells you in the tray menu when a new version is out. It never installs anything by itself: download the new zip, choose **Exit** in the tray menu, unzip it over the old files and run `Overlook.exe` again. The General page shows the zip's SHA-256 if you want to check the download. Your settings are kept, and the screensaver is updated too.
+
+**Removing**: turn off **Start with Windows**, pick another screensaver in Windows if you used Overlook's, choose **Exit** in the tray menu and delete the folder (and `%APPDATA%\Overlook`, if there is one).
 
 ## Settings
 
 Right-click the tray icon and choose **Settings…**. Every change shows on the clock straight away.
 
-![The settings window on its Look page: vertical position, time and date size, text colour, auto-contrast, tint and opacity](docs/settings.png)
+![The settings window on its Look page: a live preview of the clock on a wallpaper, then vertical position, time and date size, and text colour](docs/settings.png)
 
 | Page | What you can change |
 |---|---|
-| **Clock** | 24-hour or 12-hour time with AM/PM, leading zero, fixed-width digits (the time keeps still, its colon in the middle), date format and language (with a preview of today), the minute transition |
-| **Look** | A live preview of the clock over the monitor's wallpaper, vertical position, time and date size, text colour, auto-contrast (dark text on bright wallpapers), tint, opacity, the weather and now-playing lines' opacity, shadow, adapting to busy wallpapers, night dimming and its opacity, pixel shift for OLED screens |
-| **Weather** | Your city and °C or °F. **Show the weather line** opens its own page (**Weather › Weather line**): on or off, and the extras: chance of rain, feels like, wind, UV, air quality, sunrise and sunset. **Weather effects** opens its own page (**Weather › Effects**): on or off, the real weather or one effect of your choice (the clock then says so under its text), the style (Smooth or Paper), a sun on clear days and a moon on clear nights, opacity, lightning, running on battery or over Remote Desktop |
-| **Now playing** | The now-playing line on or off, which apps it listens to, how long it stays after you pause |
-| **Screensaver** | A preview, the background (black, or the wallpaper darkened, and how much), where the clock sits (centred, or as on the desktop), how it moves (up, down and sideways, only up and down, or still) and how often, whether monitors with a hidden desktop clock show it, and a **Use as screensaver…** button that installs it |
-| **General** | The same on every monitor: **profiles**, which monitors show a clock, Start with Windows, checking for updates (once a day, or now), a button to get the latest release and its SHA-256 to check the download, a diagnostic log for bug reports, and **Restore default settings** |
-| **About** | Version, links to the source and issues, credits |
+| **Clock** | 24-hour or 12-hour time, leading zero, fixed-width digits (the time keeps still as digits change), date format and language, the minute transition |
+| **Look** | Position, time and date size, text colour, tint, opacity, shadow, night dimming, pixel shift |
+| **Weather** | Your city, °C or °F, which extras the weather line shows, and the weather effects and their style |
+| **Now playing** | On or off, which apps it listens to, how long it stays after you pause |
+| **Screensaver** | Black or your wallpaper, where the clock sits, how it moves |
+| **General** | Profiles, which monitors show a clock, Start with Windows, updates, a diagnostic log for bug reports, **Restore default settings** |
+| **About** | Version, links, credits |
 
-- **One monitor at a time:** pick a monitor under **Settings for** to give it its own values (app-wide settings, such as the weather city, stay shared and can be changed from any monitor). A setting a monitor overrides gets a dot, and a line under its card with **Reset**; under *All monitors* the window tells you which monitor keeps its own value (**Use for all** removes those).
-- **Undo changes** puts everything back as it was when you opened the window. **Restore default settings**, on the General page, puts everything back as on first install, and keeps your settings as a profile first.
-- **Profiles**, on the General page, keep several setups, such as one for work and a dimmer one for the evening. Switch between them there or from the tray menu; changes are saved in the one in use.
-- **Cards that open:** the less used settings are inside the card they belong to: click its chevron. The links after **In Windows:** at the bottom of a page open Windows' own pages (background, colours, display, screen saver, power). In **Weather › Weather line** and **Weather › Effects**, go back with the title, Alt+Left, Backspace, Esc or the mouse back button.
-- It uses the Mica backdrop on Windows 11, follows Windows' light and dark mode and high contrast, works from the keyboard, and works with screen readers.
+- **One monitor at a time:** pick a monitor under **Settings for** to give it its own values. **Reset** under a setting removes that monitor's value.
+- **Undo changes** puts everything back as it was when you opened the window. **Restore default settings** puts everything back as on first install, and keeps your settings as a profile first.
+- **Profiles** keep several setups. Changes are saved in the one in use.
+- **Cards that open:** the less used settings are inside the card they belong to: click its chevron.
+- It works from the keyboard and with screen readers, and follows Windows' light and dark mode and high contrast.
 
-Everything is stored in `Overlook.ini` next to the exe (or in `%APPDATA%\Overlook` if that folder is read-only, such as under Program Files; then edit the copy there, as Settings › General shows). The window edits it in place and keeps your comments. For the less common settings (gaps, letter spacing, shadow detail, thresholds, OpenType features), choose **More settings in Overlook.ini** in the settings window; changes apply as soon as you save. Any setting can be different on one monitor:
-
-```ini
-[Monitor primary]
-VerticalPosition=30
-ShowWeather=0
-```
+Everything is stored in `Overlook.ini` next to the exe (or in `%APPDATA%\Overlook` if that folder is read-only). For the less common settings, choose **More settings in Overlook.ini** in the settings window; changes apply as soon as you save.
 
 Every setting is explained in the file itself and in [docs/DETAILS.md](docs/DETAILS.md).
 
@@ -91,20 +89,17 @@ Overlook has only been tested on a few setups so far, so reports from yours are 
 
 ## How it works
 
-- It's a window inside the Windows desktop itself, between the wallpaper and the icons. So it never covers your apps, and it shows when you press Win+D.
-- Text is drawn with Direct2D and DirectWrite, using the Inter typeface built into the exe. The minute animation runs in the Windows compositor, so the app does no work while it plays.
-- The text colour comes from the part of the wallpaper behind the clock.
-- Each line is centred by its visible outline rather than by font measurements. A built-in self-test checks every minute of the day and every date of a year.
+- It's a window inside the Windows desktop itself, between the wallpaper and the icons, so it never covers your apps, and it shows when you press Win+D.
+- The clock is drawn once a minute, and Windows animates the change. Weather effects are drawn once and moved by Windows too, except what falls: rain, snow and hail cost a few percent of one CPU core, up to about 9% for snow.
 - Weather comes from [Open-Meteo](https://open-meteo.com) every 30 minutes. Only your city name (once) and its coordinates are sent.
-- The update check sends one anonymous request a day to GitHub's API (`api.github.com`), with a generic user agent and nothing about you or your PC. Turn it off on the General page.
-- Weather effects are drawn once as soft shapes and animated by the Windows compositor, the same way as the minute change (rain's streaks are drawn by Overlook itself, 60 times a second at half resolution). They sit on the desktop layer under the clock, so they never cover your apps.
-- Now playing listens to Windows' media controls, the same source as the volume flyout, with no polling.
+- The update check sends one anonymous request a day to GitHub, with nothing about you or your PC. Turn it off on the General page.
+- Now playing listens to Windows' media controls, the same source as the volume flyout.
 
 More detail: [docs/DETAILS.md](docs/DETAILS.md).
 
 ## Build
 
-Run `build.cmd`. It needs Visual Studio 2022 or later (any edition, or the Build Tools) with **Desktop development with C++**, and finds it by itself. The output is `bin\Overlook.exe`. GitHub Actions builds every push, runs `--ini-test`, `--update-test` and `--weather-test` (a failure fails the build; the reports are kept as the `selftest` artifact), and attaches a zip to each `v*` release.
+Run `build.cmd`. It needs Visual Studio 2022 or later (any edition, or the Build Tools) with **Desktop development with C++**, and finds it by itself. The output is `bin\Overlook.exe`. GitHub Actions builds and self-tests every pull request and every push to `main`, and attaches a zip to each release.
 
 ## Credits and licence
 

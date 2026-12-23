@@ -20,7 +20,6 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ### Fixed
 - Weather effects: the desktop's mouse and keyboard no longer hitch for about 0.1 s when rain or a thunderstorm starts.
 - The weather icon and the weather effects change to night at sunset and to day at sunrise, to the minute. Before, they waited for the next weather reading, up to half an hour later.
-- Overlook could crash when its settings window was closed while a screen reader, or another program that uses UI Automation, was reading it.
 - The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
 - Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.
 - Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
@@ -36,6 +35,45 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
 - Security: DLLs that Windows' own components load while Overlook runs no longer come from Overlook's folder, where a planted file could have been picked up. The ones loaded at start already didn't. **Screen saver settings** opens Windows' `control.exe` by its full path.
 - Weather effects: the desktop's mouse and keyboard no longer hitch for a moment (0.1 to 0.5 s, depending on the PC and the screen) each time clouds are drawn anew. They are painted in the background, and the effect before them stays until they are ready.
+
+## [0.5.0] - 2026-12-23
+
+A screensaver, a restyled settings window, and weather effects that look better and cost less. Existing `Overlook.ini` files keep working, and nothing new turns itself on; only a clock on a portrait monitor moves (see Fixed). The beta sections below list each step in detail.
+
+### Added
+- **Screensaver** (Settings › Screensaver › **Use as screensaver…**): your clock with the weather line and now playing, on a black screen or on each monitor's own wallpaper, darkened. It drifts slowly to spare OLED screens, and any key, click or mouse move ends it. Tick **On resume, display logon screen** in Windows' Screen Saver Settings to have the PC lock when it ends.
+  - The page also sets how much the wallpaper is darkened, where the clock sits, how it moves and how often, and whether monitors with a hidden desktop clock show it.
+  - It is a copy of `Overlook.exe` named `Overlook.scr`, kept in the settings folder and refreshed after an update, so it also works when Overlook is under `C:\Program Files`. (#7, thanks @tjsuominen)
+- **Fixed-width digits** (`FixedDigits`, off by default; Settings › Clock): every digit of the time takes the same width, so the time no longer shifts sideways as digits change, and the colon of a time like 07:05 stays exactly under the middle of the date.
+- `Overlook.exe --settings-shot <folder>` renders every page of the settings window to PNGs, with made-up content (for checking and for the docs).
+
+### Changed
+- **The settings window has a new look**: Windows 11's Mica backdrop, an icon on each card, cards that open to show the settings that depend on them, and pages that slide in as in Windows' own Settings. Look and Screensaver start with a live preview of the clock over your wallpaper. The weather line and the weather effects each have a page of their own under Weather, and **Related settings** cards open Windows' own pages.
+- **Clouds and fog look like the real thing.** Clouds, also those over rain, snow and storms, are soft cumulus with frayed outlines, bright tops and grey bases instead of overlapping discs. Fog is two wispy layers of mist that drift at different speeds.
+- **Weather effects use much less GPU.** Each cloud is one picture instead of dozens of discs. Rain is drawn 60 times a second as one layer instead of three moved at the display's refresh rate, which saved about 5 W on a 240 Hz monitor; it costs a few percent of one CPU core while it rains, and the streaks look a little softer. Behind a maximised window an effect is kept and fades back in, instead of being built again.
+- **A forced effect says so.** While Weather › Effects › Effect is set to one effect instead of the real weather, the clock shows a small label under its text, such as THUNDERSTORM FORCED. On the hidden Debug page, **Simulate weather** now wins over it.
+- **The tray menu is shorter**: Hide clocks and the monitor checkboxes, Settings…, Refresh weather and Exit, drawn in the Windows 11 style. **Start with Windows**, **Open folder** and the settings file are in the settings window, and **Reload settings** is gone, because saved edits already apply by themselves.
+- The clock reads the wallpaper on a thread of its own. Before, decoding a large picture (0.1 to 0.2 s for an 8K one) or a slow answer from Explorer could hold up the desktop's mouse and keyboard for that long.
+- Less work in the background: a settings change no longer decodes every wallpaper again, and with weather effects on, a clear day no longer wakes Overlook for every window change.
+
+### Fixed
+- **On a portrait monitor the clock sits as far from the top as on a landscape one of the same size**, instead of almost twice as far down. `VerticalPosition` is now a percentage of the monitor's shorter side. Landscape monitors are unchanged; if you had set `VerticalPosition` for a portrait monitor, you may need to raise it.
+- Overlook could crash when its settings window was closed while a screen reader, or another program that uses UI Automation, was reading it.
+- After a display change (a monitor unplugged, or Win+P), another monitor's clock no longer shows for a moment in the wrong place, size and colour.
+- Changing the scale of a monitor other than the main one resizes its clock within a minute, instead of keeping the old size until something else redraws it.
+- With the wallpaper set to **Solid color**, the text colour follows that colour, not the last picture Windows left behind.
+- If Windows' composition device stops working, the clocks are rebuilt within a minute instead of freezing.
+- Exiting no longer risks a crash while a weather fetch or an update check is still running.
+- A weather refresh asked for while another is running (a new city, °F, **Refresh weather**) is no longer dropped.
+- Now playing: titles with brackets inside brackets, such as `(feat. … (Remix))`, no longer keep a stray `)`, and a `(feat. …)` inside a kept group, such as `(Live (feat. …))`, is removed.
+- A settings save that Windows interrupts half way (another program holding the file) no longer leaves `Overlook.ini` missing.
+- An `Overlook.ini` in the ANSI code page keeps characters that code page can't hold (a city name in another script, say): it is saved as UTF-8 instead of turning them into `?`.
+- When the settings folder can no longer be watched, Overlook stops watching it instead of using a whole CPU core.
+- `Monitor=` and `[Monitor …]` sections pick the monitor whose name matches in full before one whose name merely contains it.
+- Switching `UpdateChannel` from `beta` back to `stable` no longer offers the beta release seen before.
+
+### Accessibility
+- Settings window: screen readers read the items of open lists, the card a link belongs to, a monitor's own values, page and section changes, and sliders with their unit. **Reset** follows its setting in the Tab order.
 
 ## [0.5.0-beta.3] - 2026-12-22
 
@@ -256,7 +294,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.3...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0
 [0.5.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.2...v0.5.0-beta.3
 [0.5.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.1...v0.5.0-beta.2
 [0.5.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0-beta.1
