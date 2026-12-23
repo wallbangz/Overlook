@@ -4,7 +4,7 @@
 
 // What falls in the weather effects: raindrops, drizzle, snowflakes, ice pellets and hail (and the Paper
 // style's dashes of rain). Their layout, and a small set of pictures painted on the CPU once per scene, with
-// no Direct2D here; weatherfx.cpp draws every piece from those pictures, 60 times a second.
+// no Direct2D here; weatherfx.cpp has the GPU draw every piece from those pictures (fall.hlsl), 60 times a second.
 namespace weatherfx {
 
 // One falling piece, in px of the canvas it is drawn on. After t seconds its picture's anchor is at (x + vx t, y + vy t)

@@ -3,8 +3,9 @@
 #include "fall.h"
 #include "render.h"
 #include "sky.h"
+#include "fall_vs.h"   // from fall.hlsl (build.cmd)
+#include "fall_ps.h"
 #include <d2d1_1helper.h>
-#include <d2d1_3.h>
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <atomic>
@@ -530,14 +531,16 @@ COLORREF StormColor(COLORREF c) {
 // scrolled by DirectComposition cost the compositor a full-screen blend per layer at every refresh
 // (240 times a second on a fast display), enough to keep the GPU's memory clock up. Instead one
 // small thread draws all depth layers into one swap chain at half resolution, 60 times a second,
-// and the compositor only enlarges it. The pictures of the pieces are in one atlas; a frame is one
-// sprite batch of the pieces in view (a few hundred small rectangles), so the software device never
-// touches the empty pixels between them. Positions follow the clock, not a frame count, so the fall
-// keeps its speed when a frame is late.
+// and the compositor only enlarges it. The pictures of the pieces are in one atlas, and the pieces'
+// speeds and sway in one buffer; a frame is one draw call, in which the GPU works out from the time where
+// each piece is (fall.hlsl), so it costs the CPU the same however many there are. They are small
+// rectangles, so the software device never touches the empty pixels between them. Positions follow the
+// clock, not a frame count, so the fall keeps its speed when a frame is late.
 constexpr double kFallScale = 0.5;   // swap chain px per screen px; the compositor enlarges it (linear)
 constexpr double kFallHz = 60;
 constexpr DWORD kFallStopMs = 100;     // the most the UI thread waits for the drawing thread to end
-constexpr UINT32 kAtlasW = 1024;       // (the widest picture is far narrower)
+constexpr int kAtlasW = 1024;          // (the widest picture is far narrower)
+constexpr double kPlaceSeconds = 60;   // how often the pieces' places are written afresh
 
 std::vector<class FallEngine*> g_fallEngines;   // UI thread only: SetPaused finds them by window
 
@@ -596,21 +599,20 @@ public:
     }
 
 private:
-    // Its own D3D device, D2D factory and context: the thread never shares a D3D context or a
-    // single-threaded D2D factory with the clock's renderer. Only the swap chain goes to DComp.
+    // Its own D3D device: the thread never shares a context with the clock's renderer. Only the swap chain goes to DComp.
     bool Init() {
         // The GPU when there is one: 60 frames a second in software cost far more CPU than the
         // drawing itself (WARP clears and presents every pixel). WARP if not.
-        ComPtr<ID3D11Device> d3d;
-        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                                       D3D11_SDK_VERSION, &d3d, nullptr, nullptr);
+        constexpr D3D_FEATURE_LEVEL kLevels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
+        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, kLevels, 3,
+                                       D3D11_SDK_VERSION, &d3d_, nullptr, nullptr);
         hw_ = SUCCEEDED(hr);
-        if (!hw_) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                                         D3D11_SDK_VERSION, &d3d, nullptr, nullptr);
+        if (!hw_) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, kLevels, 3,
+                                         D3D11_SDK_VERSION, &d3d_, nullptr, nullptr);
         ComPtr<IDXGIDevice> dxgi;
         ComPtr<IDXGIAdapter> adapter;
         ComPtr<IDXGIFactory2> factory;
-        if (SUCCEEDED(hr)) hr = d3d.As(&dxgi);
+        if (SUCCEEDED(hr)) hr = d3d_.As(&dxgi);
         if (SUCCEEDED(hr)) hr = dxgi->GetAdapter(&adapter);
         if (SUCCEEDED(hr)) hr = adapter->GetParent(IID_PPV_ARGS(&factory));
         if (SUCCEEDED(hr)) {
@@ -625,57 +627,106 @@ private:
             d.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
             ComPtr<IDXGIFactoryMedia> media;
             hr = factory.As(&media);
-            if (SUCCEEDED(hr)) hr = media->CreateSwapChainForCompositionSurfaceHandle(d3d.Get(), surface_, &d, nullptr, &swap_);
+            if (SUCCEEDED(hr)) hr = media->CreateSwapChainForCompositionSurfaceHandle(d3d_.Get(), surface_, &d, nullptr, &swap_);
         }
-        D2D1_FACTORY_OPTIONS fo{};
-        if (SUCCEEDED(hr)) hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &fo, (void**)d2d_.GetAddressOf());
-        ComPtr<ID2D1Device> dev;
-        ComPtr<ID2D1DeviceContext> dc;
-        if (SUCCEEDED(hr)) hr = d2d_->CreateDevice(dxgi.Get(), &dev);
-        if (SUCCEEDED(hr)) hr = dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &dc);
-        if (SUCCEEDED(hr)) hr = dc.As(&dc_);   // (sprite batches: Windows 10 1703 and later)
-        if (SUCCEEDED(hr)) hr = dc_->CreateSpriteBatch(&batch_);
-        ComPtr<IDXGISurface> back;
+        ComPtr<ID3D11Texture2D> back;
         if (SUCCEEDED(hr)) hr = swap_->GetBuffer(0, IID_PPV_ARGS(&back));   // (D3D11 flip model: always the back buffer)
-        if (SUCCEEDED(hr)) hr = dc_->CreateBitmapFromDxgiSurface(back.Get(), D2D1::BitmapProperties1(
-                                    D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &target_);
+        if (SUCCEEDED(hr)) hr = d3d_->CreateRenderTargetView(back.Get(), nullptr, &target_);
+        if (SUCCEEDED(hr)) hr = SetPipeline();
         if (FAILED(hr)) {
             Log(L"weatherfx: falling: setup failed 0x%08X", hr);
             NoteLost(hr);
             return false;
         }
-        dc_->SetDpi(96, 96);
         return true;
     }
+    // Everything but the pictures and the pieces. It stays set: nobody else draws with this device.
+    HRESULT SetPipeline() {
+        d3d_->GetImmediateContext(&dc_);
+        ComPtr<ID3D11VertexShader> vs;
+        ComPtr<ID3D11PixelShader> ps;
+        HRESULT hr = d3d_->CreateVertexShader(kFallVs, sizeof(kFallVs), nullptr, &vs);
+        if (SUCCEEDED(hr)) hr = d3d_->CreatePixelShader(kFallPs, sizeof(kFallPs), nullptr, &ps);
+        D3D11_INPUT_ELEMENT_DESC in[5];
+        static constexpr const char* kNames[] = { "MOVE", "TILE", "SIZE", "FROM", "SWAY" };
+        for (UINT i = 0; i < 5; ++i) in[i] = { kNames[i], 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, i * 16, D3D11_INPUT_PER_INSTANCE_DATA, 1 };
+        ComPtr<ID3D11InputLayout> layout;
+        if (SUCCEEDED(hr)) hr = d3d_->CreateInputLayout(in, 5, kFallVs, sizeof(kFallVs), &layout);
+        const CD3D11_BUFFER_DESC cb(sizeof(Frame), D3D11_BIND_CONSTANT_BUFFER);
+        if (SUCCEEDED(hr)) hr = d3d_->CreateBuffer(&cb, nullptr, &frame_);
+        CD3D11_BLEND_DESC bd{ CD3D11_DEFAULT() };   // over what is there, premultiplied
+        bd.RenderTarget[0] = { TRUE, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD,
+                               D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL };
+        ComPtr<ID3D11BlendState> blend;
+        if (SUCCEEDED(hr)) hr = d3d_->CreateBlendState(&bd, &blend);
+        CD3D11_SAMPLER_DESC sd{ CD3D11_DEFAULT() };   // (linear, clamped)
+        ComPtr<ID3D11SamplerState> sampler;
+        if (SUCCEEDED(hr)) hr = d3d_->CreateSamplerState(&sd, &sampler);
+        if (FAILED(hr)) return hr;
+        const D3D11_VIEWPORT view{ 0, 0, (float)bw_, (float)bh_, 0, 1 };
+        dc_->IASetInputLayout(layout.Get());
+        dc_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        dc_->VSSetShader(vs.Get(), nullptr, 0);
+        dc_->VSSetConstantBuffers(0, 1, frame_.GetAddressOf());
+        dc_->RSSetViewports(1, &view);
+        dc_->PSSetShader(ps.Get(), nullptr, 0);
+        dc_->PSSetSamplers(0, 1, sampler.GetAddressOf());
+        dc_->OMSetBlendState(blend.Get(), nullptr, 0xffffffff);
+        return S_OK;
+    }
     void NoteLost(HRESULT hr) {   // (nobody misses an engine that was stopped)
-        if ((hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) && !stop_) g_fxLost = true;
+        if ((hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) && !stop_) g_fxLost = true;
     }
 
     // Lays out and paints what falls, and puts the pictures in the atlas.
     bool MakeScene() {
         scene_ = MakeFall(p_, bw_, bh_, kFallScale, light_);
         // Shelf packing: pictures left to right, a new row when one is full.
-        UINT32 cx = 0, cy = 0, rowH = 0;
+        std::vector<POINT> cells;
+        int cx = 0, cy = 0, rowH = 0;
         for (const CloudPicture& pic : scene_.pics) {
-            const UINT32 w = pic.w, h = pic.h;
-            if (cx + w > kAtlasW) { cx = 0; cy += rowH; rowH = 0; }
-            cells_.push_back(D2D1::RectU(cx, cy, cx + w, cy + h));
-            cx += w; rowH = std::max(rowH, h);
+            if (cx + pic.w > kAtlasW) { cx = 0; cy += rowH; rowH = 0; }
+            cells.push_back({ cx, cy });
+            cx += pic.w; rowH = std::max(rowH, pic.h);
         }
-        const UINT32 atlasH = std::max<UINT32>(1, cy + rowH);
+        const int atlasH = std::max(1, cy + rowH);
         std::vector<uint32_t> px(size_t(kAtlasW) * atlasH);
-        for (size_t i = 0; i < cells_.size(); ++i)
+        for (size_t i = 0; i < cells.size(); ++i)
             for (int y = 0; y < scene_.pics[i].h; ++y)
-                std::copy_n(&scene_.pics[i].px[size_t(y) * scene_.pics[i].w], scene_.pics[i].w, &px[(size_t(cells_[i].top) + y) * kAtlasW + cells_[i].left]);
-        const HRESULT hr = dc_->CreateBitmap(D2D1::SizeU(kAtlasW, atlasH), px.data(), kAtlasW * 4, D2D1::BitmapProperties1(
-            D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &atlas_);
+                std::copy_n(&scene_.pics[i].px[size_t(y) * scene_.pics[i].w], scene_.pics[i].w, &px[(size_t(cells[i].y) + y) * kAtlasW + cells[i].x]);
+        const CD3D11_TEXTURE2D_DESC td(DXGI_FORMAT_B8G8R8A8_UNORM, kAtlasW, atlasH, 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+        const D3D11_SUBRESOURCE_DATA data{ px.data(), kAtlasW * 4, 0 };
+        ComPtr<ID3D11Texture2D> atlas;
+        ComPtr<ID3D11ShaderResourceView> view;
+        HRESULT hr = d3d_->CreateTexture2D(&td, &data, &atlas);
+        if (SUCCEEDED(hr)) hr = d3d_->CreateShaderResourceView(atlas.Get(), nullptr, &view);
+
+        // The sprites, far first, near last. A tile smaller than the canvas is repeated until it covers it.
+        for (const FallLayer& l : scene_.layers)
+            for (const FallPiece& o : l.pieces) {
+                const CloudPicture& pic = scene_.pics[o.pic];
+                const int nx = std::max(1, (int)std::ceil((bw_ + pic.w) / l.tileW)), ny = std::max(1, (int)std::ceil((bh_ + pic.h) / l.tileH));
+                Sprite s{};
+                s.vx = (float)o.vx; s.vy = (float)o.vy; s.tileW = (float)l.tileW; s.tileH = (float)l.tileH;
+                s.w = (float)pic.w; s.h = (float)pic.h; s.du = (float)pic.w / kAtlasW; s.dv = (float)pic.h / atlasH;
+                s.u = (float)cells[o.pic].x / kAtlasW; s.v = (float)cells[o.pic].y / atlasH;
+                s.amp0 = (float)o.sway[0].amp; s.rate0 = (float)o.sway[0].rate; s.amp1 = (float)o.sway[1].amp; s.rate1 = (float)o.sway[1].rate;
+                for (int c = 0; c < nx * ny; ++c) {
+                    s.copyX = (float)(c % nx * l.tileW); s.copyY = (float)(c / nx * l.tileH);
+                    sprites_.push_back(s);
+                }
+            }
+        const CD3D11_BUFFER_DESC vb((UINT)(std::max<size_t>(1, sprites_.size()) * sizeof(Sprite)), D3D11_BIND_VERTEX_BUFFER);
+        if (SUCCEEDED(hr)) hr = d3d_->CreateBuffer(&vb, nullptr, &places_);
         if (FAILED(hr)) {
-            Log(L"weatherfx: falling: atlas setup failed 0x%08X", hr);
+            Log(L"weatherfx: falling: pictures setup failed 0x%08X", hr);
             NoteLost(hr);
             return false;
         }
         for (CloudPicture& pic : scene_.pics) pic.px = {};   // (in the atlas now)
+        const UINT stride = sizeof(Sprite), offset = 0;
+        dc_->IASetVertexBuffers(0, 1, places_.GetAddressOf(), &stride, &offset);
+        dc_->PSSetShaderResources(0, 1, view.GetAddressOf());
         return true;
     }
 
@@ -696,36 +747,33 @@ private:
         if (Draw(0)) Run();   // (the first frame even while paused: there is something to show again)
     }
 
-    bool Draw(double t) {
-        dest_.clear(); src_.clear();
-        for (const FallLayer& l : scene_.layers)   // far first, near last
+    // Writes where every piece is t seconds in. The shader goes on from there: its numbers are short ones, so they
+    // must not grow with the hours.
+    void Place(double t) {
+        size_t n = 0;
+        for (const FallLayer& l : scene_.layers)
             for (const FallPiece& o : l.pieces) {
                 const CloudPicture& pic = scene_.pics[o.pic];
-                double x = o.x + o.vx * t + pic.x, y = std::fmod(o.y + o.vy * t + pic.y, l.tileH);
-                for (const FallPiece::Sway& s : o.sway) if (s.amp > 0) x += s.amp * std::sin(s.rate * t + s.phase);
-                x = std::fmod(x, l.tileW);
-                // The first copy starts left of and above the canvas; a tile is seldom smaller than that.
-                for (double cy = y > 0 ? y - l.tileH : y; cy < bh_; cy += l.tileH) {
-                    if (cy + pic.h <= 0) continue;
-                    for (double cx = x > 0 ? x - l.tileW : x; cx < bw_; cx += l.tileW) {
-                        if (cx + pic.w <= 0) continue;
-                        dest_.push_back(D2D1::RectF((float)cx, (float)cy, (float)(cx + pic.w), (float)(cy + pic.h)));
-                        src_.push_back(cells_[o.pic]);
-                    }
-                }
+                const float x = (float)std::fmod(o.x + o.vx * t + pic.x, l.tileW), y = (float)std::fmod(o.y + o.vy * t + pic.y, l.tileH);
+                const float a = (float)std::fmod(o.sway[0].rate * t + o.sway[0].phase, 2 * kPi), b = (float)std::fmod(o.sway[1].rate * t + o.sway[1].phase, 2 * kPi);
+                do {   // and its copies
+                    Sprite& s = sprites_[n++];
+                    s.x = x; s.y = y; s.phase0 = a; s.phase1 = b;
+                } while (n < sprites_.size() && (sprites_[n].copyX > 0 || sprites_[n].copyY > 0));
             }
-        dc_->SetTarget(target_.Get());
-        dc_->BeginDraw();
-        dc_->Clear(D2D1::ColorF(0, 0, 0, 0));
-        batch_->Clear();
-        if (!dest_.empty()) {
-            dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);   // (sprite batches require it)
-            batch_->AddSprites((UINT32)dest_.size(), dest_.data(), src_.data(), nullptr, nullptr,
-                               sizeof(D2D1_RECT_F), sizeof(D2D1_RECT_U), 0, 0);
-            dc_->DrawSpriteBatch(batch_.Get(), atlas_.Get(), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_SPRITE_OPTIONS_NONE);
-        }
-        HRESULT hr = dc_->EndDraw();
-        if (SUCCEEDED(hr)) hr = swap_->Present(0, 0);
+        if (n) dc_->UpdateSubresource(places_.Get(), 0, nullptr, sprites_.data(), 0, 0);
+        placed_ = t;
+    }
+
+    bool Draw(double t) {
+        if (placed_ < 0 || t - placed_ > kPlaceSeconds) Place(t);
+        const Frame f{ (float)bw_, (float)bh_, (float)(t - placed_), 0 };
+        dc_->UpdateSubresource(frame_.Get(), 0, nullptr, &f, 0, 0);
+        dc_->OMSetRenderTargets(1, target_.GetAddressOf(), nullptr);   // (Present takes it off)
+        constexpr float kClear[4]{};
+        dc_->ClearRenderTargetView(target_.Get(), kClear);
+        dc_->DrawInstanced(4, (UINT)sprites_.size(), 0, 0);
+        const HRESULT hr = swap_->Present(0, 0);
         if (FAILED(hr)) {
             Log(L"weatherfx: frame failed 0x%08X", hr);
             NoteLost(hr);
@@ -781,14 +829,16 @@ private:
     HANDLE surface_ = nullptr;   // the composition surface the swap chain draws into
     bool hw_ = false;
     ComPtr<IDXGISwapChain1> swap_;
-    ComPtr<ID2D1Factory1> d2d_;
-    ComPtr<ID2D1DeviceContext3> dc_;
-    ComPtr<ID2D1SpriteBatch> batch_;
-    ComPtr<ID2D1Bitmap1> target_, atlas_;
+    ComPtr<ID3D11Device> d3d_;
+    ComPtr<ID3D11DeviceContext> dc_;
+    ComPtr<ID3D11RenderTargetView> target_;
+    ComPtr<ID3D11Buffer> frame_, places_;
     FallScene scene_;
-    std::vector<D2D1_RECT_U> cells_;
-    std::vector<D2D1_RECT_F> dest_;   // (kept between frames: no allocation per frame)
-    std::vector<D2D1_RECT_U> src_;
+    // As fall.hlsl reads them.
+    struct Frame { float canvasW, canvasH, time, unused; };
+    struct Sprite { float x, y, vx, vy, tileW, tileH, copyX, copyY, w, h, du, dv, u, v, phase0, phase1, amp0, rate0, amp1, rate1; };
+    std::vector<Sprite> sprites_;   // the pieces, each with its copies after it
+    double placed_ = -1;            // when their places were last written
     HANDLE thread_ = nullptr, wake_ = nullptr, timer_ = nullptr;
     LARGE_INTEGER freq_{}, t0_{};
 };

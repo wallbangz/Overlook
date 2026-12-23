@@ -23,11 +23,15 @@ if not exist bin mkdir bin
 
 rc /nologo /fo obj\app.res res\app.rc || exit /b 1
 
+rem What falls in the weather effects is placed and drawn by these two shaders.
+fxc /nologo /O3 /T vs_4_0 /E VsMain /Vn kFallVs /Fh obj\fall_vs.h src\fall.hlsl || exit /b 1
+fxc /nologo /O3 /T ps_4_0 /E PsMain /Vn kFallPs /Fh obj\fall_ps.h src\fall.hlsl || exit /b 1
+
 rem /DEPENDENTLOADFLAG:0x800 (LOAD_LIBRARY_SEARCH_SYSTEM32): the DLLs the exe imports load from System32 only,
 rem never from the exe's own folder (often Downloads), where a planted dwmapi.dll would otherwise win.
 cl /nologo /std:c++20 /utf-8 /O2 /MT /EHsc /W4 /permissive- /GS /sdl /guard:cf ^
    /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 ^
-   /Foobj\ /Fdobj\ ^
+   /Iobj /Foobj\ /Fdobj\ ^
    src\main.cpp src\settings.cpp src\desktop.cpp src\render.cpp src\wallpaper.cpp src\color.cpp src\weather.cpp src\weatherline.cpp src\selftest.cpp src\icons.cpp src\media.cpp src\inifile.cpp src\settingswindow.cpp src\settingsuia.cpp src\weatherfx.cpp src\clouds.cpp src\fall.cpp src\sky.cpp src\net.cpp src\update.cpp src\tools.cpp src\desktopwatch.cpp src\fxwatch.cpp src\screensaver.cpp obj\app.res ^
    /Fe:bin\Overlook.exe ^
    /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /OPT:REF /OPT:ICF /guard:cf /CETCOMPAT /DEPENDENTLOADFLAG:0x800 ^
