@@ -413,6 +413,22 @@ bool CheckEffects(std::wstring& report) {
         report += Fmt(L"    %s  %s: %s, %s, %s\r\n", good ? L"ok  " : L"FAIL", r.what, kNames[(int)p.kind],
                       p.style == St::Paper ? L"paper" : L"smooth", p.isDay ? L"day" : L"night");
     }
+    // Sunset and sunrise since the reading was made: the sky follows them, not the reading.
+    struct Turned { const wchar_t* what; bool day; double nextHours; bool rises, asDay; };   // nextHours: until the next sunrise or sunset
+    static const Turned kTurned[] = { { L"the sun set since", true, 12, true, false }, { L"the sun rose since", false, 9, false, true },
+                                      { L"before sunset", true, 0.1, false, true }, { L"no sun times", false, 0, false, false } };
+    for (const Turned& t : kTurned) {
+        Settings s;
+        s.weatherEffects = s.weatherEffectsSun = true;
+        WeatherReading wr;
+        wr.valid = true; wr.code = 0; wr.isDay = t.day;
+        if (t.nextHours > 0) wr.sunUtc[t.rises ? 0 : 1] = NowUtc() + (ULONGLONG)(t.nextHours * 36e9);
+        weatherfx::Params p;
+        app::FxKindFor(s, &wr, p);
+        const bool good = p.kind == K::Sun && p.isDay == t.asDay;
+        ok = ok && good;
+        report += Fmt(L"    %s  %s: %s\r\n", good ? L"ok  " : L"FAIL", t.what, p.isDay ? L"day" : L"night");
+    }
     // The moon on days of a known phase, UTC.
     struct Moon { WORD year, month, day, hour; double phase; };
     static const Moon kMoons[] = { { 2024, 4, 8, 18, 0 }, { 2025, 3, 14, 7, 0.5 }, { 2025, 9, 7, 18, 0.5 }, { 2026, 8, 12, 18, 0 } };   // (eclipses)

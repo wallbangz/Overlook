@@ -19,6 +19,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Fixed
 - Weather effects: the desktop's mouse and keyboard no longer hitch for about 0.1 s when rain or a thunderstorm starts.
+- The weather icon and the weather effects change to night at sunset and to day at sunrise, to the minute. Before, they waited for the next weather reading, up to half an hour later.
 - Overlook could crash when its settings window was closed while a screen reader, or another program that uses UI Automation, was reading it.
 - The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
 - Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.

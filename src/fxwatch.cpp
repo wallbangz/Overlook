@@ -50,7 +50,7 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     if (!pick && wr)
         for (auto& ch : kChoices) if (ch.code == wr->code) pick = &ch;
     p.style = _wcsicmp(s.weatherEffectsStyle.c_str(), L"paper") == 0 ? weatherfx::Style::Paper : weatherfx::Style::Smooth;
-    p.isDay = (!wr || wr->isDay) && !(g_s.debugMode && g_s.debugNight);
+    p.isDay = (!wr || DayAt(*wr, NowUtc())) && !(g_s.debugMode && g_s.debugNight);
     if (pick && pick->kind == K::Sun) {
         if (forced) p.isDay = true;   // the sun was asked for, whatever the hour
         else if (!s.weatherEffectsSun) pick = nullptr;
@@ -205,7 +205,7 @@ std::wstring EffectsReport() {
     WeatherReading wr;
     const bool fresh = FreshReading(wr);
     if (g_s.weatherCity.empty()) swprintf_s(line, L"\r\nWeather: no city set\r\n");
-    else if (fresh) swprintf_s(line, L"\r\nWeather: code %d, %s%s\r\n", wr.code, wr.isDay ? L"day" : L"night",
+    else if (fresh) swprintf_s(line, L"\r\nWeather: code %d, %s%s\r\n", wr.code, DayAt(wr, NowUtc()) ? L"day" : L"night",
                                wr.hasWind ? L", wind reported" : L"");
     else swprintf_s(line, L"\r\nWeather: no reading from the last 2 hours\r\n");
     out += line;

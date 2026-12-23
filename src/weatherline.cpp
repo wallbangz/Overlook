@@ -82,6 +82,11 @@ bool SunNight(const WeatherReading& w, ULONGLONG nowUtc, bool& night) {
     return true;
 }
 
+bool DayAt(const WeatherReading& w, ULONGLONG nowUtc) {
+    bool night = false;
+    return SunNight(w, nowUtc, night) ? !night : w.isDay;
+}
+
 std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const Settings& s, bool fahrenheit,
                                unsigned omit, unsigned* shown) {
     if (shown) *shown = 0;
@@ -99,7 +104,7 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     const wchar_t* en = L"\u2002";   // en space (escaped: an invisible character is easily lost in editing)
     const wchar_t* em = L"\u2002\u2009";   // between groups: en + thin space (~0.7 em; a full em left holes)
     const wchar_t moon = (wchar_t)(icon::MoonPhase0 + MoonPhaseIndex(nowUtc, w.latitude < 0));
-    std::wstring line = std::wstring(1, WeatherIcon(w.code, w.isDay, moon)) + en + Degrees(w.temp);
+    std::wstring line = std::wstring(1, WeatherIcon(w.code, DayAt(w, nowUtc), moon)) + en + Degrees(w.temp);
     if (s.feelsLike && w.hasApparent && std::fabs(w.apparent - w.temp) >= s.feelsLikeDiff &&
         lround(w.apparent) != lround(w.temp) && use(kExtraFeels))
         line += std::wstring(em) + L"feels " + Degrees(w.apparent);
