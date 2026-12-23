@@ -120,22 +120,24 @@ CloudPicture PaintDash(double dirX, double dirY, double len, double width, COLOR
     return PaintPiece(std::min(tx, 0.0) - reach, std::min(ty, 0.0) - reach, std::max(tx, 0.0) + reach, std::max(ty, 0.0) + reach, c, at);
 }
 
-// A flake: a few soft lumps grown together, no two alike.
-CloudPicture PaintFlake(double r, COLORREF c, double alpha, Rng& rng) {
+// A flake: a few soft lumps grown together, no two alike. light: over a light wallpaper, where a flake is darker than
+// what is behind it and a firm edge would make a speck of ash of it: it fades out all round, the more so when large.
+CloudPicture PaintFlake(double r, COLORREF c, double alpha, bool light, Rng& rng) {
     struct Lump { double x, y, k; } lumps[5];
     const int n = r < 1.6 ? 1 : 5;              // too small for a shape
     const double turn = rng.Range(0, 2 * kPi), flat = rng.Range(0.65, 1.0);
     for (int i = 0; i < n; ++i) {
         const double a = i * 2 * kPi / 5 + rng.Range(-0.5, 0.5), d = n == 1 ? 0 : r * rng.Range(0.30, 0.74);
         const double x = d * std::cos(a), y = d * std::sin(a) * flat, size = n == 1 ? 0.7 * r : r * rng.Range(0.22, 0.40);
-        lumps[i] = { x * std::cos(turn) - y * std::sin(turn), x * std::sin(turn) + y * std::cos(turn), 1 / (2 * size * size) };
+        lumps[i] = { x * std::cos(turn) - y * std::sin(turn), x * std::sin(turn) + y * std::cos(turn), (light && n > 1 ? 0.55 : 1) / (2 * size * size) };
     }
     auto shape = [&](double x, double y) {
         double m = 0;
         for (int i = 0; i < n; ++i) m += std::exp(-((x - lumps[i].x) * (x - lumps[i].x) + (y - lumps[i].y) * (y - lumps[i].y)) * lumps[i].k);
-        return n == 1 ? m : Smoothstep(0.08, 1.05, m);
+        return n == 1 ? m : light ? 1 - std::exp(-0.9 * m) : Smoothstep(0.08, 1.05, m);
     };
-    const double reach = 1.7 * r + 0.5;
+    if (light) alpha *= 1 - 0.2 * std::clamp((r - 1.5) / 5, 0.0, 1.0);
+    const double reach = light ? 2.2 * r + 1 : 1.7 * r + 0.5;
     return PaintPiece(-reach, -reach, reach, reach, c, [&](double x, double y) { return alpha * shape(x, y); });
 }
 
@@ -151,7 +153,7 @@ CloudPicture PaintIce(double dirX, double dirY, double len, double r, COLORREF c
     auto at = [&](double x, double y) {
         const double s = std::clamp(-(x * dirX + y * dirY), 0.0, len), u = 1 - s / len;
         const double d = std::hypot(x + dirX * s, y + dirY * s), w = r * (0.35 + 0.65 * u);
-        return alpha * std::max(stone(x, y, r, 0.3 * r + 0.35), 0.5 * u * u * (1 - Smoothstep(0.2 * w, w + 0.4, d)));
+        return alpha * std::max(stone(x, y, r, 0.3 * r + 0.35), 0.3 * u * u * (1 - Smoothstep(0.2 * w, w + 0.4, d)));
     };
     const double tx = -dirX * len, ty = -dirY * len, reach = 1.3 * r + 1;
     const double x0 = std::min(tx, 0.0) - reach, y0 = std::min(ty, 0.0) - reach, x1 = std::max(tx, 0.0) + reach, y1 = std::max(ty, 0.0) + reach;
@@ -169,7 +171,7 @@ FallScene MakeFall(const Params& p, int w, int h, double q, bool light) {
     if (p.icy) color = Mix(color, light ? RGB(0x3C, 0x5F, 0x82) : RGB(0xC8, 0xE6, 0xFF), 0.45);
     else if (paper) color = Mix(color, light ? RGB(40, 70, 110) : RGB(120, 150, 215), 0.4);   // bluer than the clouds
     // Over a light wallpaper, where white would vanish, flakes are a pale blue-grey and ice is a darker one.
-    const COLORREF flakes = light ? Mix(p.color, RGB(150, 175, 215), 0.4) : p.color;
+    const COLORREF flakes = light ? Mix(p.color, RGB(150, 179, 221), 0.6) : p.color;
     const COLORREF ice = light ? Mix(p.color, RGB(0x5A, 0x80, 0xA8), 0.5) : RGB(0xF4, 0xFA, 0xFF);
 
     std::vector<Layer> specs;
@@ -186,11 +188,11 @@ FallScene MakeFall(const Params& p, int w, int h, double q, bool light) {
     Rng rng(p.seed);
     for (const Layer& L : specs) {
         const bool drop = L.look == Look::Streak || L.look == Look::Dash, flake = L.look == Look::Flake || L.look == Look::Blur;
-        // Rain leans along its velocity; a strong wind is capped so it never goes sideways. Ice is heavier, and
-        // snow light: slower layers lean more.
+        // Rain leans along its velocity; a strong wind is capped so it never goes sideways. Ice is heavier, but falls
+        // in the same air as the rain round it, and snow is light: slower layers lean more.
         const double still = p.windVx < 0 ? -kStillSlant : kStillSlant;
         const double ang = drop ? std::clamp(std::atan2((double)p.windVx, L.speed) + still, -kMaxSlant, kMaxSlant)
-                                : std::atan(std::clamp(p.windVx * 0.5 / L.speed, flake ? -1.2 : -0.35, flake ? 1.2 : 0.35));
+                                : std::atan(std::clamp(p.windVx * 0.5 / L.speed, flake ? -1.2 : -0.35, flake ? 1.2 : 0.35)) + (flake ? 0 : still);
         const double dirX = std::sin(ang), dirY = std::cos(ang), vy = L.speed * r;
         FallLayer out;
         const double room = 2 * (L.length * 1.4 + L.sizeMax * 3 + L.sway * 1.6) * r + 8;   // the widest picture stays whole as it wraps
@@ -207,7 +209,7 @@ FallScene MakeFall(const Params& p, int w, int h, double q, bool light) {
                 switch (L.look) {
                 case Look::Streak: scene.pics.push_back(PaintStreak(dirX, dirY, len, size, color, a)); break;
                 case Look::Dash: scene.pics.push_back(PaintDash(dirX, dirY, len, size, color, a)); break;
-                case Look::Flake: scene.pics.push_back(PaintFlake(size, flakes, a, rng)); break;
+                case Look::Flake: scene.pics.push_back(PaintFlake(size, flakes, a, light, rng)); break;
                 case Look::Blur: scene.pics.push_back(PaintBlur(size, flakes, a)); break;
                 case Look::Ice: scene.pics.push_back(PaintIce(dirX, dirY, len, size, ice, a)); break;
                 }
