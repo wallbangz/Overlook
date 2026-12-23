@@ -62,23 +62,27 @@ void Measure(PaperShape& s) {
 }
 
 // A picture of one flat shape around (0, 0) with the paper's shadow, `half` screen px to each side.
-// outside(x, y): as Outside.
-template <class F> CloudPicture Flat(double half, double q, COLORREF color, double alpha, double shadow, double unit, F&& outside) {
+// outside(x, y): as Outside. inlay(x, y): how much of a second tone, `second`, is on it there, 0..1.
+template <class F, class I> CloudPicture Flat(double half, double q, COLORREF color, double alpha, double shadow, double unit, F&& outside,
+                                              COLORREF second, I&& inlay) {
     CloudPicture pic;
     pic.w = pic.h = std::max(3, (int)std::ceil(2 * half * q));
     pic.x = pic.y = -pic.w / 2.0 / q;
     pic.px.resize(size_t(pic.w) * pic.h);
     for (int j = 0; j < pic.h; ++j)
         for (int i = 0; i < pic.w; ++i) {
-            const double d = outside(pic.x + (i + 0.5) / q, pic.y + (j + 0.5) / q);
+            const double x = pic.x + (i + 0.5) / q, y = pic.y + (j + 0.5) / q, d = outside(x, y);
             const double c = Cover(d, q), s = shadow > 0 ? shadow * Shade(d, kShadowBlur * unit) * (1 - c) : 0;
             // (nothing in the outermost pixels: a turned picture is sampled up to its edge)
-            const double a = i && j && i < pic.w - 1 && j < pic.h - 1 ? alpha : 0;
-            auto part = [&](int from, int to) { return a * (from * c + to * s); };
-            pic.px[size_t(j) * pic.w + i] = Bgra(a * (c + s), part(GetRValue(color), kShadowR),
-                                                 part(GetGValue(color), kShadowG), part(GetBValue(color), kShadowB));
+            const double a = i && j && i < pic.w - 1 && j < pic.h - 1 ? alpha : 0, in = c > 0 ? inlay(x, y) : 0;
+            auto part = [&](int from, int inlaid, int to) { return a * ((from + (inlaid - from) * in) * c + to * s); };
+            pic.px[size_t(j) * pic.w + i] = Bgra(a * (c + s), part(GetRValue(color), GetRValue(second), kShadowR),
+                                                 part(GetGValue(color), GetGValue(second), kShadowG), part(GetBValue(color), GetBValue(second), kShadowB));
         }
     return pic;
+}
+template <class F> CloudPicture Flat(double half, double q, COLORREF color, double alpha, double shadow, double unit, F&& outside) {
+    return Flat(half, q, color, alpha, shadow, unit, outside, color, [](double, double) { return 0.0; });
 }
 
 // Fills a square picture's inner circle, clear all round: pixel(x, y, r), all from -1 to 1 across it.
@@ -354,6 +358,31 @@ Moonlight LitBy(double phase) {
     return { (phase < 0.5 ? 1 : -1) * std::cos(kMoonTilt), -std::sin(kMoonTilt), std::cos(round) };
 }
 
+// The moon's seas: darker patches, roughly where the real ones are; each x, y and radius in moon radii. (x, y): in
+// moon radii too. How much of the bright land they leave there, 1 = all of it; their shores are uneven.
+double Land(double x, double y) {
+    static constexpr double kSeas[][3] = { { -0.30, -0.46, 0.34 }, { 0.22, -0.40, 0.24 }, { 0.40, -0.12, 0.25 }, { 0.72, -0.28, 0.12 }, { 0.62, 0.12, 0.20 },
+                                           { -0.64, -0.12, 0.30 }, { -0.60, 0.16, 0.24 }, { -0.50, 0.44, 0.16 }, { -0.20, 0.34, 0.26 }, { 0.00, -0.10, 0.20 } };
+    const double sx = x + 0.07 * std::sin(6.3 * y + 1.1) + 0.035 * std::sin(15 * y + 4 * x), sy = y + 0.07 * std::sin(5.7 * x + 0.4) + 0.035 * std::sin(13 * x - 5 * y);
+    double land = 1;
+    for (const auto& s : kSeas) {
+        const double dx = (sx - s[0]) / s[2], dy = (sy - s[1]) / s[2];
+        land *= 1 - 0.8 * std::exp(-1.3 * (dx * dx + dy * dy));
+    }
+    return land;
+}
+
+// The same in Paper: how far (x, y) is outside the seas, in moon radii (< 0 in one). Round pieces that grow together
+// where they nearly touch, and two that stand alone.
+double PaperSeas(double x, double y) {
+    static constexpr double kSeas[][3] = { { -0.27, -0.45, 0.26 }, { 0.20, -0.40, 0.17 }, { 0.37, -0.13, 0.20 }, { 0.58, 0.13, 0.13 }, { 0.04, -0.16, 0.10 },
+                                           { -0.58, -0.12, 0.24 }, { -0.50, 0.12, 0.18 }, { -0.21, 0.27, 0.18 }, { 0.72, -0.34, 0.09 }, { -0.50, 0.47, 0.10 } };
+    constexpr double kGrow = 0.06;
+    double grown = 0;
+    for (const auto& s : kSeas) grown += std::exp((s[2] - std::hypot(x - s[0], y - s[1])) / kGrow);
+    return -kGrow * std::log(std::max(grown, 1e-30));
+}
+
 // The stars of a clear night: star(sprite, r, strength) paints one of radius r px. The same in both styles.
 template <class F> std::vector<SkySprite> Stars(int w, int h, unsigned seed, F&& star) {
     const double u = SkyUnit(w, h), V = std::min(w, h);
@@ -392,6 +421,8 @@ std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF sta
         rest.pic = Flat(R + 2, moon.q, color, alpha * behind, 0, u, [&](double x, double y) { return std::hypot(x, y) - R; });
         out.push_back(std::move(rest));
     }
+    const COLORREF seaTone = RGB(GetRValue(color) * 39 / 50, GetGValue(color) * 39 / 50, GetBValue(color) * 41 / 50);
+    const double seas = std::clamp((0.45 - sun.inner) / 0.3, 0.0, 1.0);   // none on a crescent: they would look like nicks in it
     moon.pic = Flat(half, moon.q, color, alpha, 0.25, u, [&](double x, double y) {
         const double disc = std::hypot(x, y) - R;
         if (sun.inner > 0) return std::max(disc, cut - std::hypot(x - at * sun.x, y - at * sun.y));
@@ -399,6 +430,9 @@ std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF sta
         if (along >= 0) return disc;
         const double f = std::hypot(across, along / deep), g = std::hypot(across, along / (deep * deep));
         return f * (f - 1) / g * R;
+    }, seaTone, [&](double x, double y) {   // the seas are cut out of it: a darker sheet below, in the shadow of their upper edge
+        const double cover = seas > 0 ? seas * Cover(PaperSeas(x / R, y / R) * R, moon.q) : 0;
+        return cover > 0 ? cover * (0.72 + 0.28 * Shade(-PaperSeas(x / R, y / R - 0.035) * R, 0.04 * R)) : 0;
     });
     out.push_back(std::move(moon));
     return out;
@@ -450,9 +484,6 @@ std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, doub
     moon.pic.px.resize(size_t(moon.pic.w) * moon.pic.h);
     // Softer at a half moon than where the light ends near the rim.
     const double soft = 0.02 + 0.26 * std::min({ 1.0, 1.5 * (1 + sun.inner), 2.5 * (1 - sun.inner) });
-    // The seas: soft darker patches, roughly where the real ones are; each x, y and radius in moon radii.
-    static constexpr double kSeas[][3] = { { -0.30, -0.46, 0.34 }, { 0.22, -0.40, 0.24 }, { 0.40, -0.12, 0.25 }, { 0.72, -0.28, 0.12 }, { 0.62, 0.12, 0.20 },
-                                           { -0.64, -0.12, 0.30 }, { -0.60, 0.16, 0.24 }, { -0.50, 0.44, 0.16 }, { -0.20, 0.34, 0.26 }, { 0.00, -0.10, 0.20 } };
     Round(moon.pic, [&](double x, double y, double) {
         const double px = moon.pic.w / 2.0 / moon.q;   // (to screen px)
         const double X = x * px / R, Y = y * px / R, r = std::hypot(X, Y);
@@ -461,14 +492,8 @@ std::vector<SkySprite> PaintSoftMoon(int w, int h, bool light, double gain, doub
         const double along = X * sun.x + Y * sun.y, across = X * sun.y - Y * sun.x;
         double day = std::clamp((along - sun.inner * std::sqrt(std::max(1 - across * across, 0.0))) / soft, 0.0, 1.0);
         day = day * day * (3 - 2 * day);
-        double land = 1;   // (what the seas leave; uneven shores)
-        const double sx = X + 0.07 * std::sin(6.3 * Y + 1.1) + 0.035 * std::sin(15 * Y + 4 * X), sy = Y + 0.07 * std::sin(5.7 * X + 0.4) + 0.035 * std::sin(13 * X - 5 * Y);
-        for (const auto& s : kSeas) {
-            const double dx = (sx - s[0]) / s[2], dy = (sy - s[1]) / s[2];
-            land *= 1 - 0.8 * std::exp(-1.3 * (dx * dx + dy * dy));
-        }
         const double a = std::lerp(light ? 0.16 : 0.05, light ? 0.95 : 0.92, day) * gain;
-        return Dithered(std::min(a, 0.97) * cover, Mix(face, shaded, 0.36 * (1 - land) * day), rng);
+        return Dithered(std::min(a, 0.97) * cover, Mix(face, shaded, 0.36 * (1 - Land(X, Y)) * day), rng);
     });
     out.push_back(std::move(moon));
     return out;
@@ -497,6 +522,24 @@ SkySprite PaintPaperBolt(double unit, COLORREF color) {
     });
     s.pic.x += midX; s.pic.y += midY;   // from its middle to its top
     return s;
+}
+
+Storm StormFlashes(double every, unsigned seed) {
+    Storm out;
+    out.period = std::max(97.0, 7 * every + 6);   // (97: prime-ish, so it doesn't line up with the cloud drift)
+    Rng rng(seed ^ 0x7C3Fu);
+    double t = rng.Range(3, 9);   // the first one soon, however rare they are
+    const double first = t;
+    while (true) {
+        Flash f{ t, 0.08, 0, rng.Range(0.36, 0.60), 0 };
+        f.down = rng.Range(0.35, 0.55);
+        f.x = rng.Range(0.1, 0.9);
+        const double end = t + f.up + f.down;
+        if (end + kFlashGap > out.period + first || end > out.period - 0.5) break;
+        out.flashes.push_back(f);
+        t = end + std::max(every * rng.Range(6 / 13.0, 20 / 13.0), kFlashGap);
+    }
+    return out;
 }
 
 }   // namespace weatherfx

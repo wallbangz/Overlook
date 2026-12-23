@@ -441,7 +441,7 @@ void Window::BuildControls() {
     }
     {
         const int e = add(Kind::Toggle, kWeatherPage, L"WeatherEffects", L"Weather effects",
-                          L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons");
+                          L"Clouds, rain, snow, the sun and the moon over the wallpaper, below the clock and icons");
         const int ch = add(Kind::Chevron, kWeatherPage, L"", L"Weather effects", L"", L"");
         ctls[ch].subPage = kSubWeatherEffects;
         row({ e, ch }, kIcoWeatherFx);
@@ -453,7 +453,7 @@ void Window::BuildControls() {
         const int P = kSubBase + kSubWeatherEffects;
         note(P, L"", kEffectsCity);
         row({ add(Kind::Toggle, P, L"WeatherEffects", L"Weather effects",
-                  L"Clouds, rain, snow and fog over the wallpaper, below the clock and icons") }, kIcoWeatherFx);
+                  L"Clouds, rain, snow, the sun and the moon over the wallpaper, below the clock and icons") }, kIcoWeatherFx);
         const int f = add(Kind::Combo, P, L"WeatherEffectsForce", L"Effect", L"One effect instead of the real weather, until set back");
         ctls[f].options = { { L"", L"The real weather" }, { L"sun", L"Sun" }, { L"clouds-light", L"Light clouds" }, { L"clouds", L"Clouds" },
                             { L"clouds-heavy", L"Heavy clouds" }, { L"fog", L"Fog" }, { L"rain-light", L"Light rain" },
@@ -471,14 +471,17 @@ void Window::BuildControls() {
         const int o = slider(P, L"WeatherEffectsOpacity", L"Effects opacity", L"How visible the effects are", 0, 100, 1, 10, L" %");
         ctls[o].dependsOn = L"WeatherEffects";
         row({ o }, kIcoOpacity);
-        const int n = add(Kind::Toggle, P, L"WeatherEffectsSun", L"Sun on clear days",
-                          L"And a moon and stars on clear nights. Otherwise a clear sky shows nothing");
+        const int n = add(Kind::Toggle, P, L"WeatherEffectsSun", L"Sun and moon",
+                          L"A sun on clear days; the moon in its real phase, and stars, on clear nights");
         ctls[n].dependsOn = L"WeatherEffects";
         row({ n }, 0xE706);
         const int l = add(Kind::Toggle, P, L"WeatherEffectsLightning", L"Lightning",
                           L"Now and then during thunderstorms: a soft glow in the sky, or a bolt in the Paper style");
         ctls[l].dependsOn = L"WeatherEffects";
         row({ l }, kIcoLightning);
+        const int t = slider(P, L"WeatherEffectsLightningEvery", L"Time between flashes", L"On average, during thunderstorms", 6, 60, 1, 6, L" s");
+        ctls[t].dependsOn = L"WeatherEffectsLightning";
+        row({ t }, 0xE916);
         header(P, L"Pausing");
         expander(P, {}, 0xE769, L"-", L"When effects pause", L"Battery and Remote Desktop");
         para(P, L"Effects pause while any of these is true: a maximised or full-screen app on that monitor; a screensaver; "
@@ -1156,7 +1159,7 @@ void Window::UpdateEnabled() {
                     if (!on && scope_ == 0 && !ctls[j].appWide)
                         on = anyMonitor(ctls[j], [&](const std::wstring& v) { return ParseBool(v, ParseBool(ctls[j].defValue, false)) != invert; });
                     if (!on && key == L"WeatherEffects" && fxEverywhere) on = true;
-                    if (!on) c.enabled = false;
+                    if (!on || (!c.appWide && !ctls[j].enabled)) c.enabled = false;   // (greyed itself: what it depends on is off)
                     break;
                 }
             }

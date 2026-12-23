@@ -48,9 +48,9 @@ constexpr Layer kSleet[] = {
 };
 // Hail, on top of a storm's rain: white stones, each with the short blur of its speed.
 constexpr Layer kHail[] = {
-    { Look::Ice,  720, 0.15, 12, 1.4, 2.2, 0.85, 28 },
-    { Look::Ice,  980, 0.15, 24, 2.4, 3.6, 0.95, 16 },
-    { Look::Ice, 1280, 0.15, 38, 3.8, 5.6, 1.00,  6 },
+    { Look::Ice,  720, 0.15, 12, 1.3, 2.0, 0.62, 24 },
+    { Look::Ice,  980, 0.15, 22, 2.0, 3.0, 0.74, 13 },
+    { Look::Ice, 1280, 0.15, 34, 3.1, 4.4, 0.84,  4 },
 };
 // Snow: many small far flakes, fewer and faster near ones, and now and then one so near that it is a soft blur.
 constexpr Layer kSnow[] = {

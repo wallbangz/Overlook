@@ -59,6 +59,7 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     p.kind = pick->kind;
     p.density = pick->density;
     p.lightning = pick->lightning && s.weatherEffectsLightning;
+    p.flashEvery = (float)s.weatherEffectsLightningEvery;
     p.icy = pick->icy;
     p.fine = pick->fine;
     p.hail = pick->hail;

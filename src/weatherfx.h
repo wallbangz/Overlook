@@ -27,6 +27,7 @@ struct Params {
     float windVx = 0;            // horizontal drift, DIPs per second (+ = to the right)
     float density = 1;           // 1 = normal; scales the number of particles
     bool lightning = false;      // thunderstorm: soft glows in the sky now and then, Paper: a bolt (rain only)
+    float flashEvery = 13;       // seconds from one flash to the next, on average (StormFlashes)
     bool icy = false;            // freezing drizzle/rain: paler, slower, heavier drops with ice pellets (rain only)
     bool fine = false;           // drizzle, or snow grains: small and close together (Paper: no difference)
     bool hail = false;           // hailstones in the rain (rain only; Paper: no difference)

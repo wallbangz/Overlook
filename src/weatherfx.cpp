@@ -989,11 +989,10 @@ bool BuildFog(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep
 // ---- Lightning: a soft glow in the sky behind the clouds, now and then. ----
 // Not a full-screen flash (harsh to work next to, and photosensitivity guidance allows at most
 // three flashes a second): one gentle pulse, 80 ms up and ~450 ms down, at most once every
-// 6 s, somewhere along the top, lighting the clouds from behind. The whole schedule is baked
+// 6 s, somewhere along the top, lighting the clouds from behind. The whole schedule (StormFlashes) is baked
 // into one long repeating animation, so lightning costs no wake-ups either.
 // Paper: a bolt out of the clouds instead, on the same schedule.
 constexpr int kGlow = 256;
-constexpr double kStormPeriod = 97;   // s; prime-ish, so it doesn't line up with the cloud drift
 
 bool BuildLightning(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep& keep, const Params& p, size_t& bytes) {
     const double W = p.width, H = p.height;
@@ -1030,31 +1029,27 @@ bool BuildLightning(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep
     const double gain = p.opacity / 0.4 * (OnLight(p) && !paper ? 1.5 : 1.0);
     // The visual's left edge for a flash centred on x.
     const double left = paper ? bolt.pic.x : -W * 0.6;
-    Rng rng(p.seed ^ 0x7C3Fu);
+    const Storm storm = StormFlashes(p.flashEvery, p.seed);
     std::vector<Seg> op, xs;
-    double t = rng.Range(3, 9), last = 0, lastX = 0;
-    int flashes = 0;
-    while (t < kStormPeriod - 1.5) {
-        const double strength = rng.Range(0.36, 0.60);
-        const double peak = paper ? std::min(0.85 * gain, 0.95) : std::min(strength * gain, 0.8), up = 0.08, down = rng.Range(0.35, 0.55);
-        const double x = rng.Range(0.1, 0.9) * W;
+    double last = 0;
+    for (const Flash& f : storm.flashes) {
+        const double t = f.at, up = f.up, down = f.down, x = f.x * W;
+        const double peak = paper ? std::min(0.85 * gain, 0.95) : std::min(f.strength * gain, 0.8);
         op.push_back({ last, t - last, { 0, 0, 0, 0 } });                       // dark
         op.push_back({ t, up, { 0, peak / up, 0, 0 } });                       // rise
         op.push_back({ t + up, down, { peak, -2 * peak / down, peak / (down * down), 0 } });   // ease out to 0
-        xs.push_back({ lastX, t + up + down - lastX, { x + left, 0, 0, 0 } });   // moved while dark
-        last = lastX = t + up + down;
-        t = last + rng.Range(6, 20);
-        ++flashes;
+        xs.push_back({ last, t + up + down - last, { x + left, 0, 0, 0 } });    // moved while dark
+        last = t + up + down;
     }
-    op.push_back({ last, kStormPeriod - last, { 0, 0, 0, 0 } });
-    xs.push_back({ lastX, kStormPeriod - lastX, { xs.empty() ? 0 : xs.back().c[0], 0, 0, 0 } });
+    op.push_back({ last, storm.period - last, { 0, 0, 0, 0 } });
+    xs.push_back({ last, storm.period - last, { xs.empty() ? 0 : xs.back().c[0], 0, 0, 0 } });
 
     ComPtr<IDCompositionVisual> v;
     ComPtr<IDCompositionScaleTransform> st;
     ComPtr<IDCompositionEffectGroup> fx;
     if (FAILED(dcomp->CreateVisual(&v)) || FAILED(dcomp->CreateScaleTransform(&st)) || FAILED(dcomp->CreateEffectGroup(&fx)))
         return false;
-    auto opacity = Loop(dcomp, op, kStormPeriod, 0), offX = Loop(dcomp, xs, kStormPeriod, 0);
+    auto opacity = Loop(dcomp, op, storm.period, 0), offX = Loop(dcomp, xs, storm.period, 0);
     if (!opacity || !offX) return false;
     st->SetScaleX((float)(paper ? 1 / bolt.q : W * 1.2 / kGlow));
     st->SetScaleY((float)(paper ? 1 / bolt.q : H * 0.75 / kGlow));
@@ -1066,7 +1061,7 @@ bool BuildLightning(IDCompositionDevice* dcomp, IDCompositionVisual* layer, Keep
     v->SetOffsetX(offX.Get());
     if (FAILED(layer->AddVisual(v.Get(), TRUE, nullptr))) return false;
     keep.push_back(v); keep.push_back(st); keep.push_back(fx); keep.push_back(opacity); keep.push_back(offX);
-    Log(L"weatherfx: lightning: %d flashes per %.0f s", flashes, kStormPeriod);
+    Log(L"weatherfx: lightning: %zu flashes per %.0f s", storm.flashes.size(), storm.period);
     return true;
 }
 
@@ -1248,10 +1243,11 @@ Params SkyFor(Params p) {
 std::wstring Describe(const Params& p) {
     static const wchar_t* kNames[] = { L"none", L"clouds", L"rain", L"snow", L"fog", L"sun" };
     const int kind = std::clamp((int)p.kind, 0, 5);
-    wchar_t buf[160];
+    wchar_t flashes[24] = L"", buf[160];
+    if (p.lightning) swprintf_s(flashes, L"+lightning%d", (int)std::lround(p.flashEvery));
     swprintf_s(buf, L"%s%s%s%s%s%s %dx%d@%ddpi #%02X%02X%02X a%d w%d d%d s%u", kNames[kind],
                p.style == Style::Paper ? L"+paper" : L"",
-               p.icy ? L"+icy" : L"", p.fine ? L"+fine" : L"", p.hail ? L"+hail" : L"", p.lightning ? L"+lightning" : L"", p.width, p.height,
+               p.icy ? L"+icy" : L"", p.fine ? L"+fine" : L"", p.hail ? L"+hail" : L"", flashes, p.width, p.height,
                (int)std::lround(p.dpi), GetRValue(p.color), GetGValue(p.color), GetBValue(p.color),
                (int)std::lround(p.opacity * 100), (int)std::lround(p.windVx), (int)std::lround(p.density * 100), p.seed);
     return buf;

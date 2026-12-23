@@ -248,8 +248,10 @@ L"; How opaque the shapes get, %\r\n"
 L"WeatherEffectsOpacity=40\r\n"
 L"; Soft glows in the sky during thunderstorms\r\n"
 L"WeatherEffectsLightning=1\r\n"
-L"; Also show a sun on clear days, and a moon and stars on clear nights (1), instead of nothing\r\n"
-L"WeatherEffectsSun=0\r\n"
+L"; Seconds from one flash to the next, on average (6 to 60; they are never less than 6 seconds apart)\r\n"
+L"WeatherEffectsLightningEvery=13\r\n"
+L"; Show a sun on clear days, and a moon and stars on clear nights (0 = a clear sky shows nothing)\r\n"
+L"WeatherEffectsSun=1\r\n"
 L"; How the effects are drawn: smooth, or paper (flat cut-out shapes)\r\n"
 L"WeatherEffectsStyle=smooth\r\n"
 L"; Always show one effect instead of the real weather: sun, clouds-light, clouds, clouds-heavy, fog, rain-light,\r\n"
@@ -688,6 +690,7 @@ const KeyDef kKeys[] = {
     B(L"WeatherEffects", &St::weatherEffects),
     N(L"WeatherEffectsOpacity", &St::weatherEffectsOpacity, 0, 100),
     B(L"WeatherEffectsLightning", &St::weatherEffectsLightning),
+    N(L"WeatherEffectsLightningEvery", &St::weatherEffectsLightningEvery, 6, 60),
     B(L"WeatherEffectsSun", &St::weatherEffectsSun),
     S(L"WeatherEffectsStyle", &St::weatherEffectsStyle),   // smooth | paper
     S(L"WeatherEffectsForce", &St::weatherEffectsForce),

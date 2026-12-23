@@ -521,6 +521,24 @@ bool CheckSky(std::wstring& report) {
             }
         }
     }
+    // Lightning, at every setting: never under kFlashGap from one flash to the next (as the storm repeats too), and
+    // about as often as asked.
+    for (const double every : { 6.0, 13.0, 30.0, 60.0 }) {
+        double least = 1e9, all = 0;
+        size_t gaps = 0;
+        for (unsigned seed = 1; seed <= 200; ++seed) {
+            const Storm storm = StormFlashes(every, seed);
+            for (size_t i = 0; i < storm.flashes.size(); ++i) {
+                const Flash &a = storm.flashes[i], &b = storm.flashes[(i + 1) % storm.flashes.size()];
+                const double gap = b.at + (i + 1 == storm.flashes.size() ? storm.period : 0) - (a.at + a.up + a.down);
+                least = std::min(least, gap); all += gap; ++gaps;
+            }
+        }
+        const double mean = gaps ? all / gaps : 0;
+        const bool good = gaps && least >= kFlashGap - 1e-6 && mean > every * 0.9 && mean < every * 1.25;
+        ok = ok && good;
+        report += Fmt(L"    %s  lightning every %.0f s: %.1f s on average, at least %.1f s\r\n", good ? L"ok  " : L"FAIL", every, mean, least);
+    }
     struct Fall { const wchar_t* what; Kind kind; Style style; bool icy, fine, hail; };
     static const Fall kFalls[] = {
         { L"rain", Kind::Rain, Style::Smooth, false, false, false }, { L"drizzle", Kind::Rain, Style::Smooth, false, true, false },

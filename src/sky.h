@@ -76,4 +76,12 @@ std::vector<SkySprite> PaintPaperMoon(int w, int h, COLORREF color, COLORREF sta
 // A lightning bolt: (cx, cy) is its top.
 SkySprite PaintPaperBolt(double unit, COLORREF color);
 
+// ---- A thunderstorm's flashes ----
+// `period` seconds of them, to be repeated without end. `every`: seconds from the end of one to the next, on average;
+// they are never under kFlashGap apart, the last of a period and the first of the next one included.
+constexpr double kFlashGap = 6;
+struct Flash { double at, up, down, strength, x; };   // starts at `at`; seconds to its peak and to dark again; strength 0..1; x 0..1 across the screen
+struct Storm { double period = 0; std::vector<Flash> flashes; };
+Storm StormFlashes(double every, unsigned seed);
+
 }   // namespace weatherfx
