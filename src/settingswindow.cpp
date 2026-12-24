@@ -905,6 +905,9 @@ void Window::BuildScopes() {
     for (size_t s = 0; s < scopes_.size(); ++s)
         if (_wcsicmp(scopes_[s].section.c_str(), was.c_str()) == 0) scope_ = (int)s;
     Ctl& c = ctls[0];
+    bool changed = c.options.size() != scopes_.size();
+    for (size_t s = 0; !changed && s < scopes_.size(); ++s) changed = c.options[s].label != scopes_[s].label;
+    if (changed && popup_.ctl == 0) popup_.ctl = -1;   // its open list is out of date
     c.options.clear();
     for (size_t s = 0; s < scopes_.size(); ++s) c.options.push_back({ std::to_wstring(s), scopes_[s].label });
     c.value = std::to_wstring(scope_);

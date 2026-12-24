@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <deque>
 #include <map>
 #include <memory>
 #include <set>
@@ -178,7 +179,7 @@ class Window {
 public:
     // ---- for settingsuia.cpp
     HWND hwnd = nullptr;
-    std::vector<Ctl> ctls;
+    std::deque<Ctl> ctls;   // (LoadValues can add rows to it while a caller holds one: they must not move)
     std::vector<int> UiaOrder() const;                 // shown controls, in focus order
     int CtlIndex(int id) const;                        // -1 if gone
     bool Shown(const Ctl& c) const { return c.visible && !c.collapsed; }   // in the tree: not inside a closed expander

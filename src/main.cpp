@@ -1274,6 +1274,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(hwnd, TIMER_REFRESH);
             InvalidateWallpaperInfo();   // a display change, or a background colour set in Settings
             Refresh();
+            SettingsWindowReloaded();   // its list of monitors
             break;
         case TIMER_ATTACH:
             KillTimer(hwnd, TIMER_ATTACH);
