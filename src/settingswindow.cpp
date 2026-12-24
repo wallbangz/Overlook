@@ -381,8 +381,17 @@ void Window::BuildControls() {
     // Look: where and how big, colour, opacity and shadow, night and OLED care. The live preview comes first.
     { Item it; it.noteKind = kPreview; PG(kLookPage).items.push_back(it); }
     header(kLookPage, L"Position and size");
-    row({ slider(kLookPage, L"VerticalPosition", L"Vertical position", L"% of the screen height (width on a portrait screen), from the top",
-                 0, 100, 0.1, 1, L" %", 1) }, kIcoVerticalPos);
+    {
+        const int p = add(Kind::Combo, kLookPage, L"Position", L"Position", L"In a corner the clock is smaller, with the weather beside the time");
+        ctls[p].options = { { L"top", L"Top centre" }, { L"centre", L"Centre" }, { L"top-left", L"Top left" }, { L"top-right", L"Top right" },
+                            { L"bottom-left", L"Bottom left" }, { L"bottom-right", L"Bottom right" } };
+        expander(kLookPage, { p }, kIcoPosition, L"");
+        const int v = slider(kLookPage, L"VerticalPosition", L"Vertical position", L"% of the screen height (width on a portrait screen), from the top",
+                             0, 100, 0.1, 1, L" %", 1);
+        ctls[v].dependsOn = L"Position=top";
+        row({ v });
+        endExp();
+    }
     expander(kLookPage, {}, 0xE8E9, L"-", L"Text size");
     row({ slider(kLookPage, L"TimeSize", L"Time size", L"Font size, in pixels at 100 % display scale", 40, 400, 1, 10, L"") });
     row({ slider(kLookPage, L"DateSize", L"Date size", L"Font size, in pixels at 100 % display scale", 8, 120, 1, 4, L"") });
@@ -1233,9 +1242,12 @@ void Window::UpdateSummaries() {
     static const struct { const wchar_t *key, *name; } kExtras[] = { { L"FeelsLike", L"feels like" }, { L"Wind", L"wind" },
         { L"UV", L"UV index" }, { L"AirQuality", L"air quality" }, { L"SunTimes", L"sunrise and sunset" } };
     for (auto& e : kExtras) if (on(e.key)) extras += (extras.empty() ? L"On: " : L", ") + std::wstring(e.name);
+    Settings placed;
+    placed.position = ctls[find(L"Position")].value;
     for (auto& c : ctls) {
         if (c.kind != Kind::Chevron) continue;
-        if (c.label == L"Text size") c.desc = L"Time " + text(L"TimeSize") + L", date " + text(L"DateSize");
+        if (c.label == L"Text size")
+            c.desc = L"Time " + text(L"TimeSize") + L", date " + text(L"DateSize") + (PlaceOf(placed).corner ? L"; a corner scales them down" : L"");
         if (c.label == L"Extras") c.desc = extras.empty() ? L"All off" : extras;
     }
 }
@@ -2768,16 +2780,6 @@ void Window::DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c) {
     }
     case kIcoMonitor:   // a clock's monitor: the screen of Position, without the clock
         screen();
-        break;
-    case kIcoVerticalPos:   // the screen, the clock near its top, and an up-down arrow beside it
-        screen();
-        tone(1);
-        rt_->FillRoundedRectangle(D2D1::RoundedRect(R(5, 6, 10.5f, 8.5f), k, k), brush_.Get());
-        line(14, 6, 14, 12);
-        line(12.75f, 7.25f, 14, 6);
-        line(15.25f, 7.25f, 14, 6);
-        line(12.75f, 10.75f, 14, 12);
-        line(15.25f, 10.75f, 14, 12);
         break;
     case kIcoPixelShift:   // a square, and the fainter copy it moves to
         stroke(rect(6, 6, 17, 17, 1.5f).Get(), 0.45f);
