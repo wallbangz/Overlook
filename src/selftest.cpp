@@ -663,7 +663,8 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
 //  - the time (with FixedDigits the weather too) stays where it is whatever comes and goes;
 //  - the lines keep their places at every scaling: kRows px, as above;
 //  - everything is on the screen and clear of the taskbar, on any side, on every screen;
-//  - on the narrowest screen a scaling allows, a long weather line and title give way.
+//  - on the narrowest screen a scaling allows, a long weather line and title give way, and on one a little
+//    wider that title still ends at the margin.
 // In the centre it is today's layout, with the date and time in the middle of the screen.
 bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
     constexpr float kTol = 0.6f, kRows = 2.f;
@@ -775,22 +776,25 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                 }
             }
         }
-        for (const wchar_t* corner : { kCorners[0], kCorners[1] }) {
+        for (int v = 0; v < 4; ++v) {   // (the wider one: the same title is cut later, and must still end at the margin)
+            const wchar_t* corner = kCorners[v % 2];
             Settings s = base;
             s.position = corner;
-            const RECT mon{ 0, 0, std::lround(600 * k), std::lround(960 * k) };
-            const std::wstring name = Fmt(L"%s, a busy day on the narrowest screen at %d%%", corner, scale);
+            const RECT mon{ 0, 0, std::lround((v < 2 ? 600 : 640) * k), std::lround(960 * k) };
+            const std::wstring name = Fmt(L"%s, a busy day on %s screen at %d%%", corner, v < 2 ? L"the narrowest" : L"a narrow", scale);
             FrameLayout f;
             if (!PrepareFitted(r, s, dpi, L"Wednesday, September 30", L"20:08", &busy, now, false, f, nullptr, nullptr,
                                track + std::wstring(80, L'm'), app::CornerRoom(mon, mon, dpi))) { fail(name + L": no layout"); continue; }
             const POINT pos = app::DesktopPos(mon, mon, dpi, s, f.g);
             const LONG m = std::lround(mon.right * 0.0945);
             for (const auto& l : kLines) {
-                float off = 0;
+                float off = 0, width = 0;
                 RECT b{};
-                if (!r.LineInkOffset(f, l.line, off, ~0u, &b)) { fail(name + L": no " + l.name); continue; }
+                if (!r.LineInkOffset(f, l.line, off, ~0u, &b, &width)) { fail(name + L": no " + l.name); continue; }
                 ++n;
                 if (pos.x + b.left < m - 2 || pos.x + b.right > mon.right - m + 2) fail(name + Fmt(L": the %s goes over the margin", l.name));
+                const float outer = (off + (v % 2 ? width : -width) / 2) * k;
+                if (l.line == CR::kMediaLine && std::fabs(outer) > kTol) fail(name + Fmt(L": the title is %+.2f px off the margin", outer));
             }
         }
         {

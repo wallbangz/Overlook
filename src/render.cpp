@@ -364,8 +364,9 @@ bool ClockRenderer::Prepare(const Settings& given, UINT dpi, const std::wstring&
 
     {
         wchar_t sk[256];
-        swprintf_s(sk, L"%u|%g|%g|%g|%g|%g|%g|%g|%g|", dpi, s.timeSize, s.timeTracking, s.dateSize, s.dateTracking,
-                   s.weatherSize, mediaSize, s.weatherMaxWidth, f.timeRefWidth);
+        // (the budget too: in a corner the screen's width limits it, so a long title can end elsewhere on another monitor)
+        swprintf_s(sk, L"%u|%g|%g|%g|%g|%g|%g|%g|%g|%g|", dpi, s.timeSize, s.timeTracking, s.dateSize, s.dateTracking,
+                   s.weatherSize, mediaSize, s.weatherMaxWidth, f.timeRefWidth, f.weatherBudget);
         f.styleKey = sk + s.timeFeatures + L"|" + s.dateFeatures + (s.fixedDigits ? L"|fixed" : L"");
     }
     if (f.place.corner) {
