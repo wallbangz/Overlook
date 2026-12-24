@@ -688,6 +688,17 @@ void SaveBool(const wchar_t* key, bool v) { SaveStringTo(IniPath(), key, v ? L"1
 
 void SaveString(const wchar_t* key, const std::wstring& v) { SaveStringTo(IniPath(), key, v); }
 
+bool ClearForcedEffects(const std::wstring& path) {
+    IniDoc doc;
+    if (!doc.Load(path)) return false;
+    for (const std::wstring& spec : MonitorSections(doc))
+        while (doc.Remove(kMonitorPrefix + spec, L"WeatherEffectsForce")) {}
+    doc.Set(kSection, L"WeatherEffectsForce", L"");
+    // With a comment after it, an emptied value would read as that comment: the line goes, which means the same.
+    if (std::wstring v; doc.Get(kSection, L"WeatherEffectsForce", v) && !v.empty()) doc.Remove(kSection, L"WeatherEffectsForce");
+    return doc.Save(path);
+}
+
 static std::wstring RunCommand() { return L"\"" + ExePath() + L"\""; }
 
 bool IsAutostartEnabled() {

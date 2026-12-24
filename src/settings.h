@@ -182,6 +182,9 @@ void SaveBool(const wchar_t* key, bool v);
 void SaveString(const wchar_t* key, const std::wstring& v);   // into [Clock]
 bool SaveStringTo(const std::wstring& path, const wchar_t* key, const std::wstring& v);   // the same into any file, keeping its encoding
 
+// Back to the real weather everywhere: WeatherEffectsForce emptied in [Clock] and taken out of every [Monitor ...] section.
+bool ClearForcedEffects(const std::wstring& path);
+
 // HKCU Run key
 bool IsAutostartEnabled();
 void SetAutostart(bool on);

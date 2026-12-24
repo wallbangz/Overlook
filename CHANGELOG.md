@@ -10,6 +10,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Changed
 - **Now playing says the song first, then the artist**, so a long list of artists no longer cuts off the song title. To go back, set **What it shows** to **Artist, then song**. (#9)
+- **A forced weather effect no longer keeps a yellow label on the clock.** A calmer one, such as RAIN, ALWAYS ON, shows for 10 seconds when you pick the effect and each time Overlook starts. After that the tray menu says it: **Always rain (click to stop)** goes back to the real weather.
 
 ## [0.5.0] - 2026-12-23
 

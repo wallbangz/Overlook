@@ -746,6 +746,20 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
                 "now playing: its width follows WeatherMaxWidth until NowPlayingMaxWidth is set");
     }
 
+    // The tray menu's way back from a forced effect: gone from [Clock] and from every monitor, nothing else touched.
+    {
+        const std::wstring p = dir + L"\\t-forced.ini";
+        WriteText(p, L"[Clock]\r\nWeatherEffects=1\r\nWeatherEffectsForce=rain ; note\r\nTimeSize=150\r\n"
+                     L"[Monitor 1]\r\nWeatherEffectsForce=snow\r\nTint=20\r\n[Monitor 2]\r\nWeatherEffectsForce=\r\n");
+        const Settings was = LoadSettingsFrom(p), was1 = MonitorSettingsFrom(p, was, L"1");
+        const bool saved = ClearForcedEffects(p);
+        const Settings s = LoadSettingsFrom(p), s1 = MonitorSettingsFrom(p, s, L"1"), s2 = MonitorSettingsFrom(p, s, L"2");
+        r.Check(was.weatherEffectsForce == L"rain" && was1.weatherEffectsForce == L"snow" && saved && s.weatherEffectsForce.empty() &&
+                s1.weatherEffectsForce.empty() && s2.weatherEffectsForce.empty() && s.weatherEffects && s.timeSize == 150 && s1.tint == 20,
+                "forced effect: the tray menu clears it everywhere and leaves the rest");
+        r.Check(!ClearForcedEffects(dir + L"\\t-no-such-file.ini"), "forced effect: no file, nothing written");
+    }
+
     // Colour: the clock's reader also takes what wcstoul takes in six characters (0x0FFF, +FFFFF);
     // the settings window shows those as invalid. Kept as it is, so no file reads differently.
     {

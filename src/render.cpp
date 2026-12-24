@@ -972,14 +972,18 @@ void ClockRenderer::SetFxShown(HWND hwnd, bool shown, double fadeSeconds) {
     Commit();
 }
 
-void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, int x, int y, float dpi) {
+void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, bool amber, int x, int y, float dpi) {
     Target* t = EnsureTarget(hwnd);
     if (!t) return;
-    const std::wstring key = text + L"|" + std::to_wstring(dpi);
+    const std::wstring key = text + (amber ? L"|amber|" : L"|") + std::to_wstring(dpi);
     if (text.empty()) {
         if (t->badgeKey.empty()) return;
-        t->badge->SetContent(nullptr);
-        t->badgeSurface.Reset();
+        // Faded out by DWM; the invisible pill (a few KB) stays until the next one replaces it.
+        ComPtr<IDCompositionAnimation> fade = Ease(0.6, 1.f, 0.f);
+        if (!t->badgeGroup || !fade || FAILED(t->badgeGroup->SetOpacity(fade.Get()))) {
+            t->badge->SetContent(nullptr);
+            t->badgeSurface.Reset();
+        }
         t->badgeKey.clear();
         Commit();
         return;
@@ -1003,7 +1007,7 @@ void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, int x, int y,
         dc->Clear(D2D1::ColorF(0, 0, 0, 0));
         ComPtr<ID2D1SolidColorBrush> bg, fg;
         dc->CreateSolidColorBrush(D2D1::ColorF(0.08f, 0.08f, 0.10f, 0.72f), &bg);
-        dc->CreateSolidColorBrush(D2D1::ColorF(1.0f, 0.72f, 0.18f, 1.f), &fg);   // amber: a warning, not a theme colour
+        dc->CreateSolidColorBrush(amber ? D2D1::ColorF(1.0f, 0.72f, 0.18f, 1.f) : D2D1::ColorF(0.86f, 0.87f, 0.92f, 1.f), &fg);   // (not theme colours)
         if (bg && fg) {
             dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, (float)W, (float)H), H / 2.f, H / 2.f), bg.Get());
             dc->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation((float)off.x, (float)off.y));
@@ -1014,6 +1018,8 @@ void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, int x, int y,
         t->badgeSurface = s;
         t->badgeW = W; t->badgeH = H;
         t->badge->SetContent(s.Get());
+        if (!t->badgeGroup && SUCCEEDED(dcomp_->CreateEffectGroup(&t->badgeGroup))) t->badge->SetEffect(t->badgeGroup.Get());
+        if (t->badgeGroup) t->badgeGroup->SetOpacity(1.f);   // (an earlier fade-out left it at 0)
         t->badgeKey = key;
     }
     t->badge->SetOffsetX((float)(x - t->badgeW / 2));

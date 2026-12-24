@@ -1970,7 +1970,7 @@ void Window::LayoutPage(Page& p) {
                     text = debug && !sim.empty()
                         ? L"Forced: " + name + L". While debug mode is on, Simulate weather on the Debug page shows instead."
                         : L"Forced: the clock shows " + name + L" and ignores the real weather, until Effect is set back to "
-                          L"The real weather. The clock says so under its text.";
+                          L"The real weather. The tray menu can turn it off too.";
                 else if (!name.empty() && sim.empty() && it.noteKind == kDebugForced)
                     text = L"Weather › Effects has Effect set to " + name + L", so that is what shows. Pick a weather here "
                            L"to try another one, or set Effect back to The real weather.";
