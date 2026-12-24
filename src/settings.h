@@ -36,6 +36,7 @@ struct Settings {
     std::wstring weatherCity;        // "Lisbon", "Porto, PT", a postcode...
     bool   weatherFahrenheit = false;
     bool   showWeather   = true;     // per-monitor switch for the line
+    bool   highLow       = true;     // today's high and low after the temperature
     bool   feelsLike     = true;     // "feels 12°" when it differs from the temperature by >= feelsLikeDiff
     double feelsLikeDiff = 2.0;
     bool   wind          = true;     // wind speed/direction when >= windThreshold (km/h, or mph with F)

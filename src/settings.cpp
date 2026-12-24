@@ -228,6 +228,8 @@ L"WeatherEffectsOnBattery=0\r\n"
 L"WeatherEffectsOverRemote=0\r\n"
 L"; Show the weather line (ShowWeather=0 in a [Monitor ...] section hides it on that monitor)\r\n"
 L"ShowWeather=1\r\n"
+L"; Today's high and low on it (0 = only the temperature now, and the extras)\r\n"
+L"HighLow=1\r\n"
 L"; Extras, each shown only when it matters:\r\n"
 L";   \"feels 12°\" when the apparent temperature differs by FeelsLikeDiff degrees or more\r\n"
 L"FeelsLike=1\r\n"
@@ -451,6 +453,7 @@ const KeyDef kKeys[] = {
     N(L"ShadowOffsetY", &St::shadowOffsetY, -100, 100),
     B(L"AdaptiveLegibility", &St::adaptiveLegibility),
     B(L"ShowWeather", &St::showWeather),
+    B(L"HighLow", &St::highLow),
     B(L"FeelsLike", &St::feelsLike),
     N(L"FeelsLikeDiff", &St::feelsLikeDiff, 0, 50),
     B(L"Wind", &St::wind),

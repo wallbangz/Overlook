@@ -284,6 +284,17 @@ void BuildSynthetic(Builder& b) {
         b.Add(L"busy: rain + feels + air + UV + wind (air ranks above UV and wind)", w);
     }
 
+    // Without the day's high and low (HighLow=0), alone and with extras around where they were.
+    {
+        WeatherReading w = b.Base();
+        Settings s = b.Defaults();
+        s.highLow = false;
+        b.Add(L"no high and low", w, s);
+        w.code = 61;
+        w.hasApparent = true; w.apparent = 8; w.hasWind = true; w.windSpeed = 45; w.windDir = 270;
+        b.Add(L"no high and low: feels + wind", w, s);
+    }
+
     // Now-playing line under the weather line (and alone, without weather).
     {
         WeatherReading w = b.Base();

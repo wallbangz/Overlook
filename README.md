@@ -10,7 +10,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 - **A lock-screen look, on the desktop**: the date over a large time, centred on each monitor, a style that began with the macOS lock screen. Digits slide and fade as the minute changes.
 - **Matches your wallpaper**: light or dark text, tinted toward the wallpaper's colour, updated when the wallpaper or slideshow changes. On a busy wallpaper the shadow and the smaller lines get stronger so everything stays readable.
-- **Weather**: temperature and high/low, plus extras only when they matter (rain, feels-like, wind, UV, air quality, sunrise or sunset). No account or API key: just type your city.
+- **Weather**: temperature and high/low (or just the temperature), plus extras only when they matter (rain, feels-like, wind, UV, air quality, sunrise or sunset). No account or API key: just type your city.
 - **Weather effects** (off by default): clouds, fog, rain, sleet, snow and thunderstorms drift over the wallpaper, below the clock and icons, following the real weather and wind. Or pick one effect to keep. They pause behind maximised windows and, unless you say otherwise, on battery.
 - **Screensaver**: the same clock on a black screen or your darkened wallpaper, drifting slowly to spare OLED screens, with the weather and what's playing.
 - **Now playing**: the song and artist from Spotify and other music apps, dimmed while paused.
