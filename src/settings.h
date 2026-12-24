@@ -152,6 +152,7 @@ struct KeyDef {
     int    Settings::*i = nullptr;
     double lo = 0, hi = 0;                  // Num (and WeatherMaxWidth): the clamp
     const wchar_t* specialDef = nullptr;    // Special with a bool field: the default as ini text ("C", "ink"...)
+    const wchar_t* since = nullptr;         // the release it arrived in ("0.6.0", without -beta); none: before 0.5.1 (newsettings.h)
 };
 const KeyDef* SettingKeys(size_t* count);
 const KeyDef* FindKey(const std::wstring& name);   // case-insensitive; nullptr if unknown

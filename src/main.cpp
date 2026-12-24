@@ -23,6 +23,7 @@
 #include "icons.h"
 #include "settingswindow.h"
 #include "inifile.h"
+#include "newsettings.h"
 #include "weatherfx.h"
 #include "../res/resource.h"
 #include "update.h"
@@ -1597,6 +1598,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     g_iniTime = IniWriteTime();
     LogHeader();
     if (g_s.debugMode) Log(L"debug mode on");
+    if (!unread) NewSettingsStart();
     {   // an installed Overlook.scr follows the exe through updates (a copy in use is tried again next start)
         DWORD err = 0;
         const SaverSync sync = SyncSaverCopy(false, &err);

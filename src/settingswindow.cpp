@@ -4,6 +4,7 @@
 // which keeps comments and the user's own values, and applied through the clock's usual reload.
 #include "settingsui.h"
 #include "settings.h"
+#include "newsettings.h"
 #include "strutil.h"
 #include "update.h"
 #include "../res/resource.h"
@@ -162,6 +163,9 @@ bool AppsLight() {
 
 // What a Copy control says until it has copied (the Debug page's card keeps its title).
 const wchar_t* RestLabel(const Ctl& c) { return c.action == kCopyReport ? L"Copy report" : kCopyText; }
+
+// The key a control sets, for its mark as new (the profile's list isn't bound to its key).
+std::wstring KeyOf(const Ctl& c) { return c.action == kProfile ? L"Profile" : c.key; }
 
 }   // namespace
 
@@ -335,6 +339,10 @@ void Window::BuildControls() {
         ctls[crumb_].action = kBack;
         ctls[crumb_].look = LinkLook::Crumb;
         ctls[crumb_].visible = false;
+        allSeen_ = add(Kind::Link, -1, L"", L"Mark all as seen", L"Takes the mark off every new setting, on every page", L"");
+        ctls[allSeen_].action = kAllSeen;
+        ctls[allSeen_].look = LinkLook::Title;
+        ctls[allSeen_].visible = false;   // (Layout)
         Page eff; eff.name = L"Effects";   // kSubWeatherEffects
         subs_.push_back(eff);
         Page line; line.name = L"Weather line";   // kSubWeatherLine
@@ -1269,6 +1277,69 @@ std::wstring Window::OwnInside(int lc) const {
     return names;
 }
 
+// ---- settings that came with an update (newsettings.h). Each is marked beside its title until it has been used once,
+// and so are the pages and closed cards that lead to one. New in a first install: nothing.
+
+bool Window::IsNew(int i) const {
+    return !new_.empty() && ctls[i].kind != Kind::Reset && ctls[i].page != -2 && new_.count(KeyOf(ctls[i])) > 0;
+}
+
+void Window::AddNew(const Page& p, int expId, std::vector<int>& out) const {
+    for (auto& it : p.items) {
+        if (expId && it.inExp != expId) continue;
+        for (int i : it.ctls) {
+            if (IsNew(i) && std::none_of(out.begin(), out.end(), [&](int o) { return KeyOf(ctls[o]) == KeyOf(ctls[i]); })) out.push_back(i);
+            if (!expId && ctls[i].subPage >= 0) AddNew(subs_[ctls[i].subPage], 0, out);
+        }
+    }
+}
+
+std::vector<int> Window::NewInside(int i) const {
+    std::vector<int> out;
+    if (new_.empty()) return out;
+    if (ctls[i].kind == Kind::NavItem) { AddNew(pages_[ctls[i].owner], 0, out); return out; }
+    for (auto* v : { &pages_, &subs_ })
+        for (auto& p : *v)
+            for (auto& it : p.items) {
+                int chev = -1;
+                for (int k : it.ctls) if (ctls[k].kind == Kind::Chevron) chev = k;
+                if (chev < 0 || (i != chev && i != RowOwner(it))) continue;
+                if (ctls[chev].subPage >= 0) AddNew(subs_[ctls[chev].subPage], 0, out);
+                else if (!it.expanded) AddNew(p, it.expId, out);
+                return out;
+            }
+    return out;
+}
+
+int Window::NewMark(int i) const { return IsNew(i) ? -1 : (int)NewInside(i).size(); }
+
+void Window::Used(const std::wstring& key) {
+    if (!new_.erase(key)) return;
+    NewSettingUsed(key);
+    for (size_t i = 0; i < ctls.size(); ++i) if (KeyOf(ctls[i]) == key && ctls[i].kind != Kind::Reset) UiaRaiseStatus(*this, (int)i);
+    NewChanged();
+}
+
+void Window::AllSeen() {
+    new_.clear();
+    NewSettingsAllSeen();
+    NewChanged();
+}
+
+void Window::NewChanged() {
+    const bool link = ctls[allSeen_].visible;
+    Layout();
+    if (link && !ctls[allSeen_].visible) {
+        if (focus_ == allSeen_)
+            for (size_t i = 0; i < ctls.size(); ++i)
+                if (ctls[i].kind == Kind::NavItem && ctls[i].owner == page_) SetFocusCtl((int)i, kbdCues_);
+        UiaRaiseStructure(*this, UiaNode::Pane);
+    }
+    for (size_t i = 0; i < ctls.size(); ++i)
+        if (ctls[i].kind == Kind::NavItem && ctls[i].owner == page_) UiaRaiseStatus(*this, (int)i);
+    Invalidate();
+}
+
 bool Window::IsExpanded(int expId) const {
     for (auto* v : { &pages_, &subs_ })
         for (auto& p : *v)
@@ -1480,8 +1551,9 @@ bool Window::NavMarker(float& top, float& bottom) const {
 
 void Window::Write(int i, const std::wstring& v) {
     Ctl& c = ctls[i];
-    if (c.action == kProfileName) { RenameProfileTo(v); return; }
+    if (c.action == kProfileName) { Used(L"Profile"); RenameProfileTo(v); return; }
     if (c.key.empty()) return;
+    Used(c.key);
     bool overridden = false;
     const std::wstring now = Effective(c, &overridden);
     const bool global = c.appWide || scope_ == 0;
@@ -1588,6 +1660,7 @@ void Window::UseProfile(const std::wstring& name) {
 }
 
 void Window::AddProfile() {
+    Used(L"Profile");
     EndEdit(true);
     if (sliderPending_) CommitSlider();
     BackupIniOnce(iniPath_);
@@ -1823,8 +1896,13 @@ int Window::RowLabelFor(int i) const {
 
 std::wstring Window::UiaItemStatus(int i) const {
     const Ctl& c = ctls[i];
-    if (c.overridden && scope_ > 0 && !c.appWide && c.monitorId.empty() && c.kind != Kind::Reset) return L"Set for " + scopeName_ + L" only";
-    return c.elsewhere;
+    std::wstring s;
+    if (IsNew(i)) s = L"New";
+    else if (c.kind == Kind::NavItem || c.kind == Kind::Chevron)   // (a card's chevron: what leads there)
+        for (int k : NewInside(i)) s += (s.empty() ? L"New inside: " : L", ") + ctls[k].label;
+    const std::wstring own = c.overridden && scope_ > 0 && !c.appWide && c.monitorId.empty() && c.kind != Kind::Reset
+                                 ? L"Set for " + scopeName_ + L" only" : c.elsewhere;
+    return s.empty() || own.empty() ? s + own : s + L". " + own;
 }
 
 std::wstring Window::UiaHelp(int i) const {
@@ -1955,6 +2033,7 @@ std::vector<UiaNode> Window::UiaTree() const {
         } else {
             put(pane, ti);
         }
+        if (allSeen_ >= 0 && Shown(ctls[allSeen_])) ctlNode(pane, allSeen_);
         const Page& pg = Cur();
         const bool isSub = sub_ >= 0;
         const int pi = isSub ? sub_ : page_;
@@ -2011,7 +2090,7 @@ std::vector<UiaNode> Window::UiaTree() const {
     }
     for (size_t i = 0; i < ctls.size(); ++i) {   // the footer: Undo, the ini link, the debug label
         const Ctl& c = ctls[i];
-        if (c.page == -1 && Shown(c) && c.look != LinkLook::Crumb && (c.kind == Kind::Button || c.kind == Kind::Link || c.kind == Kind::Static))
+        if (c.page == -1 && Shown(c) && c.look != LinkLook::Crumb && c.look != LinkLook::Title && (c.kind == Kind::Button || c.kind == Kind::Link || c.kind == Kind::Static))
             ctlNode(0, (int)i);
     }
     return t;
@@ -2030,8 +2109,8 @@ int Window::CtlIndex(int id) const {
 
 std::vector<int> Window::UiaOrder() const {
     std::vector<int> out;
-    auto paneEnd = [&](const Ctl& c) {   // (the breadcrumb comes with the page, not at the end)
-        return (c.kind == Kind::Button || c.kind == Kind::Link || c.kind == Kind::Static) && c.look != LinkLook::Crumb;
+    auto paneEnd = [&](const Ctl& c) {   // (the title's links come with the page, not at the end)
+        return (c.kind == Kind::Button || c.kind == Kind::Link || c.kind == Kind::Static) && c.look != LinkLook::Crumb && c.look != LinkLook::Title;
     };
     for (size_t i = 0; i < ctls.size(); ++i)
         if (ctls[i].page == -1 && ctls[i].visible && !paneEnd(ctls[i])) out.push_back((int)i);
@@ -2317,7 +2396,7 @@ D2D1_RECT_F Window::ViewRect(int i) const {
     return r;
 }
 
-float Window::TextWidth(const std::wstring& s, IDWriteTextFormat* f) {
+float Window::TextWidth(const std::wstring& s, IDWriteTextFormat* f) const {
     ComPtr<IDWriteTextLayout> l;
     if (!f || FAILED(dw_->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 4000, 100, &l))) return 0;
     l->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -2336,7 +2415,13 @@ static float TextHeight(IDWriteFactory* dw, const std::wstring& s, IDWriteTextFo
 
 // A card's title is one line, or two where a narrow window leaves it too little room.
 float Window::TitleHeight(int lc, float textW) const {
-    return std::max(20.f, TextHeight(dw_.Get(), ctls[lc].label, bodyWrap_.Get(), textW - (HasDot(lc) ? 14 : 0)));
+    return std::max(20.f, TextHeight(dw_.Get(), ctls[lc].label, bodyWrap_.Get(), textW - (HasDot(lc) ? 14 : 0) - NewMarkWidth(NewMark(lc))));
+}
+
+static std::wstring NewMarkText(int mark) { return mark < 0 ? L"New" : std::to_wstring(mark) + L" new"; }
+
+float Window::NewMarkWidth(int mark) const {
+    return mark ? 10 + TextWidth(NewMarkText(mark), badge_.Get()) + 14 : 0;
 }
 
 void Window::Layout() {
@@ -2365,6 +2450,15 @@ void Window::Layout() {
         case Kind::Link:
             if (c.look == LinkLook::Crumb) {   // the parent's name at the start of a sub-page's title
                 c.box = c.visible ? D2D1_RECT_F{ ColLeft() + 2, 14, ColLeft() + 2 + TextWidth(c.label, title_.Get()) + 4, kTitleH - 14 } : D2D1_RECT_F{};
+                break;
+            }
+            if (c.look == LinkLook::Title) {   // at the right of the title, while the page has something new and there is room
+                const float w = TextWidth(c.label, body_.Get()) + 4;
+                const float title = (sub_ >= 0 ? ctls[crumb_].box.right + 40 : ColLeft() + 2) + TextWidth(Cur().name, title_.Get());
+                std::vector<int> some;
+                AddNew(pages_[page_], 0, some);
+                c.visible = !some.empty() && title + 16 + w <= ColRight();
+                c.box = c.visible ? D2D1_RECT_F{ ColRight() - w, 29, ColRight(), 57 } : D2D1_RECT_F{};
                 break;
             }
             c.box = { kPad, h_ - 50, kPad + TextWidth(c.label, body_.Get()) + 26, h_ - 22 };
@@ -2587,7 +2681,7 @@ void Window::LayoutPage(Page& p) {
         }
         const float textW = x1 - textL - rightPad - ctlsW - 16;
         ctls[labelOwner].tagged = SharedHere(ctls[labelOwner]) &&   // (no room for the tag: the line under the title says it)
-            TextWidth(ctls[labelOwner].label, body_.Get()) + 10 + TextWidth(kTagText, caption_.Get()) + 16 <= textW;
+            TextWidth(ctls[labelOwner].label, body_.Get()) + NewMarkWidth(NewMark(labelOwner)) + 10 + TextWidth(kTagText, caption_.Get()) + 16 <= textW;
         const std::wstring shown = ShownDesc(labelOwner);
         const float descH = TextHeight(dw_.Get(), shown, caption_.Get(), textW);
         const float topH = std::max(shown.empty() ? 48.f : 62.f, 22 + TitleHeight(labelOwner, textW) + descH);
@@ -2644,6 +2738,17 @@ void Window::LayoutPage(Page& p) {
 // ================================================================== drawing
 
 void Window::Invalidate() { if (hwnd) InvalidateRect(hwnd, nullptr, FALSE); }
+
+// The mark of something new, at `left` and centred on cy: beside a setting, or a page or card with new ones inside.
+void Window::DrawNewMark(int mark, float left, float cy, bool selected) {
+    if (!mark) return;
+    // (The links' green, a little nearer the text's colour: 4.5:1 or more on the tint, also on the selected page.)
+    const D2D1_COLOR_F c = !t_.contrast ? Mix(t_.link, t_.text, 0.3f) : selected ? t_.onAccent : t_.text;
+    const D2D1_RECT_F r{ left, cy - 9, left + NewMarkWidth(mark) - 10, cy + 9 };
+    if (t_.contrast) StrokeRound(r, 9, c);
+    else FillRound(r, 9, Faded(t_.accent, t_.dark ? 0.2f : 0.12f));
+    DrawText(NewMarkText(mark), badge_.Get(), r, c, DWRITE_TEXT_ALIGNMENT_CENTER);
+}
 
 void Window::DrawText(const std::wstring& s, IDWriteTextFormat* f, const D2D1_RECT_F& rc, const D2D1_COLOR_F& c,
                       DWRITE_TEXT_ALIGNMENT a, bool center) {
@@ -2944,13 +3049,14 @@ void Window::DrawGroup(const Page& p, const Item& h, float dy) {
 void Window::DrawContent() {
     const Page& p = Cur();
     const D2D1_RECT_F cr = ContentRect();
+    const float titleR = ctls[allSeen_].visible ? ctls[allSeen_].box.left - 12 : ColRight();
     if (sub_ < 0) {
-        DrawText(p.name, title_.Get(), { ColLeft() + 2, 14, ColRight(), kTitleH - 14 }, t_.text);
+        DrawText(p.name, title_.Get(), { ColLeft() + 2, 14, titleR, kTitleH - 14 }, t_.text);
     } else {   // "Weather > Effects": the parent's name is the breadcrumb control, drawn with the pane
         const float sx = ctls[crumb_].box.right + 10;
         const wchar_t sep[2] = { 0xE76C, 0 };
         DrawText(sep, icon_.Get(), { sx, 14, sx + 20, kTitleH - 14 }, t_.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
-        DrawText(p.name, title_.Get(), { sx + 30, 14, ColRight(), kTitleH - 14 }, t_.text);
+        DrawText(p.name, title_.Get(), { sx + 30, 14, titleR, kTitleH - 14 }, t_.text);
     }
     float adx = 0, ady = 0, aop = 1;   // a page transition: the rows move and fade as one, inside the content area
     const bool anim = PageAnim(adx, ady, aop);
@@ -3052,14 +3158,17 @@ void Window::DrawContent() {
             rt_->FillEllipse(D2D1::Ellipse({ tx + 3, titleTop + 10 }, 3, 3), brush_.Get());
             tx += 14;
         }
-        DrawText(c.label, bodyWrap_.Get(), { tx, titleTop, textR, titleTop + titleH }, tc);
+        const int mark = NewMark(lc);
+        const float markW = NewMarkWidth(mark), titleW = std::min(TextWidth(c.label, body_.Get()), textR - tx - markW);
+        DrawText(c.label, bodyWrap_.Get(), { tx, titleTop, textR - markW, titleTop + titleH }, tc);
+        DrawNewMark(mark, tx + titleW + 10, titleTop + 10, false);
         if (!desc.empty()) {
             const float descH = TextHeight(dw_.Get(), desc, caption_.Get(), textR - textL);
             DrawText(desc, caption_.Get(), { textL, titleTop + titleH, textR, titleTop + titleH + descH + 2 }, dc,
                      DWRITE_TEXT_ALIGNMENT_LEADING, false);
         }
         if (c.tagged) {   // app-wide, while a monitor is chosen: an outlined tag beside the title
-            const float l = tx + TextWidth(c.label, body_.Get()) + 10, my = titleTop + 10;
+            const float l = tx + titleW + markW + 10, my = titleTop + 10;
             const D2D1_RECT_F tag{ l, my - 9, l + TextWidth(kTagText, caption_.Get()) + 16, my + 9 };
             StrokeRound(tag, 9, t_.contrast ? dc : Faded(dc, 0.5f));
             DrawText(kTagText, caption_.Get(), tag, dc, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -3132,7 +3241,10 @@ void Window::DrawCtl(int i, bool inContent) {
             gc = tint ? Rgb((tint >> 16) & 255, (tint >> 8) & 255, tint & 255) : t_.dark ? Rgb(252, 225, 0) : Rgb(157, 93, 0);
         }
         DrawText(ic, icon_.Get(), { r.left + 14, r.top, r.left + 34, r.bottom }, gc);
-        DrawText(c.label, body_.Get(), { r.left + 46, r.top, r.right - 8, r.bottom }, nc);
+        const int mark = NewMark(i);
+        const float markW = NewMarkWidth(mark);
+        DrawText(c.label, body_.Get(), { r.left + 46, r.top, r.right - 8 - markW, r.bottom }, nc);
+        DrawNewMark(mark, r.right - 12 - markW + 10, cy, sel);
         if (focused) FocusRing(r, 4);
         break;
     }
@@ -3253,6 +3365,11 @@ void Window::DrawCtl(int i, bool inContent) {
         if (c.look == LinkLook::Card) { DrawLinkCard(i); break; }
         if (c.look == LinkLook::Crumb) {   // the parent's name in a sub-page's title: grey, the link colour under the mouse
             DrawText(c.label, title_.Get(), r, Mix(t_.text2, t_.link, lit));
+            if (focused) FocusRing(r, 4);
+            break;
+        }
+        if (c.look == LinkLook::Title) {
+            DrawText(c.label, body_.Get(), { r.left + 2, r.top, r.right, r.bottom }, Mix(t_.link, t_.text, lit));
             if (focused) FocusRing(r, 4);
             break;
         }
@@ -3497,6 +3614,7 @@ void Window::Activate(int i) {
         break;
     case Kind::Button: case Kind::Link:
         if (c.action == kBack) CloseSub(true);
+        else if (c.action == kAllSeen) AllSeen();
         else if (c.action == kUndo) Undo();
         else if (c.action == kOpenIni) ShellExecuteW(hwnd, L"open", iniPath_.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         else if (c.action == kUrl) ShellExecuteW(hwnd, L"open", c.url.c_str(), c.args.empty() ? nullptr : c.args.c_str(), nullptr, SW_SHOWNORMAL);
@@ -3600,6 +3718,7 @@ void Window::CopyReport(int i) {
 // A value from the file past the track's end can be stepped back from, but never pushed further out.
 void Window::SetSlider(int i, double v, bool commitNow) {
     Ctl& c = ctls[i];
+    Used(c.key);
     const double lo = SliderMin(i), hi = SliderMax(i);
     v = std::clamp(v, lo, hi);
     v = c.lo + std::round((v - c.lo) / c.step) * c.step;
@@ -3651,6 +3770,7 @@ void Window::ComboStep(int i, int dir) {
 void Window::SelectOption(int i, int opt) {
     Ctl& c = ctls[i];
     if (opt < 0 || opt >= (int)c.options.size()) return;
+    Used(KeyOf(c));
     if (c.action == kScope) { SetScope(opt); return; }
     if (c.action == kProfile) { UseProfile(std::wstring(c.options[opt].value)); return; }   // (a copy: the list is made anew)
     if (editing_ == i) {
@@ -3665,6 +3785,7 @@ void Window::OpenPopup(int i) {
     if (ctls[i].action == kProfile && ReadProfiles()) LoadValues();   // (nothing watches the folder; before c: it can add rows to ctls)
     Ctl& c = ctls[i];
     if (c.options.empty()) return;
+    Used(KeyOf(c));   // (a look at the choices is enough)
     if (editing_ >= 0 && editing_ != i) EndEdit(true);
     EnsureVisible(i);
     popup_.ctl = i;
@@ -3792,7 +3913,7 @@ void Window::SetPage(int p) {
     ClosePopup(false);
     if (sliderPending_) CommitSlider();
     const bool navFocused = focus_ >= 0 && ctls[focus_].kind == Kind::NavItem;
-    const bool pageFocused = focus_ >= 0 && (ctls[focus_].page >= 0 || focus_ == crumb_);
+    const bool pageFocused = focus_ >= 0 && (ctls[focus_].page >= 0 || focus_ == crumb_ || focus_ == allSeen_);
     const bool marked = NavMarker(navTop0_, navBottom0_);   // from where it is now, also half way to another page
     page_ = p;
     scroll_ = 0;
@@ -3834,6 +3955,7 @@ void Window::EnsureVisible(int i) {
 }
 
 void Window::PickColor(int i) {
+    Used(ctls[i].key);
     static COLORREF custom[16] = {};
     CHOOSECOLORW cc{ sizeof(cc) };
     cc.hwndOwner = hwnd;
@@ -3949,6 +4071,7 @@ void Window::OnMouseDown(float x, float y, bool dbl) {
     Ctl& c = ctls[i];
     if (!c.enabled) return;
     if (c.kind == Kind::Edit || (c.kind == Kind::EditCombo && x < ViewRect(i).right - 34)) {
+        Used(c.key);   // (Tab alone also starts the editing, on the way to somewhere else)
         if (editing_ != i) StartEdit(i, false);
         // place the caret where the click was
         POINT pt{ (LONG)std::lround(x * scale_), (LONG)std::lround(y * scale_) };
@@ -4269,6 +4392,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
 
 bool Window::Create() {
     iniPath_ = IniPath();
+    new_ = NewSettingKeys();
     WNDCLASSEXW wc{ sizeof(wc) };
     if (!GetClassInfoExW(inst_, kClass, &wc)) {
         wc = { sizeof(wc) };
@@ -4564,6 +4688,13 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"nowplaying-expanded", 3, true, false, false, 1, -1, false },
         { L"weather-effects-expanded", 2, true, false, false, 1, kSubWeatherEffects, false },
         { L"weather-line-expanded", 2, false, false, false, 1, kSubWeatherLine, false },
+        // after an update: pages, closed cards and settings marked as new, beside a monitor's own values
+        { L"weather-new", 2, false, false, false, 0, -1, false },
+        { L"weather-effects-new", 2, false, false, false, -1, kSubWeatherEffects, false },
+        { L"weather-line-monitor2-new", 2, true, false, false, -1, kSubWeatherLine, false },
+        { L"nowplaying-new", 3, false, false, false, 1, -1, false },
+        { L"nowplaying-collapsed-new", 3, false, false, false, 0, -1, false },
+        { L"general-new", 5, false, false, false, -1, -1, false },
     };
     int failed = 0;
     for (auto& job : kJobs) {
@@ -4579,6 +4710,8 @@ int Window::Shot(const std::wstring& dir, bool light) {
         d.Set(L"Monitor 2", L"Tint", L"30");
         d.Set(L"Monitor 2", L"NightDim", L"1");
         d.Set(L"Monitor 2", L"RainThreshold", L"40");
+        new_.clear();
+        if (wcsstr(job.name, L"-new")) new_ = NewKeys({ L"0.6.0", L"0.5.0", {} });
         doc_ = d;
         iniUnread_ = wcsstr(job.name, L"-unread") != nullptr;
         notSaved_ = wcsstr(job.name, L"-notsaved") != nullptr;

@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "inifile.h"
+#include "newsettings.h"
 #include "strutil.h"
 #include <algorithm>
 #include <cmath>
@@ -640,6 +641,8 @@ KeyDef C(const wchar_t* k, COLORREF Settings::*m) {
 KeyDef X(const wchar_t* k, bool Settings::*m, const wchar_t* def, bool app) {
     KeyDef d{ k, KeyType::Special, app, kListed }; d.b = m; d.specialDef = def; return d;
 }
+// Every key added from now on says in which release: the settings window marks it as new after the update.
+KeyDef New(const wchar_t* since, KeyDef d) { d.since = since; return d; }
 
 using St = Settings;
 const KeyDef kKeys[] = {
@@ -663,7 +666,7 @@ const KeyDef kKeys[] = {
     N(L"ShadowOffsetY", &St::shadowOffsetY, -100, 100),
     B(L"AdaptiveLegibility", &St::adaptiveLegibility),
     B(L"ShowWeather", &St::showWeather),
-    B(L"HighLow", &St::highLow),
+    New(L"0.5.1", B(L"HighLow", &St::highLow)),
     B(L"FeelsLike", &St::feelsLike),
     N(L"FeelsLikeDiff", &St::feelsLikeDiff, 0, 50),
     B(L"Wind", &St::wind),
@@ -688,8 +691,8 @@ const KeyDef kKeys[] = {
     N(L"UVThreshold", &St::uvThreshold, 0, 20),
     B(L"AirQuality", &St::airQuality),
     B(L"NowPlaying", &St::nowPlaying),
-    S(L"NowPlayingText", &St::nowPlayingText),   // title-artist | artist-title | title | artist
-    N(L"NowPlayingMaxWidth", &St::nowPlayingMaxWidth, 50, 1000),   // without it: as WeatherMaxWidth
+    New(L"0.5.1", S(L"NowPlayingText", &St::nowPlayingText)),   // title-artist | artist-title | title | artist
+    New(L"0.5.1", N(L"NowPlayingMaxWidth", &St::nowPlayingMaxWidth, 50, 1000)),   // without it: as WeatherMaxWidth
     N(L"NowPlayingLinger", &St::nowPlayingLinger, 0, 3600),
     N(L"NowPlayingPausedOpacity", &St::nowPlayingPausedOpacity, 0, 100),
     N(L"SecondaryOpacity", &St::secondaryOpacity, 0, 100),
@@ -699,9 +702,9 @@ const KeyDef kKeys[] = {
     B(L"WeatherEffects", &St::weatherEffects),
     N(L"WeatherEffectsOpacity", &St::weatherEffectsOpacity, 0, 100),
     B(L"WeatherEffectsLightning", &St::weatherEffectsLightning),
-    N(L"WeatherEffectsLightningEvery", &St::weatherEffectsLightningEvery, 6, 60),
-    B(L"WeatherEffectsSun", &St::weatherEffectsSun),
-    S(L"WeatherEffectsStyle", &St::weatherEffectsStyle),   // smooth | paper
+    New(L"0.6.0", N(L"WeatherEffectsLightningEvery", &St::weatherEffectsLightningEvery, 6, 60)),
+    New(L"0.6.0", B(L"WeatherEffectsSun", &St::weatherEffectsSun)),
+    New(L"0.6.0", S(L"WeatherEffectsStyle", &St::weatherEffectsStyle)),   // smooth | paper
     S(L"WeatherEffectsForce", &St::weatherEffectsForce),
     N(L"TransitionMs", &St::transitionMs, 0, 5000),
     B(L"Hour24", &St::hour24),
@@ -726,7 +729,7 @@ const KeyDef kKeys[] = {
     X(L"UpdateChannel", &St::updateBeta, L"stable", kApp),   // stable | beta
     B(L"HideClocks", &St::hideClocks, kApp),
     S(L"HiddenMonitors", &St::hiddenMonitors, kApp),
-    S(L"Profile", &St::profile, kApp),   // then ProfileInUse: a name that can't be one is "Default"
+    New(L"0.6.0", S(L"Profile", &St::profile, kApp)),   // then ProfileInUse: a name that can't be one is "Default"
     S(L"NowPlayingApps", &St::nowPlayingApps, kApp),
     B(L"Log", &St::log, kApp),
     B(L"LogPrivate", &St::logPrivate, kApp),
@@ -831,7 +834,10 @@ static void MigrateOldName() {
 Settings LoadSettings(bool* unread) {
     MigrateOldName();
     const std::wstring path = IniPath();
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) WriteDefaultIni(path);
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        WriteDefaultIni(path);
+        NewSettingsFirstInstall();
+    }
     return LoadSettingsFrom(path, unread);
 }
 

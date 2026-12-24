@@ -72,6 +72,7 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 - **One monitor at a time:** pick a monitor under **Settings for** to give it its own values. **Reset** under a setting removes that monitor's value.
 - **Undo changes** puts everything back as it was when you opened the window. **Restore default settings** puts everything back as on first install, and keeps your settings as a profile first.
 - **Profiles** keep several setups. Changes are saved in the one in use.
+- **After an update,** settings that came with it have a small **New** label until you use them once.
 - **Cards that open:** the less used settings are inside the card they belong to: click its chevron.
 - It works from the keyboard and with screen readers, and follows Windows' light and dark mode and high contrast.
 

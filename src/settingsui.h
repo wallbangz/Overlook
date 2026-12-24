@@ -6,6 +6,7 @@
 #include <vector>
 #include <map>
 #include <memory>
+#include <set>
 #include <wrl/client.h>
 #include <d2d1_1.h>
 #include <dwrite_3.h>
@@ -42,13 +43,14 @@ enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, k
               kBack,                                                 // the breadcrumb's parent: back from a sub-page
               kFileNote,                                             // the strip saying that Overlook.ini can't be read or saved
               kRestore, kRestoreNote, kRestoreYes, kRestoreNo,      // General: Restore default settings, its line, and the two answers
-              kProfile, kProfileName, kNewProfile, kDeleteProfile }; // General: the profile in use, its name, and the two buttons
+              kProfile, kProfileName, kNewProfile, kDeleteProfile,   // General: the profile in use, its name, and the two buttons
+              kAllSeen };                                            // the title row's "Mark all as seen", for the new settings
 
 struct Option { std::wstring value, label; };
 
 // How a Link is drawn: text with a glyph at the end of a row, a whole clickable card (title, line
 // under it, open-in-new or chevron glyph), the page footer's help link, or one of the "In Windows:" links in a row.
-enum class LinkLook { Inline, Card, Footer, Crumb, Line };   // Crumb: the parent's name in a sub-page's title
+enum class LinkLook { Inline, Card, Footer, Crumb, Line, Title };   // Crumb: the parent's name in a sub-page's title; Title: at that row's end
 
 struct Ctl {
     int id = 0;                   // stable while the window is open (UI Automation runtime id)
@@ -188,6 +190,8 @@ public:
     std::wstring ValueText(int i) const;               // what the control shows ("80 %", "On", "Celsius")
     std::wstring UiaName(int i) const;
     bool HasDot(int lc) const;                         // a card's title has the dot of a monitor's own value
+    bool IsNew(int i) const;                           // a setting that came with an update and hasn't been used since
+    std::vector<int> NewInside(int i) const;           // such settings on a nav item's page, or behind card i's chevron while it is closed
     float TitleHeight(int lc, float textW) const;      // a card's title: one line, or two in a narrow window
     std::wstring ShownDesc(int i) const;               // the line under the label, as shown
     double SliderValue(int i) const;                   // the value the clock uses, even outside the track
@@ -240,6 +244,13 @@ private:
     void UpdateExpanders();                            // open or close the headers the user hasn't touched
     void UpdateSummaries();                            // the line under a card's title that tells what is set inside
     std::wstring OwnInside(int lc) const;              // the settings in a closed card that a monitor has its own value for
+    void AddNew(const Page& p, int expId, std::vector<int>& out) const;   // NewInside: a page's, or only the ones in one of its cards
+    int NewMark(int i) const;                          // what the mark at i says: 0 no mark, -1 new, else how many are inside
+    float NewMarkWidth(int mark) const;                // with the gap before it; 0 without a mark
+    void DrawNewMark(int mark, float left, float cy, bool selected);
+    void Used(const std::wstring& key);                // a new setting was used: its mark goes, for good
+    void AllSeen();
+    void NewChanged();
     bool SharedHere(const Ctl& c) const;               // app-wide, on a page that goes by monitor, with a monitor chosen
     bool ApplyCollapse();                              // Ctl::collapsed from the headers; true if focus moved
     bool IsExpanded(int expId) const;
@@ -308,7 +319,7 @@ private:
     void DrawPopup();
     void DrawText(const std::wstring& s, IDWriteTextFormat* f, const D2D1_RECT_F& rc, const D2D1_COLOR_F& c,
                   DWRITE_TEXT_ALIGNMENT a = DWRITE_TEXT_ALIGNMENT_LEADING, bool center = true);
-    float TextWidth(const std::wstring& s, IDWriteTextFormat* f);
+    float TextWidth(const std::wstring& s, IDWriteTextFormat* f) const;
     void FillRound(const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& c);
     void StrokeRound(const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& c, float px = 1);
     void DrawIcon(wchar_t kind, float x, float y, const D2D1_COLOR_F& c);   // a DrawnIcon in the 20-DIP square at x, y
@@ -393,6 +404,8 @@ private:
     int sub_ = -1;                 // the sub-page shown (index into subs_), -1 = none
     int subOpener_ = -1;           // the chevron that opened it: focus returns there
     int crumb_ = -1;               // the title's parent link (visible in a sub-page)
+    std::set<std::wstring> new_;   // the keys marked as new (newsettings.h)
+    int allSeen_ = -1;             // "Mark all as seen", at the right of the title while the page has any
     float savedScroll_ = 0;        // the parent page's scroll position
     LONGLONG animT0_ = 0;          // page animation: its start (QueryPerformanceCounter), 0 = none
     float animDx_ = 0, animDy_ = 0;   // and where the content starts from, in DIPs

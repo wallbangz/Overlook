@@ -1,12 +1,15 @@
 #include "inifile.h"
+#include "newsettings.h"
 #include "settings.h"
 #include "settingswindow.h"
 #include "strutil.h"
+#include "update.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <algorithm>
 #include <cmath>
 #include <cwctype>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -736,6 +739,53 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             }
         }
         r.Check(bad.empty(), "table: " + std::to_string(n) + " keys, unique names and fields" + (bad.empty() ? "" : ":" + bad));
+    }
+
+    // New settings (newsettings.h): every key added since 0.5.0 says in which release, and the marks come and go with updates.
+    {
+        std::string bad;
+        size_t before = 0;
+        for (size_t a = 0; a < n; ++a) {
+            if (_wcsnicmp(keys[a].name, L"Debug", 5) == 0) continue;
+            Version v;
+            if (!keys[a].since) ++before;
+            else if (!ParseVersion(keys[a].since, v) || !v.pre.empty()) bad += " " + Narrow(keys[a].name);
+        }
+        r.Check(bad.empty(), "new settings: each says a release, such as 0.6.0" + (bad.empty() ? "" : ":" + bad));
+        r.Check(before == 79, "new settings: a key added after 0.5.0 says in which release it arrived, with New(...) in settings.cpp ("
+                              + std::to_string(before) + " without, 79 came before)");
+
+        auto doc = [](const wchar_t* text) { IniDoc d; d.LoadBytes(ToBytes(text, CP_UTF8)); return d; };
+        const IniDoc old = doc(L"[Clock]\r\nTint=11\r\n");
+        const std::set<std::wstring> in051{ L"HighLow", L"NowPlayingText", L"NowPlayingMaxWidth" };
+        const std::set<std::wstring> in060{ L"WeatherEffectsStyle", L"WeatherEffectsSun", L"WeatherEffectsLightningEvery", L"Profile" };
+        std::set<std::wstring> both = in051;
+        both.insert(in060.begin(), in060.end());
+        auto has = [](const std::set<std::wstring>& all, const std::set<std::wstring>& some) {
+            return std::includes(all.begin(), all.end(), some.begin(), some.end()); };
+        auto any = [](const std::set<std::wstring>& all, const std::set<std::wstring>& some) {
+            return std::any_of(some.begin(), some.end(), [&](auto& k) { return all.count(k) > 0; }); };
+
+        r.Check(NewKeys(NewSettings{}).empty(), "new settings: none before the first start has been noted");
+        r.Check(!any(NewKeys(AfterFirstInstall(L"0.6.0")), both) && !any(NewKeys(AfterFirstInstall(L"0.6.0-beta.1")), both),
+                "new settings: none after a first install");
+        NewSettings s = AfterUpdate({}, L"0.6.0-beta.1", old);
+        r.Check(has(NewKeys(s), both), "new settings: 0.5.0 to 0.6.0 marks what came with 0.5.1 and 0.6.0");
+        const auto known = NewKeys(AfterUpdate({}, L"0.6.0", doc(L"[Clock]\r\nHighLow=1\r\nnowplayingtext=title\r\n[Monitor 2]\r\nWeatherEffectsStyle=paper\r\n")));
+        r.Check(!known.count(L"HighLow") && !known.count(L"NowPlayingText") && !known.count(L"WeatherEffectsStyle") && known.count(L"Profile"),
+                "new settings: one that Overlook.ini has already isn't new");
+        s.used.insert(L"Profile");
+        r.Check(AfterUpdate(s, s.version, old) == s, "new settings: the same version again changes nothing");
+        NewSettings next = AfterUpdate(s, L"0.6.0", old);
+        r.Check(NewKeys(next) == NewKeys(s) && next.version == L"0.6.0", "new settings: the marks stay from a beta to its release, and a used one stays away");
+        next = AfterUpdate(next, L"0.6.1", old);
+        r.Check(NewKeys(next) == NewKeys(s), "new settings: the marks stay from 0.6.0 to 0.6.1");
+        const NewSettings later = AfterUpdate(next, L"0.7.0-beta.1", old);
+        r.Check(!any(NewKeys(later), both) && later.from == L"0.6.1", "new settings: 0.7.0 starts afresh, with only its own");
+        r.Check(AfterUpdate(later, L"0.6.1", old) == later, "new settings: going back to an older version changes nothing");
+        r.Check(has(NewKeys(AfterUpdate(AfterFirstInstall(L"0.5.1"), L"0.7.0", old)), in060) &&
+                !any(NewKeys(AfterUpdate(AfterFirstInstall(L"0.5.1"), L"0.7.0", old)), in051),
+                "new settings: a release that was skipped counts too");
     }
 
     // An empty file reads as Settings{}, and so does every key written as DefaultText.
