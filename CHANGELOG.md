@@ -4,6 +4,10 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-24
+
+Two changes from the first feedback on 0.5.0. Existing `Overlook.ini` files keep working.
+
 ### Added
 - **Choose what the now-playing line shows** (`NowPlayingText`; Settings › Now playing › **What it shows**): the song then the artist, the artist then the song, or only one of them. (#9, thanks @klevb42)
 - **Choose how wide the now-playing line may get** (`NowPlayingMaxWidth`; **Maximum width**), for long titles. The normal width is as before, and the line never runs off the screen. (#9)
@@ -270,7 +274,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/wallbangz/Overlook/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0
 [0.5.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.2...v0.5.0-beta.3
 [0.5.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.1...v0.5.0-beta.2
