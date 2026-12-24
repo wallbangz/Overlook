@@ -257,7 +257,7 @@ void UpdateEffects() {
         const weatherfx::Params p = FxParamsFor(*c, coverOnly);
         // (Describe leaves out day/night and the moon: added here so a change at dusk, or Pretend it's night, rebuilds)
         std::wstring key = p.kind == weatherfx::Kind::None ? L"none" : weatherfx::Describe(p) + (p.isDay ? L"" : L" night");
-        if (p.kind == weatherfx::Kind::Sun && !p.isDay) key += L" moon " + std::to_wstring(std::lround(p.moon * 100)) + L"%";
+        if (p.kind == weatherfx::Kind::Sun && !p.isDay) key += L" moon " + std::to_wstring(std::lround(p.moon * 100)) + (p.south ? L"% south" : L"%");
         if (coverOnly != c->fxHidden) {
             g_r.SetFxShown(c->hwnd, !coverOnly, key == c->fxKey ? 0.6 : 0);
             c->fxHidden = coverOnly;
