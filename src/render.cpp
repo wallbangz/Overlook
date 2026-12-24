@@ -277,7 +277,10 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
     auto ref = MakeTimeLayout(zeros, s);
     {
         DWRITE_TEXT_METRICS zm{};
-        if (ref && SUCCEEDED(ref->GetMetrics(&zm))) f.timeRefWidth = zm.width;
+        if (ref && SUCCEEDED(ref->GetMetrics(&zm))) f.timeRefWidth = f.hhmmWidth = zm.width;
+        // 9:05 or 12:05 PM: the weather line has the same room at every hour, with or without AM/PM.
+        if (!weather.empty() && zeros != L"00:00")
+            if (auto hhmm = MakeTimeLayout(L"00:00", s); hhmm && SUCCEEDED(hhmm->GetMetrics(&zm))) f.hhmmWidth = zm.width;
     }
     if (!weather.empty()) f.weather = MakeWeatherLayout(weather, s, f.weatherIcons);
     // Long titles end in "...". (Never narrower than the time: with no room for that either, nothing fits.)

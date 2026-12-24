@@ -1,6 +1,7 @@
 #include "weatherline.h"
 #include "render.h"   // kSunriseIcon / kSunsetIcon
 #include "icons.h"
+#include <algorithm>
 #include <cmath>
 #include <cwctype>
 
@@ -49,6 +50,14 @@ std::wstring ClockText(int minutes, const Settings& s) {   // "07:38" / "7:38 AM
     if (s.hour24) swprintf_s(b, s.leadingZero ? L"%02d:%02d" : L"%d:%02d", h, m);
     else          swprintf_s(b, L"%d:%02d %s", (h + 11) % 12 + 1, m, h < 12 ? L"AM" : L"PM");
     return b;
+}
+
+// The hour of a rain slot, which starts on the hour: "15:00", or just "3 PM" in the 12-hour format.
+std::wstring HourText(int minutes, const Settings& s) {
+    std::wstring t = ClockText(minutes, s);
+    if (!s.hour24)
+        if (const size_t at = t.find(L":00"); at != std::wstring::npos) t.erase(at, 3);
+    return t;
 }
 
 // The first sunrise/sunset after nowUtc. A cached reading can be days old: its times are moved
@@ -102,9 +111,9 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     if (nowUtc > thenU && (nowUtc - thenU) / kTicksPerSecond > kWeatherStaleSeconds) return L"";
 
     const wchar_t* en = L"\u2002";   // en space (escaped: an invisible character is easily lost in editing)
-    const wchar_t* em = L"\u2002\u2009";   // between groups: en + thin space (~0.7 em; a full em left holes)
+    const wchar_t* em = L"\u2002\u2004";   // between groups: en + a third (~0.8 em; a full em left holes)
     const wchar_t moon = (wchar_t)(icon::MoonPhase0 + MoonPhaseIndex(nowUtc, w.latitude < 0));
-    std::wstring line = std::wstring(1, WeatherIcon(w.code, DayAt(w, nowUtc), moon)) + en + Degrees(w.temp);
+    std::wstring line = std::wstring(1, WeatherIcon(w.code, DayAt(w, nowUtc), moon)) + kIconGap + Degrees(w.temp);
     if (s.feelsLike && w.hasApparent && std::fabs(w.apparent - w.temp) >= s.feelsLikeDiff &&
         lround(w.apparent) != lround(w.temp) && use(kExtraFeels))
         line += std::wstring(em) + L"feels " + Degrees(w.apparent);
@@ -114,7 +123,7 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
         wchar_t b[48];
         swprintf_s(b, L"%ld %s %s", lround(w.windSpeed), w.fahrenheit ? L"mph" : L"km/h",
                    kCompass[((w.windDir % 360 + 360) % 360 * 2 + 45) / 90 % 8]);   // the direction it blows from
-        line += std::wstring(em) + icon::Wind + en + b;
+        line += std::wstring(em) + icon::Wind + kIconGap + b;
     }
     // Rain: the hour slot with the highest chance within RainHours. "now" while that slot runs;
     // a slot that has already ended (the reading is up to 30 min old) is dropped.
@@ -124,9 +133,9 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
         wchar_t b[48];
         const int at = w.rainAtUtc <= nowUtc ? 0 : LocalMinutes(w.rainAtUtc);
         if (w.rainAtUtc <= nowUtc) swprintf_s(b, L"%d%% now", w.rainChance);
-        else if (at >= 0)          swprintf_s(b, L"%d%% at %s", w.rainChance, ClockText(at, s).c_str());
+        else if (at >= 0)          swprintf_s(b, L"%d%% at %s", w.rainChance, HourText(at, s).c_str());
         else                       swprintf_s(b, L"%d%%", w.rainChance);   // (the time couldn't be converted)
-        line += std::wstring(em) + icon::Umbrella + en + b;
+        line += std::wstring(em) + icon::Umbrella + kIconGap + b;
     }
     // Air quality from "poor": European index, or the US index with Fahrenheit.
     if (s.airQuality) {
@@ -148,7 +157,7 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     if (s.sunTimes && NextSunEvent(w, nowUtc, at, sunrise) &&
         (s.sunHours <= 0 || at - nowUtc <= (ULONGLONG)(s.sunHours * (double)kTicksPerHour)) && LocalMinutes(at) >= 0 &&
         use(kExtraSun))
-        line += std::wstring(em) + (sunrise ? kSunriseIcon : kSunsetIcon) + en + ClockText(LocalMinutes(at), s);
+        line += std::wstring(em) + (sunrise ? kSunriseIcon : kSunsetIcon) + kIconGap + ClockText(LocalMinutes(at), s);
     return line;
 }
 
@@ -160,7 +169,9 @@ bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wst
     std::wstring text = w ? FormatWeatherLine(*w, nowUtc, s, fahrenheit, omit, &shown) : std::wstring();
     if (!r.Prepare(s, dpi, date, time, text, f, media, room)) return false;
     for (unsigned extra : kDropOrder) {
-        if (!f.weather || f.weatherWidth <= f.timeRefWidth * (float)(s.weatherMaxWidth / 100.0)) break;
+        float budget = f.hhmmWidth * (float)(s.weatherMaxWidth / 100.0);
+        if (room > 0) budget = std::min(budget, room);
+        if (!f.weather || f.weatherWidth <= budget) break;
         if (!(shown & extra)) continue;
         omit |= extra;
         text = FormatWeatherLine(*w, nowUtc, s, fahrenheit, omit, &shown);

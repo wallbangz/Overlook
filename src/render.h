@@ -42,7 +42,8 @@ struct FrameLayout {
     float weatherBaseline = 0;   // DIPs from the weather layout's top to its baseline
     float weatherCap = 0;        // cap height of the weather line, DIPs
     float weatherWidth = 0;      // width of the weather line, DIPs (0 = none)
-    float timeRefWidth = 0;      // width of the time with every digit as "0", DIPs: the line's width budget
+    float timeRefWidth = 0;      // width of the time with every digit as "0", DIPs: the now-playing line's width budget
+    float hhmmWidth = 0;         // width of "00:00", DIPs, whatever the time: the weather line's width budget
     // Style the frame was laid out with (each monitor can have its own settings).
     double opacity = 80, shadowOpacity = 0, shadowBlur = 0, shadowOffsetY = 0;
     bool shadow = false;
