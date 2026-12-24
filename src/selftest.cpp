@@ -929,6 +929,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     Builder b;
     b.now = synthNow;
     BuildSynthetic(b);
+    const int madeUp = (int)b.cases.size();
     BuildReal(b, NowUtc());
 
     // Format every line once; the text doesn't depend on the DPI.
@@ -936,6 +937,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     report += Fmt(L"Synthetic cases: now = %s (PC local), readings fetched 10 min earlier unless stated.\r\n", LocalStr(synthNow).c_str());
     report += Fmt(L"Real cities: fetched live at %s (PC local).\r\n\r\n", LocalStr(NowUtc()).c_str());
     int n = 0;
+    bool linesOk = true;
     for (Case& c : b.cases) {
         ++n;
         std::wstring status;
@@ -949,6 +951,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
             if (f.weather && f.timeRefWidth > 0) c.fittedRatio = 100.f * f.weatherWidth / f.timeRefWidth;
             if (c.expectEmpty) status = c.line.empty() ? L" (empty, as expected)" : L" UNEXPECTED: " + Visible(c.line);
             else if (c.line.empty()) status = L" UNEXPECTED: empty line";
+            if (n <= madeUp && c.line.empty() != c.expectEmpty) linesOk = false;   // (what the weather service says today doesn't fail it)
         }
         c.label += status;
         report += Fmt(L"%02d. %s\r\n", n, c.label.c_str());
@@ -1015,7 +1018,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = repliesOk && effectsOk && skyOk && fitOk && trackOk ? 0 : 1;
+    int rc = linesOk && repliesOk && effectsOk && skyOk && fitOk && trackOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {
