@@ -140,10 +140,10 @@ public:
     // Takes the effect layer out of the window's tree (DWM stops drawing and animating it) or puts
     // it back, fading it in over fadeSeconds; what it holds is kept. Commits when it changes.
     void SetFxShown(HWND hwnd, bool shown, double fadeSeconds);
-    // A small pill with `text` (e.g. "DEBUG MODE") centred on x, its top at y (px in the window),
-    // above the clock text; "" fades it out. amber: a warning, else a plain light grey. Redrawn only when
-    // the text, colour or DPI changes. Commits.
-    void ShowBadge(HWND hwnd, const std::wstring& text, bool amber, int x, int y, float dpi);
+    // A small pill with `text` (e.g. "DEBUG MODE") at x, its top at y (px in the window), above the
+    // clock text; side: 0 = x is its left end, 0.5 = its middle, 1 = its right end. "" fades it out.
+    // amber: a warning, else a plain light grey. Redrawn only when the text, colour or DPI changes. Commits.
+    void ShowBadge(HWND hwnd, const std::wstring& text, bool amber, int x, int y, float side, float dpi);
     IDCompositionDevice* Dcomp() { return dcomp_.Get(); }
     ID2D1DeviceContext* OffDc() { return offDc_.Get(); }
     bool Commit();

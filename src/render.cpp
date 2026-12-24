@@ -1091,7 +1091,7 @@ bool ClockRenderer::Reveal(HWND hwnd, double seconds) {
     return false;
 }
 
-void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, bool amber, int x, int y, float dpi) {
+void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, bool amber, int x, int y, float side, float dpi) {
     Target* t = EnsureTarget(hwnd);
     if (!t) return;
     const std::wstring key = text + (amber ? L"|amber|" : L"|") + std::to_wstring(dpi);
@@ -1141,7 +1141,7 @@ void ClockRenderer::ShowBadge(HWND hwnd, const std::wstring& text, bool amber, i
         if (t->badgeGroup) t->badgeGroup->SetOpacity(1.f);   // (an earlier fade-out left it at 0)
         t->badgeKey = key;
     }
-    t->badge->SetOffsetX((float)(x - t->badgeW / 2));
+    t->badge->SetOffsetX((float)(x - (int)(t->badgeW * side)));
     t->badge->SetOffsetY((float)y);
     Commit();
 }

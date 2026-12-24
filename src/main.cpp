@@ -853,7 +853,7 @@ bool ForcedNoteShows(const Clock& c, const wchar_t* forced) {
 // feedback make clear the effects may be simulated; a forced effect is named next to it.
 void ShowDebugBadge(const Clock& c) {
     if (!c.hwnd) return;
-    const RECT& rc = c.cur.rc;
+    const FrameLayout& lay = c.cur.lay;
     const int gap = (int)lround(6 * c.mon.dpi / 96.0);
     const wchar_t* forced = ForcedEffectName(c.s);
     const bool note = ForcedNoteShows(c, forced);
@@ -863,8 +863,10 @@ void ShowDebugBadge(const Clock& c) {
         for (auto& ch : name) ch = towupper(ch);
         text += g_s.debugMode ? L"  ·  " + name + L" FORCED" : name + L", ALWAYS ON";
     }
-    g_r.ShowBadge(c.hwnd, text, g_s.debugMode, (rc.left + rc.right) / 2 - c.winRc.left,
-                  c.cur.rc.top + c.cur.lay.g.lines.bottom + gap - c.winRc.top, (float)c.mon.dpi);
+    // Centred under the clock, or in a corner at the margin the clock's lines end at.
+    g_r.ShowBadge(c.hwnd, text, g_s.debugMode, c.cur.rc.left + lay.g.anchorX - c.winRc.left,
+                  c.cur.rc.top + lay.g.lines.bottom + gap - c.winRc.top, !lay.place.corner ? 0.5f : lay.place.right ? 1.f : 0.f,
+                  (float)c.mon.dpi);
 }
 
 // The desktop clock's frame for settings `s0` on `mon`, laid out, placed and coloured, not yet drawn: f.lay,
