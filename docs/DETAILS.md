@@ -147,3 +147,20 @@ The [README](../README.md) covers installing and the main settings. This page ha
 - **Wallpaper changes**: when Windows starts a wallpaper change (its new wallpaper `WorkerW` appears), the clock waits until Windows reports the new image, usually within half a second, and fades to its new colour so that it finishes with Windows' own crossfade, about 1.2 s after the change began. Explorer's `%APPDATA%\Microsoft\Windows\Themes` folder is also watched, because slideshow changes aren't always broadcast. A repeated notification for the same change doesn't restart or cut the fade. Colour or tint edits in the .ini fade too, at `TransitionMs`. (A one-frame blurred flash at the end of a wallpaper change comes from Windows itself; it happens with the clock closed too.)
 - **DPI**: the process is PerMonitorV2. Sizes are in DIPs and scaled by each monitor's own effective DPI (e.g. 125% and 200% side by side). Text is laid out with baselines snapped to whole pixels.
 - **Several monitors**: each clock has its own window, DirectComposition target, settings, wallpaper sample and transition. They share one renderer and one weather reading. Adding or removing a monitor, or changing `Monitor=`, rebuilds the set of windows.
+
+## What it costs
+
+This version next to the last one, 0.5.1 → 0.6.0-beta.1. Both are measured in one go by the same script, on a 2560 × 1440 screen at 240 Hz with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
+
+| | Overlook's CPU | The desktop's CPU | Overlook's memory |
+| --- | --- | --- | --- |
+| No effect | 0.09 → 0.10 | 6.6 → 6.6 | 32 → 33 MB |
+| Clouds | 0.00 → 0.00 | 19.0 → 19.3 | 39 → 37 MB |
+| Fog | 0.00 → 0.00 | 25.8 → 24.1 | 33 → 36 MB |
+| Rain | 4.19 → 1.18 | 23.5 → 21.8 | 101 → 92 MB |
+| Thunderstorm | 4.89 → 1.04 | 22.8 → 22.2 | 103 → 93 MB |
+| Snow | 0.00 → 1.14 | 27.4 → 23.5 | 50 → 91 MB |
+| Sun (new) | 0.10 | 6.9 | 32 MB |
+| Moon (new) | 0.09 | 6.6 | 33 MB |
+
+Each row is one run of 20 seconds to 2 minutes, so small differences mean nothing.
