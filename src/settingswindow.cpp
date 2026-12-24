@@ -1667,7 +1667,6 @@ void Window::Undo() {
     if (focus_ < 0) MoveFocus(1);
 }
 
-// The question under Restore default settings goes away; the focus returns to the button that asked it.
 void Window::ProfileChanged() {
     nameNote_.clear();
     notSaved_ = false;
@@ -1738,6 +1737,7 @@ void Window::DeleteProfile() {
     else if (profile_ == gone) NotSaved();
 }
 
+// The question under Restore default settings goes away; the focus returns to the button that asked it.
 void Window::CloseRestore() {
     for (size_t i = 0; i < ctls.size(); ++i)
         if (ctls[i].action == kRestore) {
@@ -1945,9 +1945,14 @@ std::wstring Window::UiaHelp(int i) const {
     add(UiaItemStatus(i));
     if (!c.enabled && !c.dependsOn.empty()) {   // why it is greyed
         const bool invert = c.dependsOn[0] == L'!';
-        const std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn;
-        for (auto& t : ctls)
-            if (t.kind == Kind::Toggle && t.key == key) { add(L"Needs " + t.label + (invert ? L" off" : L" on")); break; }
+        const size_t eq = c.dependsOn.find(L'=');   // "Key=value" (UpdateEnabled)
+        const std::wstring key = invert ? c.dependsOn.substr(1) : c.dependsOn.substr(0, eq);
+        for (auto& t : ctls) {
+            if (t.key != key || t.kind != (eq == std::wstring::npos ? Kind::Toggle : Kind::Combo)) continue;
+            if (t.kind == Kind::Toggle) add(L"Needs " + t.label + (invert ? L" off" : L" on"));
+            for (auto& o : t.options) if (o.value == c.dependsOn.substr(eq + 1)) add(L"Needs " + t.label + L" set to " + o.label);
+            break;
+        }
     }
     return d;
 }

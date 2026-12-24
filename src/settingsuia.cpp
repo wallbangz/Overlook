@@ -1107,6 +1107,9 @@ int UiaSelfCheck(Window& w, std::wstring& report) {
     Walker wk{ w, report };
     IRawElementProviderFragment* root = link->root;
     wk.Walk(root, link->root, 0, L"");
+    for (size_t i = 0; i < w.ctls.size(); ++i)
+        if (const Ctl& c = w.ctls[i]; !c.enabled && !c.dependsOn.empty() && w.UiaHelp((int)i).find(L"Needs ") == std::wstring::npos)
+            wk.Fail(c.label + L": greyed, and the help doesn't say why");
     // the page list: exactly one selected item, and the Selection pattern names it
     for (size_t k = 1; k < link->frozen->size(); ++k) {
         const UiaNode& n = (*link->frozen)[k];

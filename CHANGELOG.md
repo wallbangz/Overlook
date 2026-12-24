@@ -57,6 +57,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - Now playing: a track paused before the clock or the screensaver started shows only for what is left of its time (a minute by default). Before, it showed for a full minute, however long ago it was paused.
 - Windows' Screen Saver Settings: **Preview** starts the screensaver at once. Before, Windows waited 2 seconds for the small preview to close.
 - Settings: when a monitor is plugged in, unplugged or changed while the window is open, the list of monitors and **Settings for** follow at once. Before, they kept the old ones until something else was changed, and in rare cases the window could crash.
+- Settings: a screen reader also says what **Vertical position** and **Wallpaper dimming** need while they are greyed out, as it does for the other settings.
 - A new weather reading is saved with one write to the disk instead of 23.
 - Settings: a change is no longer lost, with a warning, when another program, such as a virus scanner, happens to have `Overlook.ini` open at that moment. Saving is tried again for up to half a second. And if Windows gives up half way, with the old file already gone, the new one is no longer deleted too.
 
