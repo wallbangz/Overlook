@@ -6,6 +6,7 @@
 struct MonitorInfo {
     HMONITOR handle = nullptr;
     RECT rc{};              // full monitor rect, physical pixels
+    RECT work{};            // the same without the taskbar
     UINT dpi = 96;          // effective DPI
     bool primary = false;
     std::wstring device;    // \\.\DISPLAYn

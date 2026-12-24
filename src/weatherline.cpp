@@ -1,6 +1,7 @@
 #include "weatherline.h"
 #include "render.h"   // kSunriseIcon / kSunsetIcon
 #include "icons.h"
+#include <algorithm>
 #include <cmath>
 #include <cwctype>
 
@@ -108,7 +109,9 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     if (s.feelsLike && w.hasApparent && std::fabs(w.apparent - w.temp) >= s.feelsLikeDiff &&
         lround(w.apparent) != lround(w.temp) && use(kExtraFeels))
         line += std::wstring(em) + L"feels " + Degrees(w.apparent);
-    if (s.highLow) line += std::wstring(em) + L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low);   // ↑ high  ↓ low
+    const std::wstring highLow = s.highLow ? L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low) : std::wstring();   // ↑ high  ↓ low
+    const bool corner = PlaceOf(s).corner;   // there it is a line of its own
+    if (!corner && s.highLow) line += em + highLow;
     if (s.wind && w.hasWind && w.windSpeed >= s.windThreshold && use(kExtraWind)) {
         static const wchar_t* kCompass[] = { L"N", L"NE", L"E", L"SE", L"S", L"SW", L"W", L"NW" };
         wchar_t b[48];
@@ -149,6 +152,7 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
         (s.sunHours <= 0 || at - nowUtc <= (ULONGLONG)(s.sunHours * (double)kTicksPerHour)) && LocalMinutes(at) >= 0 &&
         use(kExtraSun))
         line += std::wstring(em) + (sunrise ? kSunriseIcon : kSunsetIcon) + en + ClockText(LocalMinutes(at), s);
+    if (corner && s.highLow) line += L"\n" + highLow;
     return line;
 }
 
@@ -160,14 +164,17 @@ bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wst
     std::wstring text = w ? FormatWeatherLine(*w, nowUtc, s, fahrenheit, omit, &shown) : std::wstring();
     if (!r.Prepare(s, dpi, date, time, text, f, media, room)) return false;
     for (unsigned extra : kDropOrder) {
-        if (!f.weather || f.weatherWidth <= f.timeRefWidth * (float)(s.weatherMaxWidth / 100.0)) break;
+        if (!f.weather || f.weatherWidth <= f.weatherBudget) break;
         if (!(shown & extra)) continue;
         omit |= extra;
         text = FormatWeatherLine(*w, nowUtc, s, fahrenheit, omit, &shown);
         if (!r.Prepare(s, dpi, date, time, text, f, media, room)) return false;
     }
     r.CentreLines(f);
-    if (line) *line = text;
+    if (line) {
+        *line = text;
+        std::replace(line->begin(), line->end(), L'\n', L'\u2002');   // (an en space, as between groups)
+    }
     if (dropped) *dropped = omit;
     return true;
 }

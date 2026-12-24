@@ -101,7 +101,7 @@ struct Ctl {
 // Card icons Segoe Fluent Icons has no good glyph for, drawn by Window::DrawIcon. They share Item::icon with the
 // glyphs: a value below kIcoEnd is one of these, anything else a Segoe Fluent Icons code point.
 enum DrawnIcon : wchar_t { kIcoNone, kIcoOpacity, kIcoSecondaryOpacity, kIcoShadow, kIcoWeatherFx, kIcoPosition, kIcoTint,
-                           kIcoUnits, kIcoCloud, kIcoLightning, kIcoPin, kIcoMonitor, kIcoVerticalPos, kIcoPixelShift,
+                           kIcoUnits, kIcoCloud, kIcoLightning, kIcoPin, kIcoMonitor, kIcoPixelShift,
                            kIcoBusy, kIcoEnd };
 
 // kEffectForced / kDebugForced: caution notes (a forced effect ignores the real weather; on the

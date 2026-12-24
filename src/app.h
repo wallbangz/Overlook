@@ -145,12 +145,42 @@ inline float LineRoom(const RECT& mon, double dpi, double offset) {
     return (float)std::max(1.0, (mon.right - mon.left) * 96.0 / dpi - 2 * std::fabs(offset) - 2 * 24);
 }
 
-// Where the desktop clock's bitmap goes on a monitor, screen px: the lines' centre on the monitor's (moved by
-// HorizontalOffset), and the middle of the date and time at VerticalPosition.
-inline POINT DesktopPos(const RECT& mon, double dpi, const Settings& s, const ClockGeometry& g) {
+// How far a clock in a corner keeps from each edge of the monitor, px: a tenth of its shorter side or so, and from
+// the taskbar half of that. work: the monitor without the taskbar (empty: there is none).
+inline int CornerMargin(const RECT& mon) {
+    return (int)std::lround(PositionBase(mon.right - mon.left, mon.bottom - mon.top) * 0.0945);
+}
+inline RECT CornerInsets(const RECT& mon, const RECT& work) {
+    const LONG m = CornerMargin(mon);
+    if (IsRectEmpty(&work)) return { m, m, m, m };
+    auto inset = [m](LONG bar) { return std::max(m, bar + m / 2); };
+    return { inset(work.left - mon.left), inset(work.top - mon.top), inset(mon.right - work.right), inset(mon.bottom - work.bottom) };
+}
+// The width that leaves for the lines, DIPs (PrepareFitted's room).
+inline float CornerRoom(const RECT& mon, const RECT& work, double dpi) {
+    const RECT in = CornerInsets(mon, work);
+    return (float)((mon.right - mon.left - in.left - in.right) * 96.0 / dpi);
+}
+
+// The room for the lines of a clock with settings `s` on `mon`, `offset` DIPs off the centre.
+inline float RoomFor(const MonitorInfo& mon, const Settings& s, double offset) {
+    return PlaceOf(s).corner ? CornerRoom(mon.rc, mon.work, mon.dpi) : LineRoom(mon.rc, mon.dpi, offset);
+}
+
+// Where the desktop clock's bitmap goes on a monitor, screen px. Its anchor's place there, moved sideways by
+// HorizontalOffset: the lines' centre on the monitor's, with the middle of the date and time at VerticalPosition or
+// (Position=centre) at the monitor's middle; in a corner, the lines' outer edge and their top or bottom at the insets.
+inline POINT DesktopPos(const RECT& mon, const RECT& work, double dpi, const Settings& s, const ClockGeometry& g) {
     const int monW = mon.right - mon.left, monH = mon.bottom - mon.top;
-    return { mon.left + (LONG)std::lround(monW / 2.0 + s.horizontalOffset * dpi / 96.0) - g.anchorX,
-             mon.top + (LONG)std::lround(PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY };
+    const Place place = PlaceOf(s);
+    const double nudge = s.horizontalOffset * dpi / 96.0;
+    if (!place.corner)
+        return { mon.left + (LONG)std::lround(monW / 2.0 + nudge) - g.anchorX,
+                 mon.top + (LONG)std::lround(place.centre ? monH / 2.0 : PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY };
+    const RECT in = CornerInsets(mon, work);
+    const LONG x = (place.right ? mon.right - in.right : mon.left + in.left) + (LONG)std::lround(nudge) - g.anchorX;
+    const LONG lo = mon.left - g.lines.left, hi = mon.right - g.lines.right;   // (a nudge made for the centre stays on the screen)
+    return { lo <= hi ? std::clamp(x, lo, hi) : x, (place.bottom ? mon.bottom - in.bottom : mon.top + in.top) - g.anchorY };
 }
 
 // The text colour over the wallpaper, and the legibility boost (main.cpp has the details).

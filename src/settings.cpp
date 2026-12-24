@@ -197,7 +197,12 @@ L"[Clock]\r\n"
 L"; Which monitor(s): all, or a comma separated list of primary | top | bottom | left | right |\r\n"
 L";   1,2,... | \\\\.\\DISPLAY2 | part of the monitor's name. Example: top,primary\r\n"
 L"Monitor=all\r\n"
+L"; Where on the screen: top (default: centred, as high as VerticalPosition says), centre (the middle of the screen),\r\n"
+L"; or a corner: top-left, top-right, bottom-left, bottom-right. In a corner the clock is smaller, with the weather\r\n"
+L"; beside the time; the sizes below are scaled down together.\r\n"
+L"Position=top\r\n"
 L"; Centre of the date+time block from the top, as % of the monitor's height (its width on a portrait monitor)\r\n"
+L"; (only with Position=top)\r\n"
 L"VerticalPosition=16.5\r\n"
 L"; Horizontal nudge in DIPs (+ = right)\r\n"
 L"HorizontalOffset=0\r\n"
@@ -318,8 +323,8 @@ L"; vertical (centred across, drifting slowly up and down), or off (still, in th
 L"ScreensaverDrift=both\r\n"
 L"; Minutes between its steps (1-60); each step is at most about 1% of the screen.\r\n"
 L"ScreensaverDriftMinutes=5\r\n"
-L"; Where its clock sits: centre (default), or desktop (where the desktop clock sits: VerticalPosition,\r\n"
-L"; HorizontalOffset). The drift moves it around that spot, never off the screen.\r\n"
+L"; Where its clock sits: centre (default), or desktop (where the desktop clock sits: Position,\r\n"
+L"; VerticalPosition, HorizontalOffset). The drift moves it around that spot, never off the screen.\r\n"
 L"ScreensaverPosition=centre\r\n"
 L"; Show the clock in the screensaver on monitors whose desktop clock is hidden (HideClocks, the tray\r\n"
 L"; menu's monitor list, or Show=0); 0 leaves those monitors black. App-wide.\r\n"
@@ -609,6 +614,16 @@ static COLORREF ReadColor(const Src& ini, const wchar_t* key, COLORREF def) {
     return RGB((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
 }
 
+Place PlaceOf(const Settings& s) {
+    auto is = [&](const wchar_t* name) { return _wcsicmp(s.position.c_str(), name) == 0; };
+    Place p;
+    p.centre = is(L"centre") || is(L"center");
+    p.right = is(L"top-right") || is(L"bottom-right");
+    p.bottom = is(L"bottom-left") || is(L"bottom-right");
+    p.corner = p.right || p.bottom || is(L"top-left");
+    return p;
+}
+
 static double Clamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // ---------------------------------------------------------------- the key table
@@ -638,6 +653,7 @@ KeyDef New(const wchar_t* since, KeyDef d) { d.since = since; return d; }
 using St = Settings;
 const KeyDef kKeys[] = {
     // Per monitor (ReadClockKeys)
+    New(L"0.6.0", S(L"Position", &St::position)),   // top | centre | top-left | top-right | bottom-left | bottom-right
     N(L"VerticalPosition", &St::verticalPos, 0, 100),
     N(L"HorizontalOffset", &St::horizontalOffset, -10000, 10000),
     N(L"TimeSize", &St::timeSize, 4, 1000),

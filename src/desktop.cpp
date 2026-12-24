@@ -37,6 +37,7 @@ static BOOL CALLBACK MonEnum(HMONITOR h, HDC, LPRECT, LPARAM lp) {
     MonitorInfo m;
     m.handle = h;
     m.rc = mi.rcMonitor;
+    m.work = mi.rcWork;
     m.primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
     m.device = mi.szDevice;
     UINT dx = 96, dy = 96;

@@ -613,12 +613,12 @@ bool StartTransition(Clock& c, const Shown& from) {
     const POINT o = InWindow(c, from.rc), n = InWindow(c, to.rc);
 
     // Characters at the same index that didn't change glide; the rest crossfade.
-    // (Different lengths, e.g. 9:59 -> 10:00 in 12-hour mode, or a colour change: all crossfade.)
+    // (Different lengths, e.g. 9:59 -> 10:00 in 12-hour mode, a colour change or another corner: all crossfade.)
     const std::wstring& t0 = from.lay.timeText;
     const std::wstring& t1 = to.lay.timeText;
     UINT32 stable = 0;
     if (t0.size() == t1.size() && t0.size() <= 32 && from.color == to.color && from.dark == to.dark &&
-        from.lay.opacity == to.lay.opacity)
+        from.lay.opacity == to.lay.opacity && from.lay.place == to.lay.place)
         for (UINT32 i = 0; i < t0.size(); ++i)
             if (t0[i] == t1[i]) stable |= 1u << i;
     const bool dateSame = from.dateKey == to.dateKey;
@@ -882,7 +882,7 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     tx.media = MediaText(s, &tx.mediaPaused);
     if (!PrepareFitted(g_r, s, mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
-                       f.lay, &tx.weather, nullptr, tx.media, LineRoom(mon.rc, mon.dpi, s.horizontalOffset))) {
+                       f.lay, &tx.weather, nullptr, tx.media, RoomFor(mon, s, s.horizontalOffset))) {
         Log(L"layout failed");
         return false;
     }
@@ -890,7 +890,7 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     const ClockGeometry& g = f.lay.g;
 
     const POINT shift = PixelShift(s);
-    POINT pos = DesktopPos(mon.rc, mon.dpi, s, g);   // screen px
+    POINT pos = DesktopPos(mon.rc, mon.work, mon.dpi, s, g);   // screen px
     pos.x += shift.x; pos.y += shift.y;
 
     RECT ink = g.ink;
