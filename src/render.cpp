@@ -1440,41 +1440,44 @@ bool ClockRenderer::MeasureInk(IDWriteTextLayout* layout, Ink& ink) {
     return true;
 }
 
-HICON ClockRenderer::MakeTrayIcon(int size, bool lightTaskbar) {
-    ComPtr<IDWriteFontCollection> sys;
-    dw_->GetSystemFontCollection(&sys);
-    const wchar_t* family = L"Segoe Fluent Icons";
-    UINT32 idx; BOOL exists = FALSE;
-    sys->FindFamilyName(family, &idx, &exists);
-    if (!exists) family = L"Segoe MDL2 Assets";
+// The app icon's clock and hill in one colour: a ring, the hands and a filled hill, 30 px wide in a 32 px icon as
+// Windows' own. The hands sit on whole pixels at every size, so they stay sharp at 16 px. Everything else is
+// anti-aliased: a pixel is as opaque as the share of its 8 x 8 points inside the drawing. With `grid` 2 it is the icon
+// of half the size, drawn twice as fine.
+HICON ClockRenderer::MakeTrayIcon(int size, int grid, bool lightTaskbar) {
+    const int cells = size / grid;                                      // the icon's size on the grid
+    const int w = std::max(1, (int)std::lround(cells / 16.0));          // the hands' width
+    const int hx = (cells - w) / 2;                                     // the pixel column of the minute hand
+    const float c = hx + w / 2.f;                                       // the ring's centre
+    const float outer = w % 2 ? c : c - 1, k = outer / 15;              // its outer radius; the 32 px drawing's unit
+    const float inner = outer - std::max((float)w, cells * 0.066f);
+    const int hy = (int)std::lround(c - 0.5f * k - w / 2.f);            // the pixel row of the hour hand
+    const int up = (int)std::lround(8.5f * k), across = (int)std::lround(5.2f * k);
 
-    ComPtr<IDWriteTextFormat> fmt;
-    if (FAILED(dw_->CreateTextFormat(family, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                     DWRITE_FONT_STRETCH_NORMAL, (float)size, L"en-us", &fmt))) return nullptr;
-    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-    ComPtr<IWICBitmap> wbmp;
-    if (FAILED(wic_->CreateBitmap(size, size, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand, &wbmp))) return nullptr;
-    ComPtr<ID2D1RenderTarget> rt;
-    const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-        D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
-    if (FAILED(d2d_->CreateWicBitmapRenderTarget(wbmp.Get(), props, &rt))) return nullptr;
-    ComPtr<ID2D1SolidColorBrush> brush;
-    rt->CreateSolidColorBrush(lightTaskbar ? D2D1::ColorF(0, 0, 0, 1) : D2D1::ColorF(1, 1, 1, 1), &brush);
-    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    rt->BeginDraw();
-    rt->Clear(D2D1::ColorF(0, 0, 0, 0));
-    const wchar_t glyph[] = L"";   // Clock
-    rt->DrawText(glyph, 1, fmt.Get(), D2D1::RectF(0, 0, (float)size, (float)size), brush.Get());
-    if (FAILED(rt->EndDraw())) return nullptr;
-
-    std::vector<BYTE> px(size * size * 4);
-    wbmp->CopyPixels(nullptr, size * 4, (UINT)px.size(), px.data());
-    for (size_t i = 0; i < px.size(); i += 4) {   // icons want straight (non-premultiplied) alpha
-        BYTE a = px[i + 3];
-        if (a && a < 255) for (int c = 0; c < 3; ++c) px[i + c] = (BYTE)std::min(255, px[i + c] * 255 / a);
-    }
+    // The hill's skyline, from the centre in units of k: rising to the right of the middle, then falling a little
+    const auto skyline = [](float x) {
+        const float x0 = -16, y0 = 9.5f, top = 3, y1 = 4.6f, x2 = 16, y2 = 7.5f;
+        const auto ease = [](float u) { u = std::clamp(u, 0.f, 1.f); return u * u * (3 - 2 * u); };
+        return x < top ? y0 + (y1 - y0) * ease((x - x0) / (top - x0)) : y1 + (y2 - y1) * ease((x - top) / (x2 - top));
+    };
+    const auto hand = [&](float x, float y, float x1, float y1) {       // from where they meet to (x1, y1)
+        const float h = w / 2.f, mx = hx + h, my = hy + h;
+        const float dx = x - std::clamp(x, std::min(mx, x1), std::max(mx, x1));
+        const float dy = y - std::clamp(y, std::min(my, y1), std::max(my, y1));
+        return w > 2 ? dx * dx + dy * dy <= h * h : std::abs(dx) <= h && std::abs(dy) <= h;   // round ends once there are pixels for them
+    };
+    const auto inside = [&](float x, float y) {
+        const float dx = x - c, dy = y - c, d2 = dx * dx + dy * dy;
+        if (d2 > outer * outer) return false;
+        return d2 >= inner * inner || dy >= skyline(dx / k) * k || hand(x, y, c, hy + w / 2.f - up) || hand(x, y, c + across, hy + w / 2.f);
+    };
+    std::vector<BYTE> px((size_t)size * size * 4, lightTaskbar ? 0 : 255);   // straight alpha, as icons want
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            int n = 0;
+            for (int s = 0; s < 64; ++s) n += inside((x + (s % 8 + 0.5f) / 8) / grid, (y + (s / 8 + 0.5f) / 8) / grid);
+            px[((size_t)y * size + x) * 4 + 3] = (BYTE)(n * 255 / 64);
+        }
     BITMAPINFO bi{};
     bi.bmiHeader = { sizeof(BITMAPINFOHEADER), size, -size, 1, 32, BI_RGB };
     void* bits = nullptr;

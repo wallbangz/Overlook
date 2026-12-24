@@ -1,4 +1,4 @@
-// Overlook — a macOS lock-screen style clock that lives on the Windows desktop layer.
+// Overlook — a living clock for the Windows 11 desktop.
 #include <windows.h>
 #include <shellapi.h>
 #include <wtsapi32.h>
@@ -223,8 +223,9 @@ void UpdateTray(bool remove = false) {
         return;
     }
     if (g_trayIcon) DestroyIcon(g_trayIcon);
-    UINT dpi = GetDpiForWindow(g_ctl);
-    g_trayIcon = g_r.MakeTrayIcon(GetSystemMetricsForDpi(SM_CXSMICON, dpi), LightTaskbar());
+    int grid = 1;
+    const int size = SharedIconSize(16, grid);
+    g_trayIcon = g_r.MakeTrayIcon(size, grid, LightTaskbar());
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     nid.uCallbackMessage = WM_APP_TRAY;
     nid.hIcon = g_trayIcon;
@@ -1230,7 +1231,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if (c->mon.handle && SUCCEEDED(GetDpiForMonitor(c->mon.handle, MDT_EFFECTIVE_DPI, &dx, &dy)) &&
                         dx != c->mon.dpi) dpiMoved = true;
                 }
-                if (dpiMoved) { Log(L"monitor scale changed"); Refresh(true); break; }   // (Refresh schedules the minute)
+                if (dpiMoved) { Log(L"monitor scale changed"); UpdateTray(); Refresh(true); break; }   // (Refresh schedules the minute)
             }
             RenderAll(true);
             for (auto& c : g_clocks) if (c->hwnd && !c->fxHidden) weatherfx::Turn(g_r, c->hwnd);
@@ -1384,7 +1385,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
     case WM_TIMECHANGE:
-        if (msg == WM_DPICHANGED) UpdateTray();   // the tray icon is drawn for this window's DPI
+        if (msg != WM_TIMECHANGE) UpdateTray();   // the tray icon is drawn for the monitors' scales
         if (msg == WM_DISPLAYCHANGE) HideDisplacedClocks();
         SetTimer(hwnd, TIMER_REFRESH, 500, nullptr);
         return 0;

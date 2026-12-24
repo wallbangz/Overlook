@@ -12,6 +12,8 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **New settings are easy to find after an update.** Each has a small green **New** label in the settings window until you use it once, and the pages and closed cards that lead to one say how many are inside. **Mark all as seen**, beside a page's title, takes them all away. A first install shows none.
 
 ### Changed
+- **Overlook has a new icon**: a clock rising behind a hill. It fills its space on the taskbar like other apps' icons and is drawn for every usual display scaling, so it stays sharp. The tray icon shows the same clock and hill in white or black, to match the taskbar.
+- Settings › About describes Overlook as the README does: a living clock for the Windows 11 desktop. The window's title is just **Overlook** now.
 - **Rain and snow look like the real thing** (weather effects, Smooth style). Every drop and flake now has its own place and speed; before, one small patch was repeated side by side, which could be seen on wide screens. Snowflakes are uneven and wander as they fall, with now and then a near one out of focus, instead of round dots. On light wallpapers they are soft and blue-grey.
 - **Drizzle and hail have a look of their own.** Drizzle is fine, short and slow, and thunderstorms with hail have white stones falling through the rain. Before, they looked like thin rain and like any thunderstorm. **Effect** has a new choice, **Hail**.
 - **Lightning is easier to see** (Smooth style): each flash is stronger, and a little bluer on dark wallpapers. It's still one soft glow at a time, at least 6 seconds apart. **Time between flashes** (`WeatherEffectsLightningEvery`) sets how often it flashes, from every 6 to every 60 seconds on average.

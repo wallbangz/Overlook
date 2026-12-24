@@ -192,8 +192,9 @@ public:
     // colon is its middle character) its colon.
     void CentreLines(FrameLayout& f);
 
-    // Notification-area icon (Segoe Fluent Icons clock glyph).
-    HICON MakeTrayIcon(int size, bool lightTaskbar);
+    // Notification-area icon: the app icon's clock and hill, white or black,
+    // `size` px square with its lines on every `grid`th pixel (see SharedIconSize).
+    HICON MakeTrayIcon(int size, int grid, bool lightTaskbar);
 
 private:
     ComPtr<IDWriteTextLayout> MakeLayout(const std::wstring& text, const std::wstring& family, DWRITE_FONT_WEIGHT w,

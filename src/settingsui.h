@@ -312,8 +312,10 @@ private:
     void DrawGroup(const Page& p, const Item& header, float dy);   // an open expander's card
     bool HasFocus() const { return shot_ || GetFocus() == hwnd; }
     std::wstring StripText(const Item& it) const;      // a row's bottom strip, "" = none
-    void ResetTarget() { rt_.Reset(); hwndRt_.Reset(); brush_.Reset(); prev_.bmp.Reset(); }
+    void ResetTarget() { rt_.Reset(); hwndRt_.Reset(); brush_.Reset(); prev_.bmp.Reset(); appIcon_.Reset(); }
     void DrawPane();
+    void DrawAppIcon(const D2D1_RECT_F& r);
+    void SetWindowIcons();
     void DrawContent();
     void DrawCtl(int i, bool inContent);
     void DrawPopup();
@@ -467,6 +469,8 @@ private:
     ComPtr<ID2D1RenderTarget> rt_;
     ComPtr<ID2D1HwndRenderTarget> hwndRt_;   // rt_ when it is the window's (for Resize)
     ComPtr<ID2D1SolidColorBrush> brush_;
+    ComPtr<ID2D1Bitmap> appIcon_;            // About's app icon, on the current target
+    HICON icons_[2] = {};                    // the window's own: title bar, taskbar
     ComPtr<IDWriteFactory> dw_;
     ComPtr<IDWriteTextFormat> body_, bodyWrap_, caption_, strong_, title_, name_, icon_, iconSmall_, iconRow_, iconText_, bodyRight_, badge_;
     std::wstring family_, iconFamily_;

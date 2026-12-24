@@ -7,6 +7,7 @@
 #include "newsettings.h"
 #include "strutil.h"
 #include "update.h"
+#include "desktop.h"
 #include "../res/resource.h"
 #define OVERLOOK_WIDEN2(s) L##s
 #define OVERLOOK_WIDEN(s) OVERLOOK_WIDEN2(s)
@@ -53,7 +54,7 @@ const int kSubBase = 100;        // Ctl::page of a sub-page's controls is kSubBa
 const int kSubWeatherEffects = 0;   // Weather > Effects
 const int kSubWeatherLine = 1;      // Weather > Weather line
 const wchar_t kCopyText[] = L"Copy";
-const wchar_t kTagline[] = L"A macOS lock-screen style clock that lives on the Windows desktop.";
+const wchar_t kTagline[] = L"A living clock for the Windows 11 desktop.";
 const wchar_t kTagText[] = L"All monitors";   // beside an app-wide setting's title while a monitor is chosen
 
 std::unique_ptr<Window> g_win;
@@ -176,6 +177,7 @@ Window::Window(HINSTANCE inst, const SettingsHost& host) : inst_(inst), host_(ho
 Window::~Window() {
     if (editFont_) DeleteObject(editFont_);
     if (editBrush_) DeleteObject(editBrush_);
+    for (HICON h : icons_) if (h) DestroyIcon(h);
 }
 
 void Window::BuildControls() {
@@ -3077,10 +3079,7 @@ void Window::DrawContent() {
         if (!it.header.empty()) { DrawText(it.header, strong_.Get(), r, t_.text); continue; }
         if (it.noteKind == kAbout) {
             const D2D1_RECT_F tile{ r.left, r.top + 8, r.left + 48, r.top + 56 };
-            FillRound(tile, 10, t_.card);
-            StrokeRound(tile, 10, t_.cardStroke);
-            const wchar_t clock[2] = { 0xE121, 0 };
-            DrawText(clock, iconRow_.Get(), tile, t_.accent, DWRITE_TEXT_ALIGNMENT_CENTER);
+            DrawAppIcon(tile);
             const float tx = r.left + 64;
             DrawText(L"Overlook", name_.Get(), { tx, r.top, r.right, r.top + 26 }, t_.text);
             DrawText(L"Version " OVERLOOK_VERSION_W L"  ·  Made by wallbangz", caption_.Get(), { tx, r.top + 26, r.right, r.top + 42 }, t_.text2,
@@ -4251,6 +4250,7 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         ClosePopup(false);
         ResetTarget();
         CreateFonts();
+        SetWindowIcons();
         const RECT* r = (const RECT*)lp;
         SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         Layout();
@@ -4258,6 +4258,9 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         RequestPreview();   // (the picture is asked for in device pixels)
         return 0;
     }
+    case WM_DISPLAYCHANGE:
+        SetWindowIcons();   // (the taskbar's one follows the scale of every monitor)
+        return 0;
     case WM_SETTINGCHANGE:
         if ((lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0) || wp == SPI_SETHIGHCONTRAST) ThemeChanged();
         return 0;
@@ -4390,6 +4393,51 @@ LRESULT Window::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// app.ico at exactly `px` pixels. It has a picture for every usual display scaling, so nothing is resized.
+static HICON LoadAppIcon(int px) {
+    return (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, px, px, LR_DEFAULTCOLOR);
+}
+
+// The title bar's icon and the taskbars', which Windows draws at 16 and 24 px times the scaling. With only the
+// class icon (32 px times the scaling) it would shrink that one, and blur it.
+void Window::SetWindowIcons() {
+    const HICON was[] = { icons_[0], icons_[1] };
+    icons_[0] = LoadAppIcon(MulDiv(16, (int)dpi_, 96));
+    int grid = 1;
+    icons_[1] = LoadAppIcon(SharedIconSize(24, grid));
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)icons_[0]);
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)icons_[1]);
+    for (HICON h : was) if (h) DestroyIcon(h);
+}
+
+// The app icon, drawn pixel for pixel in the square `r`.
+void Window::DrawAppIcon(const D2D1_RECT_F& r) {
+    if (!appIcon_) {
+        const int px = (int)std::lround((r.right - r.left) * scale_);
+        HICON icon = LoadAppIcon(px);
+        ICONINFO ii{};
+        if (!icon || !GetIconInfo(icon, &ii)) { if (icon) DestroyIcon(icon); return; }
+        BITMAPINFO bi{};
+        bi.bmiHeader = { sizeof(BITMAPINFOHEADER), px, -px, 1, 32, BI_RGB };
+        std::vector<BYTE> bits((size_t)px * px * 4);
+        HDC dc = GetDC(nullptr);
+        const bool ok = GetDIBits(dc, ii.hbmColor, 0, px, bits.data(), &bi, DIB_RGB_COLORS) == px;
+        ReleaseDC(nullptr, dc);
+        if (ii.hbmColor) DeleteObject(ii.hbmColor);
+        if (ii.hbmMask) DeleteObject(ii.hbmMask);
+        DestroyIcon(icon);
+        if (!ok) return;
+        for (size_t i = 0; i < bits.size(); i += 4)   // icons have straight alpha, Direct2D wants it premultiplied
+            for (int c = 0; c < 3; ++c) bits[i + c] = (BYTE)((bits[i + c] * bits[i + 3] + 127) / 255);
+        rt_->CreateBitmap(D2D1::SizeU(px, px), bits.data(), px * 4,
+                          D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), dpi_, dpi_),
+                          &appIcon_);
+        if (!appIcon_) return;
+    }
+    const D2D1_RECT_F to{ Snap(r.left), Snap(r.top), Snap(r.left) + (r.right - r.left), Snap(r.top) + (r.bottom - r.top) };
+    rt_->DrawBitmap(appIcon_.Get(), to, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+}
+
 bool Window::Create() {
     iniPath_ = IniPath();
     new_ = NewSettingKeys();
@@ -4405,9 +4453,10 @@ bool Window::Create() {
         RegisterClassExW(&wc);
     }
     const RECT pos = Placement();
-    hwnd = CreateWindowExW(0, kClass, L"Overlook settings", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, pos.left, pos.top,
+    hwnd = CreateWindowExW(0, kClass, L"Overlook", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, pos.left, pos.top,
                            pos.right - pos.left, pos.bottom - pos.top, nullptr, nullptr, inst_, this);
     if (!hwnd) return false;
+    SetWindowIcons();
     ShowWindow(hwnd, SW_SHOWNORMAL);
     SetForegroundWindow(hwnd);
     return true;

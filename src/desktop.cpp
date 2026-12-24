@@ -52,6 +52,16 @@ std::vector<MonitorInfo> EnumMonitors() {
     return v;
 }
 
+int SharedIconSize(int dip, int& grid) {
+    UINT primary = 96, highest = 96;
+    for (const MonitorInfo& m : EnumMonitors()) {
+        if (m.primary) primary = std::max(96u, m.dpi);
+        highest = std::max(highest, m.dpi);
+    }
+    grid = (int)((highest + primary - 1) / primary);
+    return MulDiv(dip, (int)primary, 96) * grid;
+}
+
 static std::wstring Lower(std::wstring s) { for (auto& c : s) c = (wchar_t)towlower(c); return s; }
 
 int FindMonitor(const std::vector<MonitorInfo>& mons, const std::wstring& specIn) {

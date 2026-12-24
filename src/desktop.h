@@ -13,6 +13,10 @@ struct MonitorInfo {
 };
 
 std::vector<MonitorInfo> EnumMonitors();
+// Windows takes one icon and resizes it for the taskbar of every monitor. The pixels to draw a `dip` icon at: exact
+// for the primary monitor, or `grid` times that when another monitor has a larger scale. A whole multiple shrinks
+// back without blur when its lines sit on every `grid`th pixel, and is not enlarged on the other monitor.
+int SharedIconSize(int dip, int& grid);
 // spec: primary | top | bottom | left | right | <1-based index> | \\.\DISPLAYn | <friendly-name substring>
 // Index into mons, or -1 if nothing matches.
 int FindMonitor(const std::vector<MonitorInfo>& mons, const std::wstring& spec);

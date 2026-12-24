@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" alt="The Overlook icon: a clock rising behind a green hill">
+
 # Overlook
 
 Overlook is a living clock for the Windows 11 desktop. It sits on your wallpaper, below the desktop icons and every window, takes its colour from the wallpaper behind it, and keeps the weather and what's playing in view. It can bring the weather onto the wallpaper itself, with clouds, rain, snow, fog and storms that follow the real forecast, and it can double as your screensaver. It runs on the desktop only, not on the Windows lock screen, which doesn't allow other apps.
