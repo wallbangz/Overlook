@@ -1002,6 +1002,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
         for (const Check& c : checks) {
             rep += Fmt(L"%s: %d checked, worst %+.2f (%s)%s", c.what.c_str(), c.n, c.worst, c.worstAt.c_str(), c.note.c_str());
             rep += c.bad ? Fmt(L"  UNEXPECTED: %d over %.1f:%s\r\n", c.bad, kTol, c.badList.c_str()) : std::wstring(L"  OK\r\n");
+            if (c.bad) rc = 1;
         }
 
         // A sheet of hard times, with the centre line drawn.
