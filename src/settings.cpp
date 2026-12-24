@@ -385,10 +385,11 @@ void WriteDefaultIni(const std::wstring& path) {
     if (h == INVALID_HANDLE_VALUE) return;
     // UTF-16LE with BOM: the format GetPrivateProfileString/WritePrivateProfileString handle natively.
     const WORD bom = 0xFEFF;
-    DWORD w;
-    WriteFile(h, &bom, sizeof(bom), &w, nullptr);
-    WriteFile(h, kDefaultIni, (DWORD)(wcslen(kDefaultIni) * sizeof(wchar_t)), &w, nullptr);
+    const DWORD size = (DWORD)(wcslen(kDefaultIni) * sizeof(wchar_t));
+    DWORD w = 0;
+    const bool ok = WriteFile(h, &bom, sizeof(bom), &w, nullptr) && w == sizeof(bom) && WriteFile(h, kDefaultIni, size, &w, nullptr) && w == size;
     CloseHandle(h);
+    if (!ok) DeleteFileW(path.c_str());   // a full disk: the next start writes it whole, instead of keeping half of it
 }
 
 // ---- profiles

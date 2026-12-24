@@ -1678,6 +1678,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
                 for (DWORD j = k + 1; j < nActive; ++j) { active[j - 1] = active[j]; activeIdx[j - 1] = activeIdx[j]; }
                 --nActive;
             }
+        } else if (r == WAIT_FAILED) {
+            Sleep(50);   // (practically never; without a pause this loop would spin)
         }
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
             if (m.message == WM_QUIT) {
