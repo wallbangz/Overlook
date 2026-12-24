@@ -44,7 +44,8 @@ private:
 bool ReadFileBytes(const std::wstring& path, std::vector<char>& out);   // false: GetLastError says why
 // Writes to "<path>.tmp" in the same folder, then ReplaceFileW (keeps ACLs/attributes); if the
 // target doesn't exist, MoveFileExW. If ReplaceFileW fails after removing or keeping the original
-// but before moving the new file in, MoveFileExW finishes the job. Leaves no temp file behind on failure.
+// but before moving the new file in, MoveFileExW finishes the job. Leaves no temp file behind on failure, unless
+// the original is gone and the temp file is all there is.
 // While another program holds the file open, it tries again for up to half a second.
 bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes);
 // The first call in this process copies path to path + ".bak" (overwriting); later calls do nothing. A copy

@@ -405,6 +405,13 @@ bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes) 
             Sleep(wait);
             ok = PutInPlace(tmp, path);
         }
+        // The old file can be gone by now (see PutInPlace): then this is the only copy of the settings. One that
+        // can't be moved, as someone is reading it, can still be copied; if not even that, it stays.
+        if (!ok && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            if (!CopyFileW(tmp.c_str(), path.c_str(), TRUE)) return false;
+            DeleteFileW(tmp.c_str());
+            return true;
+        }
     }
     if (!ok) DeleteFileW(tmp.c_str());
     return ok;
