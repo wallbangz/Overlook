@@ -1446,17 +1446,18 @@ bool ClockRenderer::MeasureInk(IDWriteTextLayout* layout, Ink& ink) {
 // of half the size, drawn twice as fine.
 HICON ClockRenderer::MakeTrayIcon(int size, int grid, bool lightTaskbar) {
     const int cells = size / grid;                                      // the icon's size on the grid
-    const int w = std::max(1, (int)std::lround(cells / 16.0));          // the hands' width
+    const int w = std::max(1, (int)std::lround(cells * 0.085));         // the hands' width: bold, to read at a glance
     const int hx = (cells - w) / 2;                                     // the pixel column of the minute hand
     const float c = hx + w / 2.f;                                       // the ring's centre
-    const float outer = w % 2 ? c : c - 1, k = outer / 15;              // its outer radius; the 32 px drawing's unit
-    const float inner = outer - std::max((float)w, cells * 0.066f);
-    const int hy = (int)std::lround(c - 0.5f * k - w / 2.f);            // the pixel row of the hour hand
-    const int up = (int)std::lround(8.5f * k), across = (int)std::lround(5.2f * k);
+    const float outer = w % 2 ? c : cells * 15 / 32.f, k = outer / 15;  // its outer radius; the 32 px drawing's unit
+    const float inner = outer - std::max(1.2f, cells * 0.066f);
+    const int hy = (int)std::lround(c - 0.6f * k - w / 2.f);            // the pixel row of the hour hand
+    const int up = (int)std::lround(7.6f * k), across = (int)std::lround(5.6f * k);
 
-    // The hill's skyline, from the centre in units of k: rising to the right of the middle, then falling a little
+    // The hill's skyline, from the centre in units of k: rising to the right of the middle, then falling a little.
+    // Lower than the app icon's, so that the hands stand clear of it.
     const auto skyline = [](float x) {
-        const float x0 = -16, y0 = 9.5f, top = 3, y1 = 4.6f, x2 = 16, y2 = 7.5f;
+        const float x0 = -16, y0 = 11.3f, top = 3, y1 = 8.4f, x2 = 16, y2 = 10;
         const auto ease = [](float u) { u = std::clamp(u, 0.f, 1.f); return u * u * (3 - 2 * u); };
         return x < top ? y0 + (y1 - y0) * ease((x - x0) / (top - x0)) : y1 + (y2 - y1) * ease((x - top) / (x2 - top));
     };
