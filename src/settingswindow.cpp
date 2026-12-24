@@ -3612,6 +3612,11 @@ void Window::MoveFocus(int dir) {
     SetFocusCtl(order[pos], true);
 }
 
+// With a backslash at its end, the path can only be the folder.
+static void OpenDataFolder(HWND hwnd) {
+    ShellExecuteW(hwnd, L"open", (DataDir() + L"\\").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 void Window::Activate(int i) {
     Ctl& c = ctls[i];
     if (!c.enabled || !c.visible) return;
@@ -3637,7 +3642,7 @@ void Window::Activate(int i) {
         else if (c.action == kUndo) Undo();
         else if (c.action == kOpenIni) ShellExecuteW(hwnd, L"open", iniPath_.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         else if (c.action == kUrl) ShellExecuteW(hwnd, L"open", c.url.c_str(), c.args.empty() ? nullptr : c.args.c_str(), nullptr, SW_SHOWNORMAL);
-        else if (c.action == kOpenFolder) ShellExecuteW(hwnd, L"open", DataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        else if (c.action == kOpenFolder) OpenDataFolder(hwnd);
         else if (c.action == kOpenLog) {   // Explorer with Overlook.log selected, or just the folder
             const std::wstring log = ExeBase() + L".log";
             bool shown = false;
@@ -3646,7 +3651,7 @@ void Window::Activate(int i) {
                     shown = SUCCEEDED(SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0));
                     ILFree(pidl);
                 }
-            if (!shown) ShellExecuteW(hwnd, L"open", DataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            if (!shown) OpenDataFolder(hwnd);
         }
         else if (c.action == kCopyReport || c.action == kCopyDigest) CopyReport(i);
         else if (c.action == kUseSaver) UseAsScreensaver(i);
