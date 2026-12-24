@@ -5,3 +5,5 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7   # a version pulled soon after its release never gets proposed
