@@ -34,6 +34,8 @@ The [README](../README.md) covers installing and the main settings. This page ha
   ```
 
   `VerticalPosition` is a percentage of the monitor's shorter side: its height on a landscape monitor, its width on a portrait one, so the clock sits as far from the top on both.
+  These keys are app-wide and only read from `[Clock]`: `Monitor`, `WeatherCity`, `WeatherUnits`, `RainHours`, `NowPlayingApps`, `StartWithWindows`, `TrayIcon`, `CheckForUpdates`, `UpdateChannel`, `HideClocks`, `HiddenMonitors`, `Profile`, `Log`, `LogPrivate`, `WeatherEffectsOnBattery`, `WeatherEffectsOverRemote`. If several sections match a monitor, later ones win.
+  When monitors come or go (plugged in, unplugged, or Win+P), the clocks are rebuilt half a second later. A clock whose monitor is gone or changed, or that the desktop is about to move to another spot, is hidden at once, so it never shows over another monitor in the meantime.
 - **Position** (Settings › Look, per monitor; `Position=top` by default) puts the clock elsewhere on the screen:
   - `top` is centred, as high as `VerticalPosition` says. `centre` is the same clock with the date and time in the middle of the screen; `VerticalPosition` isn't used, there or in a corner.
   - `top-left`, `top-right`, `bottom-left` and `bottom-right` show a smaller clock against that side of the screen. The weather stands beside the time on two lines, as tall together as its digits: the temperature (with the extras that are due) on top, the high and low under it. The date and now playing are under the time. In the right corners everything ends at the right edge, with the weather left of the time; the left ones are the mirror image. Edges are measured by what is drawn, not by the letters' own spacing.
@@ -42,8 +44,6 @@ The [README](../README.md) covers installing and the main settings. This page ha
   - The time doesn't move when the weather or a track comes or goes. In the bottom corners the line for now playing is kept free while `NowPlaying` is on; turn it off to bring the clock lower.
   - At a minute change the weather keeps its distance from the time, so it moves a little with the digits' widths. With `FixedDigits=1` nothing moves.
   - `WeatherMaxWidth` works as elsewhere, as a % of the smaller time; on a narrow screen the lines are also kept within the margins.
-  These keys are app-wide and only read from `[Clock]`: `Monitor`, `WeatherCity`, `WeatherUnits`, `RainHours`, `NowPlayingApps`, `StartWithWindows`, `TrayIcon`, `CheckForUpdates`, `UpdateChannel`, `HideClocks`, `HiddenMonitors`, `Profile`, `Log`, `LogPrivate`, `WeatherEffectsOnBattery`, `WeatherEffectsOverRemote`. If several sections match a monitor, later ones win.
-  When monitors come or go (plugged in, unplugged, or Win+P), the clocks are rebuilt half a second later. A clock whose monitor is gone or changed, or that the desktop is about to move to another spot, is hidden at once, so it never shows over another monitor in the meantime.
 - **OLED care** (per monitor, off by default; set it in the OLED's `[Monitor ...]` section):
   - `PixelShift=1` moves the clock along a slow loop within `PixelShiftRange` pixels (default 4). It takes one step of at most 1 px every 10 minutes, and the step glides as part of the minute transition.
   - `NightDim=1` lowers the opacity to `NightOpacity` (default 45) between sunset and sunrise. The times come from the weather data, or from `NightStart`–`NightEnd` (20:00–07:00) when the weather line is off.
