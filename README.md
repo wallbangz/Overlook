@@ -97,6 +97,7 @@ Overlook has only been tested on a few setups so far, so reports from yours are 
 
 - **Something looks wrong?** [Open an issue](../../issues/new) with a screenshot, your Windows version and your display scaling. For problems that come and go, turn on **Diagnostic log** under Settings › General and attach `Overlook.log`; place names, wallpaper names and track titles in it are masked. For weather effects, press **Ctrl+Shift+D** in the settings window and use **Copy report** on the Debug page.
 - **Missing something?** Feature requests are welcome too, from small tweaks to new lines of information.
+- **Found a security problem?** Please report it privately: [SECURITY.md](SECURITY.md) says how.
 - **Want to help?** Pull requests are welcome. For bigger changes, open an issue first so we can agree on the approach.
 
 ## How it works
