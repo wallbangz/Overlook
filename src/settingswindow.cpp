@@ -497,8 +497,10 @@ void Window::BuildControls() {
     // Weather > Weather line
     {
         const int P = kSubBase + kSubWeatherLine;
-        row({ add(Kind::Toggle, P, L"ShowWeather", L"Show the weather line",
-                  L"Temperature and today's high and low, under the clock") }, kIcoCloud);
+        row({ add(Kind::Toggle, P, L"ShowWeather", L"Show the weather line", L"The temperature now, under the clock") }, kIcoCloud);
+        const int hl = add(Kind::Toggle, P, L"HighLow", L"High and low", L"Today's highest and lowest temperature");
+        ctls[hl].dependsOn = L"ShowWeather";
+        row({ hl }, 0xE8CB);
         const int r = slider(P, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
                              0, 100, 5, 10, L" %");
         ctls[r].dependsOn = L"ShowWeather";

@@ -108,7 +108,7 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     if (s.feelsLike && w.hasApparent && std::fabs(w.apparent - w.temp) >= s.feelsLikeDiff &&
         lround(w.apparent) != lround(w.temp) && use(kExtraFeels))
         line += std::wstring(em) + L"feels " + Degrees(w.apparent);
-    line += std::wstring(em) + L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low);   // ↑ high  ↓ low
+    if (s.highLow) line += std::wstring(em) + L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low);   // ↑ high  ↓ low
     if (s.wind && w.hasWind && w.windSpeed >= s.windThreshold && use(kExtraWind)) {
         static const wchar_t* kCompass[] = { L"N", L"NE", L"E", L"SE", L"S", L"SW", L"W", L"NW" };
         wchar_t b[48];
