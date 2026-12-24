@@ -2,9 +2,25 @@
 
 # Overlook
 
-Overlook is a living clock for the Windows 11 desktop. It sits on your wallpaper, below the desktop icons and every window, takes its colour from the wallpaper behind it, and keeps the weather and what's playing in view. It can bring the weather onto the wallpaper itself, with clouds, rain, snow, fog and storms that follow the real forecast, and it can double as your screensaver. It runs on the desktop only, not on the Windows lock screen, which doesn't allow other apps.
+**A living clock for your Windows 11 desktop.**
+
+It sits on your wallpaper, below the icons and every window, takes its colour from the wallpaper, and keeps the weather and what's playing in view. It can also bring the real weather onto the wallpaper, and double as your screensaver.
+
+<p><a href="../../releases/latest/download/Overlook.zip"><img src="docs/download.svg" width="269" alt="Download for Windows 11"></a></p>
+
+Free and open source, one small exe with no installer.
+
+[Features](#features) · [Install](#install) · [Settings](#settings) · [Feedback](#feedback) · [What's new](CHANGELOG.md)
 
 ![The clock on a dark gradient wallpaper: date, time, a weather line and a now-playing line](docs/screenshot.png)
+
+**Weather effects**, such as rain, snow and thunderstorms: they follow the real forecast. Turn them on under Settings › Weather.
+
+<p align="center">
+<img src="docs/demo-rain.gif" width="274" alt="Rain streaks slanting with the wind under darker clouds, behind the clock">
+<img src="docs/demo-snow.gif" width="274" alt="Soft snowflakes in three layers swaying down behind the clock">
+<img src="docs/demo-thunder.gif" width="274" alt="Storm clouds over a light wallpaper, lit up by a lightning glow">
+</p>
 
 Overlook is new. If you try it, please [tell me how it went](#feedback).
 
@@ -34,21 +50,13 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 <p><img src="docs/demo-weather.gif" width="1012" alt="The weather line changing through a day: clear; hot with UV 9 and poor air; 70% rain at 16:00; windy with feels-like; sunset at 21:05; a clear night with the moon"></p>
 
-**Weather effects**, such as rain, snow and thunderstorms: turn them on under Settings › Weather.
-
-<p align="center">
-<img src="docs/demo-rain.gif" width="274" alt="Rain streaks slanting with the wind under darker clouds, behind the clock">
-<img src="docs/demo-snow.gif" width="274" alt="Soft snowflakes in three layers swaying down behind the clock">
-<img src="docs/demo-thunder.gif" width="274" alt="Storm clouds over a light wallpaper, lit up by a lightning glow">
-</p>
-
 ## Install
 
-1. Download `Overlook.zip` from [Releases](../../releases) and unzip it to a folder you'll keep, e.g. `%LOCALAPPDATA%\Overlook`. What's new in each version: [CHANGELOG.md](CHANGELOG.md).
+1. Download [Overlook.zip](../../releases/latest/download/Overlook.zip) and unzip it to a folder you'll keep, e.g. `%LOCALAPPDATA%\Overlook`. Older versions are under [Releases](../../releases), and what's new in each is in [CHANGELOG.md](CHANGELOG.md).
 2. Run `Overlook.exe`. It isn't code-signed yet, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
 3. Right-click the tray icon and choose **Settings…**. Type your city on the **Weather** page to get the weather, and turn on **Start with Windows** on the **General** page if you want it.
 
-Needs Windows 11 (x64).
+Needs Windows 11 (x64). Overlook runs on the desktop only, not on the Windows lock screen, which doesn't allow other apps.
 
 **Screensaver** (optional): in Settings › Screensaver press **Use as screensaver…**, then **OK** in the Windows dialog that opens. Tick **On resume, display logon screen** there if Windows should lock the PC when it ends.
 
