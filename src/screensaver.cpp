@@ -28,7 +28,7 @@ const int kSaverMouseSlack = 10;        // px the pointer may wander (jitter) be
 struct SaverState {
     bool preview = false;
     POINT mouse{};                                  // pointer position at start (/s)
-    ULONGLONG startedAt = 0;                        // GetTickCount64() at start
+    ULONGLONG startedAt = 0;                        // GetTickCount64() at start, and again once it is running
     HWND ctl = nullptr;                             // gets the timers and messages: a hidden window (/s), or the preview's
     std::vector<HWND> windows;                      // one per monitor (/s), or the preview's
     // The displays (/s): what the clocks were built for, and a change being followed.
@@ -774,6 +774,9 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         if (g_r.DeviceLost()) SaverRecover();   // (else the windows could stay see-through)
     }
     SaverWeather();
+    // The grace WM_ACTIVATEAPP gives a start begins here: getting ready can have taken a second by itself (a large
+    // wallpaper, an app slow to say what is playing), and only from now on are messages handled.
+    g_saver.startedAt = GetTickCount64();
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
