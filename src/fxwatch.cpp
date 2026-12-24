@@ -8,6 +8,7 @@
 #include "settingsui.h"
 #include "../res/resource.h"
 #include <dwmapi.h>
+#include <dxgi.h>
 #include <shellapi.h>
 #include <cmath>
 
@@ -179,6 +180,27 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
 
 using namespace app;
 
+// The graphics cards and their drivers' versions. Rain, snow and hail are drawn on the first one; with none listed, on the CPU.
+static std::wstring GraphicsCards() {
+    std::wstring out;
+    ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return L"  can't be read\r\n";
+    ComPtr<IDXGIAdapter1> card;
+    for (UINT i = 0; factory->EnumAdapters1(i, card.ReleaseAndGetAddressOf()) == S_OK; ++i) {
+        DXGI_ADAPTER_DESC1 d{};
+        if (FAILED(card->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+        out += L"  " + std::wstring(d.Description, wcsnlen(d.Description, ARRAYSIZE(d.Description)));
+        LARGE_INTEGER v{};
+        if (SUCCEEDED(card->CheckInterfaceSupport(__uuidof(IDXGIDevice), &v))) {
+            wchar_t driver[64];
+            swprintf_s(driver, L", driver %d.%d.%d.%d", HIWORD(v.HighPart), LOWORD(v.HighPart), HIWORD(v.LowPart), LOWORD(v.LowPart));
+            out += driver;
+        }
+        out += L"\r\n";
+    }
+    return out.empty() ? L"  none\r\n" : out;
+}
+
 // The debug menu's "Copy report": what the effects are doing on this PC, as plain text for a
 // GitHub issue. No city, wallpaper, track or path in it (settingsui.h declares it).
 std::wstring EffectsReport() {
@@ -195,6 +217,7 @@ std::wstring EffectsReport() {
                    m.rc.bottom - m.rc.top, m.dpi * 100 / 96, hz, m.primary ? L", primary" : L"");
         out += line;
     }
+    out += L"\r\nGraphics cards\r\n" + GraphicsCards();
     out += L"\r\nClocks\r\n";
     if (g_clocks.empty()) out += L"  none shown\r\n";
     for (auto& c : g_clocks) {
