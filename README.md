@@ -19,24 +19,25 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **A settings window that fits Windows 11**: light and dark, with a live preview of the clock over your wallpaper.
 - **Light**: one small exe with no installer. It sleeps between minute changes and pauses while the screen is off or locked.
 
-| The minute changes | The wallpaper changes |
-|---|---|
-| ![14:19 turns into 14:20: the 14: slides into place while 19 fades into 20](docs/demo-minute.gif) | ![The wallpaper fades from dark to light and the clock fades from light to dark text with it](docs/demo-wallpaper.gif) |
+<table>
+<tr><th width="50%">The minute changes</th><th width="50%">The wallpaper changes</th></tr>
+<tr>
+<td><img src="docs/demo-minute.gif" width="480" alt="14:19 turns into 14:20: the 14: slides into place while 19 fades into 20"></td>
+<td><img src="docs/demo-wallpaper.gif" width="480" alt="The wallpaper fades from dark to light and the clock fades from light to dark text with it"></td>
+</tr>
+</table>
 
 **The weather through a day**: extras appear only when they matter (UV and air quality on a hot day, the hour rain is likely, wind and feels-like, the coming sunset, the moon's phase at night).
 
-![The weather line changing through a day: clear; hot with UV 9 and poor air; 70% rain at 16:00; windy with feels-like; sunset at 21:05; a clear night with the moon](docs/demo-weather.gif)
+<p><img src="docs/demo-weather.gif" width="1012" alt="The weather line changing through a day: clear; hot with UV 9 and poor air; 70% rain at 16:00; windy with feels-like; sunset at 21:05; a clear night with the moon"></p>
 
-**Weather effects**: turn them on under Settings › Weather.
+**Weather effects**, such as rain, snow and thunderstorms: turn them on under Settings › Weather.
 
-<table>
-<tr><th>Rain</th><th>Snow</th><th>Thunderstorm</th></tr>
-<tr>
-<td><img src="docs/demo-rain.gif" width="280" alt="Rain streaks slanting with the wind under darker clouds, behind the clock"></td>
-<td><img src="docs/demo-snow.gif" width="280" alt="Soft snowflakes in three layers swaying down behind the clock"></td>
-<td><img src="docs/demo-thunder.gif" width="280" alt="Storm clouds over a light wallpaper, lit up by a lightning glow"></td>
-</tr>
-</table>
+<p align="center">
+<img src="docs/demo-rain.gif" width="274" alt="Rain streaks slanting with the wind under darker clouds, behind the clock">
+<img src="docs/demo-snow.gif" width="274" alt="Soft snowflakes in three layers swaying down behind the clock">
+<img src="docs/demo-thunder.gif" width="274" alt="Storm clouds over a light wallpaper, lit up by a lightning glow">
+</p>
 
 ## Install
 
