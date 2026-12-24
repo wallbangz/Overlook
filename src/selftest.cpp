@@ -296,6 +296,9 @@ void BuildSynthetic(Builder& b) {
         b.Add(L"now playing: long title (cut with an ellipsis)", w); c = &b.cases.back();
         c->media = std::wstring(1, icon::Music) +
                    L"\u2002Godspeed You! Black Emperor \u2014 Storm: Lift Yr. Skinny Fists Like Antennas to Heaven";
+        b.Add(L"now playing: many artists, the song first (the artists are cut)", w); c = &b.cases.back();
+        c->media = std::wstring(1, icon::Music) + L"\u2002" +
+                   TrackLine(L"Low Tide", L"Field Notes, The Paper Lanterns, Northern Line & Harbour Lights", L"title-artist");
         b.Add(L"now playing: title only (no artist)", w); c = &b.cases.back();
         c->media = std::wstring(1, icon::Music) + L"\u2002Lofi beats to study to";
         b.Add(L"now playing: paused (dimmed to 50%)", w); c = &b.cases.back();
@@ -730,6 +733,9 @@ int RunWeatherTest(const std::wstring& outDirArg) {
                               L"Lights (feat. Guest (Remix))", L"Lights (Live (feat. Guest))",
                               L"[feat. Only]" })
         report += L"    \"" + std::wstring(t) + L"\"  ->  \"" + CleanTrackTitle(t) + L"\"\r\n";
+    report += L"What the now-playing line says (NowPlayingText):\r\n";
+    for (const wchar_t* show : { L"title-artist", L"artist-title", L"title", L"artist", L"" })
+        report += L"    \"" + std::wstring(show) + L"\"  ->  \"" + TrackLine(L"Low Tide", L"Field Notes", show) + L"\"\r\n";
     // A web page can set any title.
     const std::wstring smiley = L"\xD83D\xDE00";   // one character, two halves
     std::wstring smileys = L"a";

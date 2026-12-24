@@ -620,7 +620,7 @@ const Range kClampsBefore[] = {
     { L"DateSize", 4, 400 }, { L"Gap", -500, 1000 }, { L"TimeLetterSpacing", -50, 100 }, { L"DateLetterSpacing", -50, 100 },
     { L"Opacity", 0, 100 }, { L"BrightThreshold", 0, 100 }, { L"Tint", 0, 100 }, { L"ShadowOpacity", 0, 100 },
     { L"ShadowBlur", 0, 100 }, { L"ShadowOffsetY", -100, 100 }, { L"FeelsLikeDiff", 0, 50 }, { L"WindThreshold", 0, 500 },
-    { L"SunHours", 0, 24 }, { L"WeatherMaxWidth", 50, 1000 }, { L"PixelShiftRange", 1, 20 }, { L"NightOpacity", 0, 100 },
+    { L"SunHours", 0, 24 }, { L"WeatherMaxWidth", 50, 1000 }, { L"NowPlayingMaxWidth", 50, 1000 }, { L"PixelShiftRange", 1, 20 }, { L"NightOpacity", 0, 100 },
     { L"UVThreshold", 0, 20 }, { L"NowPlayingLinger", 0, 3600 }, { L"NowPlayingPausedOpacity", 0, 100 },
     { L"SecondaryOpacity", 0, 100 }, { L"WeatherSize", 4, 400 }, { L"WeatherGap", -500, 1000 }, { L"RainThreshold", 0, 100 },
     { L"WeatherEffectsOpacity", 0, 100 }, { L"WeatherEffectsLightningEvery", 6, 60 }, { L"TransitionMs", 0, 5000 }, { L"OpticalCentring", 0, 100 },
@@ -820,7 +820,8 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             const Settings s = LoadSettingsFrom(p);
             if (SameField(keys[a], s, def)) bad += " " + Narrow(keys[a].name) + "(unread)";
             for (size_t b = 0; b < n; ++b)
-                if (b != a && !SameField(keys[b], s, def)) bad += " " + Narrow(keys[a].name) + "->" + Narrow(keys[b].name);
+                if (b != a && !SameField(keys[b], s, def) &&
+                    !(_wcsicmp(keys[a].name, L"WeatherMaxWidth") == 0 && _wcsicmp(keys[b].name, L"NowPlayingMaxWidth") == 0)) bad += " " + Narrow(keys[a].name) + "->" + Narrow(keys[b].name);
         }
         r.Check(bad.empty(), "table: each key changes its own field only" + (bad.empty() ? "" : ":" + bad));
     }
@@ -925,6 +926,36 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         const std::wstring ini = IniPath(), saver = SaverPath();
         r.Check(ini.size() > 4 && saver.size() > 4 && ini.substr(0, ini.size() - 4) == saver.substr(0, saver.size() - 4),
                 "screensaver copy: goes in the settings folder, under the settings' name");
+    }
+
+    // The now-playing line's width is WeatherMaxWidth's, as up to 0.5.0, until NowPlayingMaxWidth is set.
+    {
+        const std::wstring p = dir + L"\\t-width.ini";
+        auto widths = [&](const wchar_t* clock, const wchar_t* mon) {
+            WriteText(p, std::wstring(L"[Clock]\r\n") + clock + L"[Monitor 1]\r\n" + mon);
+            const Settings s = LoadSettingsFrom(p), m = MonitorSettingsFrom(p, s, L"1");
+            return std::vector<double>{ s.nowPlayingMaxWidth, m.nowPlayingMaxWidth, s.weatherMaxWidth, m.weatherMaxWidth };
+        };
+        using V = std::vector<double>;
+        r.Check(widths(L"WeatherMaxWidth=200\r\n", L"") == V{ 200, 200, 200, 200 } &&
+                widths(L"", L"WeatherMaxWidth=1.8\r\n") == V{ 150, 180, 150, 180 } &&
+                widths(L"NowPlayingMaxWidth=300\r\n", L"WeatherMaxWidth=100\r\n") == V{ 300, 300, 150, 100 } &&
+                widths(L"WeatherMaxWidth=200\r\nNowPlayingMaxWidth=150\r\n", L"NowPlayingMaxWidth=400\r\n") == V{ 150, 400, 200, 200 },
+                "now playing: its width follows WeatherMaxWidth until NowPlayingMaxWidth is set");
+    }
+
+    // The tray menu's way back from a forced effect: gone from [Clock] and from every monitor, nothing else touched.
+    {
+        const std::wstring p = dir + L"\\t-forced.ini";
+        WriteText(p, L"[Clock]\r\nWeatherEffects=1\r\nWeatherEffectsForce=rain ; note\r\nTimeSize=150\r\n"
+                     L"[Monitor 1]\r\nWeatherEffectsForce=snow\r\nTint=20\r\n[Monitor 2]\r\nWeatherEffectsForce=\r\n");
+        const Settings was = LoadSettingsFrom(p), was1 = MonitorSettingsFrom(p, was, L"1");
+        const bool saved = ClearForcedEffects(p);
+        const Settings s = LoadSettingsFrom(p), s1 = MonitorSettingsFrom(p, s, L"1"), s2 = MonitorSettingsFrom(p, s, L"2");
+        r.Check(was.weatherEffectsForce == L"rain" && was1.weatherEffectsForce == L"snow" && saved && s.weatherEffectsForce.empty() &&
+                s1.weatherEffectsForce.empty() && s2.weatherEffectsForce.empty() && s.weatherEffects && s.timeSize == 150 && s1.tint == 20,
+                "forced effect: the tray menu clears it everywhere and leaves the rest");
+        r.Check(!ClearForcedEffects(dir + L"\\t-no-such-file.ini"), "forced effect: no file, nothing written");
     }
 
     // Colour: the clock's reader also takes what wcstoul takes in six characters (0x0FFF, +FFFFF);

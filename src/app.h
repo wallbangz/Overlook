@@ -28,7 +28,7 @@ const UINT kSaverFadeMs = 600;   // its windows fade in over the desktop
 
 // On the controller window (g_ctl).
 enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,
-                  TIMER_WEATHER, TIMER_MEDIA, TIMER_COVER, TIMER_UPDATE };
+                  TIMER_WEATHER, TIMER_MEDIA, TIMER_COVER, TIMER_UPDATE, TIMER_FORCED };
 enum : UINT { WM_APP_TRAY = WM_APP + 1, WM_APP_RELOAD, WM_APP_REATTACH, WM_APP_WEATHER, WM_APP_MEDIA, WM_APP_SETTINGS,
               WM_APP_UPDATE, WM_APP_COVER, WM_APP_WALLPAPER, WM_APP_PAINTED };
 
@@ -140,6 +140,10 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
 // landscape screen, and its width on a portrait one, so the clock sits as far from the top as on a
 // landscape screen of the same size instead of almost twice as far down.
 inline int PositionBase(int monW, int monH) { return std::min(monW, monH); }
+// The widest line, in DIPs, that stays on a monitor `offset` DIPs off its centre, with 24 to spare at the edge (PrepareFitted's room).
+inline float LineRoom(const RECT& mon, double dpi, double offset) {
+    return (float)std::max(1.0, (mon.right - mon.left) * 96.0 / dpi - 2 * std::fabs(offset) - 2 * 24);
+}
 
 // Where the desktop clock's bitmap goes on a monitor, screen px: the lines' centre on the monitor's (moved by
 // HorizontalOffset), and the middle of the date and time at VerticalPosition.

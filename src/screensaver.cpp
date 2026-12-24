@@ -96,7 +96,7 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     tx.media = noMedia ? std::wstring() : MediaText(s, &tx.mediaPaused);
     if (!PrepareFitted(g_r, s, c.mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
-                       f.lay, &tx.weather, nullptr, tx.media))
+                       f.lay, &tx.weather, nullptr, tx.media, LineRoom(c.mon.rc, c.mon.dpi, 0)))
         return false;
     if (tx.mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
     const ClockGeometry& g = f.lay.g;
@@ -293,7 +293,7 @@ bool PreviewForShot(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPreview& o
     wr.code = 3;
     GetSystemTimeAsFileTime(&wr.fetchedUtc);
     std::wstring media(1, icon::Music);
-    media += L" Field Notes — Low Tide";
+    media += L" Low Tide — Field Notes";
     FrameLayout lay;
     if (!PrepareFitted(r, s, dpi, FormatDate(t, s), FormatTime(t, s), &wr, NowUtc(), false, lay, nullptr, nullptr, media)) return false;
     const ClockGeometry& g = lay.g;

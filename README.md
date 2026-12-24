@@ -13,7 +13,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **Weather**: temperature and high/low, plus extras only when they matter (rain, feels-like, wind, UV, air quality, sunrise or sunset). No account or API key: just type your city.
 - **Weather effects** (off by default): clouds, fog, drizzle, rain, sleet, hail, snow and thunderstorms drift over the wallpaper, below the clock and icons, following the real weather and wind. Clear days have a sun, and clear nights the moon in its real phase, among stars. Two styles: **Smooth**, or **Paper**, with flat cut-out shapes. Or pick one effect to keep. They pause behind maximised windows and, unless you say otherwise, on battery.
 - **Screensaver**: the same clock on a black screen or your darkened wallpaper, drifting slowly to spare OLED screens, with the weather and what's playing.
-- **Now playing**: the artist and track from Spotify and other music apps, dimmed while paused.
+- **Now playing**: the song and artist from Spotify and other music apps, dimmed while paused.
 - **Several monitors**: a clock on each, with its own settings, sharp at any display scaling.
 - **OLED care**: an optional slow pixel shift and night dimming.
 - **Profiles**: keep several setups, such as one for work and a dimmer one for the evening, and switch from the tray menu.
@@ -64,7 +64,7 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 | **Clock** | 24-hour or 12-hour time, leading zero, fixed-width digits (the time keeps still as digits change), date format and language, the minute transition |
 | **Look** | Position, time and date size, text colour, tint, opacity, shadow, night dimming, pixel shift |
 | **Weather** | Your city, °C or °F, which extras the weather line shows, and the weather effects and their style |
-| **Now playing** | On or off, which apps it listens to, how long it stays after you pause |
+| **Now playing** | On or off, song, artist or both, how wide a long title may get, which apps it listens to, how long it stays after you pause |
 | **Screensaver** | Black or your wallpaper, where the clock sits, how it moves |
 | **General** | Profiles, which monitors show a clock, Start with Windows, updates, a diagnostic log for bug reports, **Restore default settings** |
 | **About** | Version, links, credits |

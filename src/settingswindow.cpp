@@ -523,6 +523,14 @@ void Window::BuildControls() {
     {
         const int np = add(Kind::Toggle, kPlayingPage, L"NowPlaying", L"Show what's playing", L"From Windows' media controls");
         expander(kPlayingPage, { np }, 0xE8D6, L"");
+        const int t = add(Kind::Combo, kPlayingPage, L"NowPlayingText", L"What it shows", L"");
+        ctls[t].options = { { L"title-artist", L"Song, then artist" }, { L"artist-title", L"Artist, then song" }, { L"title", L"Song only" }, { L"artist", L"Artist only" } };
+        ctls[t].dependsOn = L"NowPlaying";
+        row({ t });
+        const int w = slider(kPlayingPage, L"NowPlayingMaxWidth", L"Maximum width", L"% of the time's width; a longer line ends in \u201C\u2026\u201D",
+                             100, 500, 10, 50, L" %");
+        ctls[w].dependsOn = L"NowPlaying";
+        row({ w });
         const int a = add(Kind::Edit, kPlayingPage, L"NowPlayingApps", L"Apps",
                           L"Part of each app's name, comma separated. Add chrome, msedge or firefox for browsers, or "
                           L"\u201Call\u201D for every app.");
@@ -2445,7 +2453,7 @@ void Window::LayoutPage(Page& p) {
                     text = debug && !sim.empty()
                         ? L"Forced: " + name + L". While debug mode is on, Simulate weather on the Debug page shows instead."
                         : L"Forced: the clock shows " + name + L" and ignores the real weather, until Effect is set back to "
-                          L"The real weather. The clock says so under its text.";
+                          L"The real weather. The tray menu can turn it off too.";
                 else if (!name.empty() && sim.empty() && it.noteKind == kDebugForced)
                     text = L"Weather › Effects has Effect set to " + name + L", so that is what shows. Pick a weather here "
                            L"to try another one, or set Effect back to The real weather.";

@@ -74,9 +74,9 @@ public:
     // kSunsetIcon and the icon:: placeholders (icons.h) are drawn by the renderer itself; any
     // other symbol (U+2600 and up) falls back to Segoe UI Symbol, monochrome.
     // media: the now-playing line under the weather ("" = none), cut with an ellipsis at
-    // WeatherMaxWidth % of the time's width.
+    // NowPlayingMaxWidth % of the time's width, and at room: the width there is on the screen, DIPs (0 = plenty).
     bool Prepare(const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
-                 const std::wstring& weather, FrameLayout& f, const std::wstring& media = std::wstring());
+                 const std::wstring& weather, FrameLayout& f, const std::wstring& media = std::wstring(), float room = 0);
     // Step 2: draw text + shadow into a finished, premultiplied frame bitmap.
     // timeMask: bit i set = time character i is drawn; the others keep their place but are invisible.
     ComPtr<ID2D1Bitmap1> RenderFrame(const FrameLayout& f, COLORREF color, bool darkText,
@@ -132,8 +132,9 @@ public:
     // it back, fading it in over fadeSeconds; what it holds is kept. Commits when it changes.
     void SetFxShown(HWND hwnd, bool shown, double fadeSeconds);
     // A small pill with `text` (e.g. "DEBUG MODE") centred on x, its top at y (px in the window),
-    // above the clock text; "" removes it. Redrawn only when the text or DPI changes. Commits.
-    void ShowBadge(HWND hwnd, const std::wstring& text, int x, int y, float dpi);
+    // above the clock text; "" fades it out. amber: a warning, else a plain light grey. Redrawn only when
+    // the text, colour or DPI changes. Commits.
+    void ShowBadge(HWND hwnd, const std::wstring& text, bool amber, int x, int y, float dpi);
     IDCompositionDevice* Dcomp() { return dcomp_.Get(); }
     ID2D1DeviceContext* OffDc() { return offDc_.Get(); }
     bool Commit();
@@ -234,6 +235,7 @@ private:
         ComPtr<IDCompositionSurface> backdropSurface;
         ComPtr<IDCompositionVisual> badge;      // above the text (DEBUG MODE), empty when unused
         ComPtr<IDCompositionSurface> badgeSurface;
+        ComPtr<IDCompositionEffectGroup> badgeGroup;   // its opacity, for the fade-out
         std::wstring badgeKey;
         int badgeW = 0, badgeH = 0;
         ComPtr<IDCompositionSurface> surface;   // the static frame

@@ -154,17 +154,17 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
 
 bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
                    const WeatherReading* w, ULONGLONG nowUtc, bool fahrenheit, FrameLayout& f,
-                   std::wstring* line, unsigned* dropped, const std::wstring& media) {
+                   std::wstring* line, unsigned* dropped, const std::wstring& media, float room) {
     static const unsigned kDropOrder[] = { kExtraSun, kExtraWind, kExtraUv, kExtraAir, kExtraFeels, kExtraRain };   // least important first
     unsigned omit = 0, shown = 0;
     std::wstring text = w ? FormatWeatherLine(*w, nowUtc, s, fahrenheit, omit, &shown) : std::wstring();
-    if (!r.Prepare(s, dpi, date, time, text, f, media)) return false;
+    if (!r.Prepare(s, dpi, date, time, text, f, media, room)) return false;
     for (unsigned extra : kDropOrder) {
         if (!f.weather || f.weatherWidth <= f.timeRefWidth * (float)(s.weatherMaxWidth / 100.0)) break;
         if (!(shown & extra)) continue;
         omit |= extra;
         text = FormatWeatherLine(*w, nowUtc, s, fahrenheit, omit, &shown);
-        if (!r.Prepare(s, dpi, date, time, text, f, media)) return false;
+        if (!r.Prepare(s, dpi, date, time, text, f, media, room)) return false;
     }
     r.CentreLines(f);
     if (line) *line = text;
@@ -238,4 +238,10 @@ std::wstring CleanTrackTitle(const std::wstring& title) {
     if (dash != std::wstring::npos && lower(t.substr(dash)).find(L"remaster") != std::wstring::npos) t.erase(dash);
     while (!t.empty() && iswspace(t.back())) t.pop_back();
     return t.empty() ? title : t;
+}
+
+std::wstring TrackLine(const std::wstring& title, const std::wstring& artist, const std::wstring& show) {
+    if (artist.empty() || _wcsicmp(show.c_str(), L"title") == 0) return title;
+    if (_wcsicmp(show.c_str(), L"artist") == 0) return artist;
+    return _wcsicmp(show.c_str(), L"artist-title") == 0 ? artist + L" \u2014 " + title : title + L" \u2014 " + artist;
 }

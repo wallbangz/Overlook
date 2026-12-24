@@ -36,7 +36,7 @@ const wchar_t kMutexName[]  = L"Local\\Overlook-7f3c2a1e";
 const UINT kWeatherEveryMs = 30 * 60 * 1000;
 // Update check: the first look a short while after start, then an hourly look at whether a day has passed.
 const UINT kUpdateFirstMs = 2 * 60 * 1000, kUpdateEveryMs = 60 * 60 * 1000;
-enum : UINT { ID_SETTINGS = 100, ID_EXIT, ID_HIDE, ID_WEATHER_NOW, ID_UPDATE, ID_MONITOR = 200, ID_PROFILE = 400 };
+enum : UINT { ID_SETTINGS = 100, ID_EXIT, ID_HIDE, ID_WEATHER_NOW, ID_UPDATE, ID_FORCED, ID_MONITOR = 200, ID_PROFILE = 400 };
 
 HINSTANCE g_inst;
 HWND g_ctl;
@@ -168,7 +168,7 @@ void UpdateMediaWatch() {
     }
 }
 
-// "<note> Artist — Title" while something plays, and for NowPlayingLinger seconds after it pauses
+// "<note> Title — Artist" (NowPlayingText) while something plays, and for NowPlayingLinger seconds after it pauses
 // (*paused is then set: the line is dimmed).
 std::wstring MediaText(const Settings& s, bool* paused) {
     NowPlaying np;
@@ -180,7 +180,7 @@ std::wstring MediaText(const Settings& s, bool* paused) {
     if (title.empty()) return L"";
     std::wstring t(1, icon::Music);
     t += L"\u2002";
-    t += artist.empty() ? title : artist + L" \u2014 " + title;
+    t += TrackLine(title, artist, s.nowPlayingText);
     return t;
 }
 
@@ -244,6 +244,7 @@ std::vector<std::wstring> g_trayProfiles;   // by menu id - ID_PROFILE; empty wi
 struct Wanted;
 std::vector<Wanted> WantedClocks(bool includeHidden);
 void AppendMonitorItems(HMENU m);
+std::wstring ForcedMenuText();
 
 // The tray menu is owner-drawn for roomier rows than the system draws (Windows 11 style: a check column and a
 // rounded highlight), in the taskbar's light or dark theme. Items keep their text, so screen readers still read them.
@@ -377,6 +378,10 @@ void ShowTrayMenu() {
     if (const UpdateStatus u = UpdateCurrent(); u.newer) {
         const std::wstring tag = u.latest.tag[0] == L'v' || u.latest.tag[0] == L'V' ? L"v" + u.latest.tag.substr(1) : L"v" + u.latest.tag;
         AppendMenuW(m, MF_STRING, ID_UPDATE, (L"Update available: " + tag).c_str());
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    }
+    if (const std::wstring forced = ForcedMenuText(); !forced.empty()) {
+        AppendMenuW(m, MF_STRING | MF_CHECKED, ID_FORCED, forced.c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     }
     AppendMenuW(m, MF_STRING | (g_s.hideClocks ? MF_CHECKED : 0), ID_HIDE, L"Hide clocks");
@@ -801,20 +806,62 @@ const wchar_t* ForcedEffectName(const Settings& s) {
     return nullptr;
 }
 
+// The tray menu's item for forced effects, "Always rain (click to stop)", or "" when no clock has one.
+std::wstring ForcedMenuText() {
+    const wchar_t* one = nullptr;
+    for (auto& c : g_clocks)
+        if (const wchar_t* n = ForcedEffectName(c->s)) {
+            if (one && wcscmp(one, n) != 0) return L"Always the same weather (click to stop)";   // monitors differ
+            one = n;
+        }
+    if (!one) return L"";
+    std::wstring name = one;
+    name[0] = towlower(name[0]);
+    if (name == L"thunderstorm") name += L"s";
+    return L"Always " + name + L" (click to stop)";
+}
+
+// A forced effect says so under the clock for kForcedNoteMs: when it is picked, and each time Overlook
+// starts, so a sky that ignores the weather is never a mystery. After that only the tray menu and the
+// settings window say it. By monitor, not by clock: clocks are rebuilt when monitors come and go.
+const ULONGLONG kForcedNoteMs = 10 * 1000;
+struct ForcedNote { std::wstring device; const wchar_t* name; ULONGLONG until; };
+std::vector<ForcedNote> g_forcedNotes;
+
+bool ForcedNoteShows(const Clock& c, const wchar_t* forced) {
+    auto it = std::find_if(g_forcedNotes.begin(), g_forcedNotes.end(), [&](auto& n) { return n.device == c.mon.device; });
+    if (!forced) {
+        if (it != g_forcedNotes.end()) g_forcedNotes.erase(it);
+        return false;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (it == g_forcedNotes.end()) {
+        g_forcedNotes.push_back({ c.mon.device, nullptr, 0 });
+        it = g_forcedNotes.end() - 1;
+    }
+    if (it->name != forced) {   // (the names are ForcedEffectName's own literals)
+        it->name = forced;
+        it->until = now + kForcedNoteMs;
+        SetTimer(g_ctl, TIMER_FORCED, (UINT)kForcedNoteMs + 50, nullptr);
+    }
+    return now < it->until;
+}
+
 // Debug mode (settings window, Ctrl+Shift+D) says so under every clock, so screenshots and
-// feedback make clear the effects may be simulated. A forced effect (WeatherEffectsForce) says so
-// too, debug mode or not, so a sky that ignores the weather is never a mystery.
+// feedback make clear the effects may be simulated; a forced effect is named next to it.
 void ShowDebugBadge(const Clock& c) {
     if (!c.hwnd) return;
     const RECT& rc = c.cur.rc;
     const int gap = (int)lround(6 * c.mon.dpi / 96.0);
+    const wchar_t* forced = ForcedEffectName(c.s);
+    const bool note = ForcedNoteShows(c, forced);
     std::wstring text = g_s.debugMode ? L"DEBUG MODE" : L"";
-    if (const wchar_t* forced = ForcedEffectName(c.s)) {
+    if (forced && (g_s.debugMode || note)) {
         std::wstring name = forced;
         for (auto& ch : name) ch = towupper(ch);
-        text += (text.empty() ? L"" : L"  ·  ") + name + L" FORCED";
+        text += g_s.debugMode ? L"  ·  " + name + L" FORCED" : name + L", ALWAYS ON";
     }
-    g_r.ShowBadge(c.hwnd, text, (rc.left + rc.right) / 2 - c.winRc.left,
+    g_r.ShowBadge(c.hwnd, text, g_s.debugMode, (rc.left + rc.right) / 2 - c.winRc.left,
                   c.cur.rc.top + c.cur.lay.g.lines.bottom + gap - c.winRc.top, (float)c.mon.dpi);
 }
 
@@ -833,7 +880,7 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     tx.media = MediaText(s, &tx.mediaPaused);
     if (!PrepareFitted(g_r, s, mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
-                       f.lay, &tx.weather, nullptr, tx.media)) {
+                       f.lay, &tx.weather, nullptr, tx.media, LineRoom(mon.rc, mon.dpi, s.horizontalOffset))) {
         Log(L"layout failed");
         return false;
     }
@@ -1192,6 +1239,10 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(hwnd, TIMER_MEDIA);
             RenderAll(true);
             break;
+        case TIMER_FORCED:   // the forced-effect labels have been up long enough (each new one restarts this timer, so all are over)
+            KillTimer(hwnd, TIMER_FORCED);
+            for (auto& c : g_clocks) ShowDebugBadge(*c);
+            break;
         case TIMER_WEATHER:
             if (Paused()) {   // fetched when the displays come back; the timer is re-armed then
                 g_weatherDue = true;
@@ -1395,6 +1446,10 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostMessageW(hwnd, WM_APP_RELOAD, 0, 0);
             break;
         case ID_UPDATE: OpenUrl(UpdateDownloadUrl(UpdateCurrent())); break;
+        case ID_FORCED:
+            if (!ClearForcedEffects(IniPath())) MessageBeep(MB_ICONWARNING);
+            PostMessageW(hwnd, WM_APP_RELOAD, 0, 0);
+            break;
         case ID_EXIT: DestroyWindow(hwnd); break;
         default:
             if (LOWORD(wp) >= ID_MONITOR && LOWORD(wp) < ID_MONITOR + g_trayMonitors.size()) {

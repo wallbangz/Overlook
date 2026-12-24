@@ -50,6 +50,18 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - A new weather reading is saved with one write to the disk instead of 23.
 - Settings: a change is no longer lost, with a warning, when another program, such as a virus scanner, happens to have `Overlook.ini` open at that moment. Saving is tried again for up to half a second. And if Windows gives up half way, with the old file already gone, the new one is no longer deleted too.
 
+## [0.5.1] - 2026-12-24
+
+Two changes from the first feedback on 0.5.0. Existing `Overlook.ini` files keep working.
+
+### Added
+- **Choose what the now-playing line shows** (`NowPlayingText`; Settings › Now playing › **What it shows**): the song then the artist, the artist then the song, or only one of them. (#9, thanks @klevb42)
+- **Choose how wide the now-playing line may get** (`NowPlayingMaxWidth`; **Maximum width**), for long titles. The normal width is as before, and the line never runs off the screen. (#9)
+
+### Changed
+- **Now playing says the song first, then the artist**, so a long list of artists no longer cuts off the song title. To go back, set **What it shows** to **Artist, then song**. (#9)
+- **A forced weather effect no longer keeps a yellow label on the clock.** A calmer one, such as RAIN, ALWAYS ON, shows for 10 seconds when you pick the effect and each time Overlook starts. After that the tray menu says it: **Always rain (click to stop)** goes back to the real weather.
+
 ## [0.5.0] - 2026-12-23
 
 A screensaver, a restyled settings window, and weather effects that look better and cost less. Existing `Overlook.ini` files keep working, and nothing new turns itself on; only a clock on a portrait monitor moves (see Fixed). The beta sections below list each step in detail.
@@ -308,7 +320,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/wallbangz/Overlook/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0
 [0.5.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.2...v0.5.0-beta.3
 [0.5.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.1...v0.5.0-beta.2

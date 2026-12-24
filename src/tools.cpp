@@ -24,7 +24,7 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
     WeatherReading wr;
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     std::wstring media(1, icon::Music);
-    media += L" Bonobo — Kerala";   // a sample track
+    media += L" Kerala — Bonobo";   // a sample track
     std::wstring report;
     int n = 0, rc = 0;
     for (const Wanted& w : WantedClocks()) {
@@ -45,7 +45,8 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
             }
             FrameLayout lay;
             if (!PrepareFitted(r, s, mon.dpi, FormatDate(t, s), FormatTime(t, s), haveWeather ? &wr : nullptr, NowUtc(),
-                               g_s.weatherFahrenheit, lay, nullptr, nullptr, s.nowPlaying ? media : std::wstring())) {
+                               g_s.weatherFahrenheit, lay, nullptr, nullptr, s.nowPlaying ? media : std::wstring(),
+                               LineRoom(mon.rc, mon.dpi, s.horizontalOffset))) {
                 rc = 1;
                 continue;
             }
@@ -119,7 +120,7 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
     w.valid = true; w.code = 1; w.isDay = true; w.temp = 18; w.high = 21; w.low = 12;
     GetSystemTimeAsFileTime(&w.fetchedUtc);
     std::wstring demoTrack(1, icon::Music);
-    demoTrack += L" Bonobo — Kerala";
+    demoTrack += L" Kerala — Bonobo";
     Clock c;
     c.mon = mon;
     c.s = s;
