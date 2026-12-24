@@ -460,6 +460,14 @@ void Window::BuildControls() {
     {
         const int np = add(Kind::Toggle, 3, L"NowPlaying", L"Show what's playing", L"From Windows' media controls");
         expander(3, { np }, 0xE8D6, L"");
+        const int t = add(Kind::Combo, 3, L"NowPlayingText", L"What it shows", L"");
+        ctls[t].options = { { L"title-artist", L"Song, then artist" }, { L"artist-title", L"Artist, then song" }, { L"title", L"Song only" }, { L"artist", L"Artist only" } };
+        ctls[t].dependsOn = L"NowPlaying";
+        row({ t });
+        const int w = slider(3, L"NowPlayingMaxWidth", L"Maximum width", L"% of the time's width; a longer line ends in \u201C\u2026\u201D",
+                             100, 500, 10, 50, L" %");
+        ctls[w].dependsOn = L"NowPlaying";
+        row({ w });
         const int a = add(Kind::Edit, 3, L"NowPlayingApps", L"Apps",
                           L"Part of each app's name, comma separated. Add chrome, msedge or firefox for browsers, or "
                           L"\u201Call\u201D for every app.");

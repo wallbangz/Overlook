@@ -52,6 +52,8 @@ struct Settings {
     // App-wide: the media apps the line listens to (see MediaSetApps); "all" = every app
     std::wstring nowPlayingApps = L"Spotify, Apple Music, iTunes, TIDAL, Deezer, Amazon Music, Qobuz, YouTube Music, "
                                   L"Pandora, foobar2000, MusicBee, AIMP, Winamp, Plexamp, Cider";
+    std::wstring nowPlayingText = L"title-artist";   // title-artist | artist-title | title | artist
+    double nowPlayingMaxWidth = 150.0;   // % of the time's width before the line is cut; unset in the ini: as WeatherMaxWidth
     double nowPlayingLinger = 60.0;  // seconds the line stays after playback pauses
     double nowPlayingPausedOpacity = 50.0;   // % of the text's opacity while paused
     double secondaryOpacity = 70.0;   // weather and now-playing lines, % of opacity

@@ -284,7 +284,7 @@ ComPtr<IDWriteTextLayout> ClockRenderer::MakeWeatherLayout(const std::wstring& t
 }
 
 bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
-                            const std::wstring& weather, FrameLayout& f, const std::wstring& media) {
+                            const std::wstring& weather, FrameLayout& f, const std::wstring& media, float room) {
     f = {};
     f.dpi = (float)dpi;
     f.opacity = s.opacity;
@@ -313,9 +313,10 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
         if (ref && SUCCEEDED(ref->GetMetrics(&zm))) f.timeRefWidth = zm.width;
     }
     if (!weather.empty()) f.weather = MakeWeatherLayout(weather, s, f.weatherIcons);
+    // Long titles end in "...". (Never narrower than the time: with no room for that either, nothing fits.)
+    float budget = (f.timeRefWidth > 0 ? f.timeRefWidth : 300.f) * (float)(s.nowPlayingMaxWidth / 100.0);
+    if (room > 0) budget = std::min(budget, std::max(room, f.timeRefWidth));
     if (!media.empty() && (f.media = MakeWeatherLayout(media, s, f.mediaIcons))) {
-        // Long titles end in "..." at the same width budget as the weather line.
-        const float budget = (f.timeRefWidth > 0 ? f.timeRefWidth : 300.f) * (float)(s.weatherMaxWidth / 100.0);
         f.media->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         f.media->SetMaxWidth(budget);
         ComPtr<IDWriteInlineObject> ellipsis;
@@ -432,8 +433,8 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
               (LONG)(g.anchorX + inkR * k), (LONG)timeBasePx };
     {
         wchar_t sk[256];
-        swprintf_s(sk, L"%u|%g|%g|%g|%g|%g|%g|%g|", dpi, s.timeSize, s.timeTracking, s.dateSize, s.dateTracking,
-                   s.weatherSize, s.weatherMaxWidth, f.timeRefWidth);
+        swprintf_s(sk, L"%u|%g|%g|%g|%g|%g|%g|%g|%g|", dpi, s.timeSize, s.timeTracking, s.dateSize, s.dateTracking,
+                   s.weatherSize, s.weatherMaxWidth, f.timeRefWidth, budget);
         f.styleKey = sk + s.timeFeatures + L"|" + s.dateFeatures + (s.fixedDigits ? L"|fixed" : L"");
     }
 

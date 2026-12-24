@@ -3,6 +3,7 @@
 // globals they all use. main.cpp owns these; the definitions are there.
 #include <windows.h>
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -135,6 +136,10 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
 // landscape screen, and its width on a portrait one, so the clock sits as far from the top as on a
 // landscape screen of the same size instead of almost twice as far down.
 inline int PositionBase(int monW, int monH) { return std::min(monW, monH); }
+// The widest line, in DIPs, that stays on a monitor `offset` DIPs off its centre, with 24 to spare at the edge (PrepareFitted's room).
+inline float LineRoom(const RECT& mon, double dpi, double offset) {
+    return (float)std::max(1.0, (mon.right - mon.left) * 96.0 / dpi - 2 * std::fabs(offset) - 2 * 24);
+}
 
 // The text colour over the wallpaper, and the legibility boost (main.cpp has the details).
 void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark,

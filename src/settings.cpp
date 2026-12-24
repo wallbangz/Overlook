@@ -252,6 +252,10 @@ L"NowPlaying=1\r\n"
 L"; Apps it listens to, by name (part of the app's id, case and spaces ignored). Videos in a browser\r\n"
 L"; are left out unless you add the browser (e.g. chrome, msedge, firefox); all = every app.\r\n"
 L"NowPlayingApps=Spotify, Apple Music, iTunes, TIDAL, Deezer, Amazon Music, Qobuz, YouTube Music, Pandora, foobar2000, MusicBee, AIMP, Winamp, Plexamp, Cider\r\n"
+L"; What the line says: title-artist (the song first), artist-title, title or artist (one alone)\r\n"
+L"NowPlayingText=title-artist\r\n"
+L"; A longer line is cut at NowPlayingMaxWidth % of the time's width (and always at the screen's edge)\r\n"
+L"NowPlayingMaxWidth=150\r\n"
 L"NowPlayingLinger=60\r\n"
 L"NowPlayingPausedOpacity=50\r\n"
 L"; The weather and now-playing lines' opacity, % of Opacity (below 100 the time stands out more)\r\n"
@@ -471,6 +475,8 @@ const KeyDef kKeys[] = {
     N(L"UVThreshold", &St::uvThreshold, 0, 20),
     B(L"AirQuality", &St::airQuality),
     B(L"NowPlaying", &St::nowPlaying),
+    S(L"NowPlayingText", &St::nowPlayingText),   // title-artist | artist-title | title | artist
+    N(L"NowPlayingMaxWidth", &St::nowPlayingMaxWidth, 50, 1000),   // without it: as WeatherMaxWidth
     N(L"NowPlayingLinger", &St::nowPlayingLinger, 0, 3600),
     N(L"NowPlayingPausedOpacity", &St::nowPlayingPausedOpacity, 0, 100),
     N(L"SecondaryOpacity", &St::secondaryOpacity, 0, 100),
@@ -570,6 +576,9 @@ static void ReadClockKeys(const Src& ini, const Settings& d, Settings& s) {
     s.weatherMaxWidth  = ReadNum(ini, L"WeatherMaxWidth", d.weatherMaxWidth);
     if (s.weatherMaxWidth > 0 && s.weatherMaxWidth <= 5) s.weatherMaxWidth *= 100;   // "1.8" = 1.8x the time = 180%
     s.weatherMaxWidth  = Clamp(s.weatherMaxWidth, 50, 1000);
+    // Up to 0.5.0 WeatherMaxWidth was both lines' width: it still is where NowPlayingMaxWidth isn't set.
+    if (std::wstring own; !ini.doc.Get(ini.section, L"NowPlayingMaxWidth", own) && d.nowPlayingMaxWidth == d.weatherMaxWidth)
+        s.nowPlayingMaxWidth = s.weatherMaxWidth;
     s.screensaverWallpaper = _wcsicmp(ReadStr(ini, L"ScreensaverBackground", d.screensaverWallpaper ? L"wallpaper" : L"black").c_str(), L"wallpaper") == 0;
     s.centreOnColon    = _wcsicmp(ReadStr(ini, L"CentreOn", d.centreOnColon ? L"colon" : L"ink").c_str(), L"colon") == 0;
 }

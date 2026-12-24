@@ -74,9 +74,9 @@ public:
     // kSunsetIcon and the icon:: placeholders (icons.h) are drawn by the renderer itself; any
     // other symbol (U+2600 and up) falls back to Segoe UI Symbol, monochrome.
     // media: the now-playing line under the weather ("" = none), cut with an ellipsis at
-    // WeatherMaxWidth % of the time's width.
+    // NowPlayingMaxWidth % of the time's width, and at room: the width there is on the screen, DIPs (0 = plenty).
     bool Prepare(const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
-                 const std::wstring& weather, FrameLayout& f, const std::wstring& media = std::wstring());
+                 const std::wstring& weather, FrameLayout& f, const std::wstring& media = std::wstring(), float room = 0);
     // Step 2: draw text + shadow into a finished, premultiplied frame bitmap.
     // timeMask: bit i set = time character i is drawn; the others keep their place but are invisible.
     ComPtr<ID2D1Bitmap1> RenderFrame(const FrameLayout& f, COLORREF color, bool darkText,

@@ -166,7 +166,7 @@ void UpdateMediaWatch() {
     }
 }
 
-// "<note> Artist — Title" while something plays, and for NowPlayingLinger seconds after it pauses
+// "<note> Title — Artist" (NowPlayingText) while something plays, and for NowPlayingLinger seconds after it pauses
 // (*paused is then set: the line is dimmed).
 std::wstring MediaText(const Settings& s, bool* paused) {
     NowPlaying np;
@@ -180,7 +180,7 @@ std::wstring MediaText(const Settings& s, bool* paused) {
     if (title.empty()) return L"";
     std::wstring t(1, icon::Music);
     t += L"\u2002";
-    t += artist.empty() ? title : artist + L" \u2014 " + title;
+    t += TrackLine(title, artist, s.nowPlayingText);
     return t;
 }
 
@@ -814,7 +814,7 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     tx.media = MediaText(s, &tx.mediaPaused);
     if (!PrepareFitted(g_r, s, mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
-                       f.lay, &tx.weather, nullptr, tx.media)) {
+                       f.lay, &tx.weather, nullptr, tx.media, LineRoom(mon.rc, mon.dpi, s.horizontalOffset))) {
         Log(L"layout failed");
         return false;
     }

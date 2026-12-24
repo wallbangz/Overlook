@@ -27,17 +27,21 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
 // extras are left out, least important first (sunrise/sunset, wind, UV, air, feels-like, rain), until it
 // fits. The reference is the time with every digit as "0", so the result doesn't change with the
 // digits from minute to minute. w may be null (no line). line/dropped (optional): the text used
-// and the extras left out.
+// and the extras left out. room: see ClockRenderer::Prepare.
 class ClockRenderer;
 struct FrameLayout;
 bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
                    const WeatherReading* w, ULONGLONG nowUtc, bool fahrenheit, FrameLayout& f,
-                   std::wstring* line = nullptr, unsigned* dropped = nullptr, const std::wstring& media = std::wstring());
+                   std::wstring* line = nullptr, unsigned* dropped = nullptr, const std::wstring& media = std::wstring(),
+                   float room = 0);
 
 // A track title without the extras that crowd the now-playing line: bracketed "(feat. ...)",
 // "(with ...)", "[From ...]", "(prod. ...)", remaster notes, and a " - 2011 Remaster" suffix.
 // Version info that changes the music ("(Live)", "(Remix)", "(Acoustic)") stays.
 std::wstring CleanTrackTitle(const std::wstring& title);
+// The now-playing line's text as NowPlayingText asks: "Title — Artist" (title-artist, and anything not
+// understood), "Artist — Title" (artist-title), or one alone (title, artist). No artist: always the title.
+std::wstring TrackLine(const std::wstring& title, const std::wstring& artist, const std::wstring& show);
 
 // Moon phase 0..7 (0 new, 4 full) at nowUtc, as seen from the given hemisphere.
 int MoonPhaseIndex(ULONGLONG nowUtc, bool southern);

@@ -4,6 +4,13 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Added
+- **Choose what the now-playing line shows** (`NowPlayingText`; Settings › Now playing › **What it shows**): the song then the artist, the artist then the song, or only one of them. (#9, thanks @klevb42)
+- **Choose how wide the now-playing line may get** (`NowPlayingMaxWidth`; **Maximum width**), for long titles. The normal width is as before, and the line never runs off the screen. (#9)
+
+### Changed
+- **Now playing says the song first, then the artist**, so a long list of artists no longer cuts off the song title. To go back, set **What it shows** to **Artist, then song**. (#9)
+
 ## [0.5.0] - 2026-12-23
 
 A screensaver, a restyled settings window, and weather effects that look better and cost less. Existing `Overlook.ini` files keep working, and nothing new turns itself on; only a clock on a portrait monitor moves (see Fixed). The beta sections below list each step in detail.
