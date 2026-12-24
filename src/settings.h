@@ -113,10 +113,7 @@ struct Settings {
     bool   showAmPm      = false;    // only in 12h mode
     std::wstring dateFormat = L"dddd, MMMM d";  // Windows date picture (GetDateFormatEx)
     std::wstring dateLocale = L"en-US";
-    std::wstring timeFeatures;       // OpenType features for the time, e.g. "tnum,ss01"
-    double opticalCentring = 0.0;    // 0 = time's ink box centred, 100 = its centre of mass; between = a blend
-    bool   centreOnColon = false;    // CentreOn=colon: the time's colon on the centre line (OpticalCentring then unused)
-    bool   fixedDigits   = false;    // every digit of the time as wide as the widest, centred by those slots
+    std::wstring timeFeatures;       // more OpenType features for the time, e.g. "ss01" (its equal-width digits are always on)
     std::wstring dateFeatures;
 
     // App
@@ -138,7 +135,7 @@ struct Settings {
 // checks the table, the reader and the default ini against each other.
 enum class KeyType {
     Bool, Num, Str, Color,
-    Special,   // read by its own code in settings.cpp (WeatherMaxWidth, CentreOn, WeatherUnits, ...)
+    Special,   // read by its own code in settings.cpp (WeatherMaxWidth, WeatherUnits, ...)
 };
 struct KeyDef {
     const wchar_t* name;
@@ -151,7 +148,7 @@ struct KeyDef {
     COLORREF Settings::*c = nullptr;
     int    Settings::*i = nullptr;
     double lo = 0, hi = 0;                  // Num (and WeatherMaxWidth): the clamp
-    const wchar_t* specialDef = nullptr;    // Special with a bool field: the default as ini text ("C", "ink"...)
+    const wchar_t* specialDef = nullptr;    // Special with a bool field: the default as ini text ("C", "black"...)
     const wchar_t* since = nullptr;         // the release it arrived in ("0.6.0", without -beta); none: before 0.5.1 (newsettings.h)
 };
 const KeyDef* SettingKeys(size_t* count);

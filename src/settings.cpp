@@ -338,18 +338,9 @@ L"; Date picture, Windows format: dddd=weekday, ddd=short weekday, MMMM=month, M
 L"DateFormat=dddd, MMMM d\r\n"
 L"; Language for day/month names (e.g. en-US, en-GB, pt-PT)\r\n"
 L"DateLocale=en-US\r\n"
-L"; Optional OpenType features, comma separated (e.g. tnum, ss01, cv08)\r\n"
+L"; Optional OpenType features, comma separated (e.g. ss01, cv08)\r\n"
 L"TimeFeatures=\r\n"
 L"DateFeatures=\r\n"
-L"; Centring of the time: 0 = its outline (ink box) on the centre line; 100 = its visual weight\r\n"
-L"; (a thin 1 or 7 makes the outline look off-centre); in between = a blend\r\n"
-L"OpticalCentring=0\r\n"
-L"; What sits on the centre line: ink = every line's outline (default); colon = the time's colon, so it\r\n"
-L"; never moves and only changed digits slide, but a lopsided time (11:08, 20:11) sits off-centre\r\n"
-L"CentreOn=ink\r\n"
-L"; Every digit takes the same width, so the time doesn't shift as digits change and the colon of a time\r\n"
-L"; like 07:05 stays on the centre line. OpticalCentring is then ignored.\r\n"
-L"FixedDigits=0\r\n"
 L"\r\n"
 L"; Start with Windows (HKCU Run key). Also in the settings window (Clock).\r\n"
 L"StartWithWindows=0\r\n"
@@ -713,9 +704,6 @@ const KeyDef kKeys[] = {
     S(L"DateFormat", &St::dateFormat),
     S(L"DateLocale", &St::dateLocale),
     S(L"TimeFeatures", &St::timeFeatures),
-    N(L"OpticalCentring", &St::opticalCentring, 0, 100),
-    X(L"CentreOn", &St::centreOnColon, L"ink", kMon),   // ink | colon
-    B(L"FixedDigits", &St::fixedDigits),
     S(L"DateFeatures", &St::dateFeatures),
 
     // App-wide: [Clock] only (LoadSettingsFrom)
@@ -800,7 +788,6 @@ static void ReadClockKeys(const Src& ini, const Settings& d, Settings& s) {
     if (std::wstring own; !ini.doc.Get(ini.section, L"NowPlayingMaxWidth", own) && d.nowPlayingMaxWidth == d.weatherMaxWidth)
         s.nowPlayingMaxWidth = s.weatherMaxWidth;
     s.screensaverWallpaper = _wcsicmp(ReadStr(ini, L"ScreensaverBackground", d.screensaverWallpaper ? L"wallpaper" : L"black").c_str(), L"wallpaper") == 0;
-    s.centreOnColon    = _wcsicmp(ReadStr(ini, L"CentreOn", d.centreOnColon ? L"colon" : L"ink").c_str(), L"colon") == 0;
 }
 
 // Takes over what the app left under its old name (DesktopClock) in its own folder: the settings

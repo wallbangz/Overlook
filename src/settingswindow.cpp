@@ -355,7 +355,7 @@ void Window::BuildControls() {
     // line under a closed card's title says what is in there (UpdateSummaries fills in the ones with values).
 
     // Clock: what it says, and how it changes
-    expander(kClockPage, { add(Kind::Toggle, kClockPage, L"Hour24", L"24-hour clock", L"AM/PM, leading zero, digit width") }, 0, L"-");
+    expander(kClockPage, { add(Kind::Toggle, kClockPage, L"Hour24", L"24-hour clock", L"AM/PM, leading zero") }, 0, L"-");
     PG(kClockPage).items.back().iconText = L"24";
     {
         const int i = add(Kind::Toggle, kClockPage, L"ShowAmPm", L"Show AM/PM", L"In 12-hour mode");
@@ -363,7 +363,6 @@ void Window::BuildControls() {
         row({ i });
     }
     row({ add(Kind::Toggle, kClockPage, L"LeadingZero", L"Leading zero", L"07:05 instead of 7:05") });
-    row({ add(Kind::Toggle, kClockPage, L"FixedDigits", L"Fixed-width digits", L"The time keeps still as digits change, with its colon in the middle") });
     {
         const int i = add(Kind::EditCombo, kClockPage, L"DateFormat", L"Date format", L"");
         for (const wchar_t* f : { L"dddd, MMMM d", L"dddd, d MMMM", L"dddd d MMMM", L"ddd, MMM d", L"ddd d MMM",

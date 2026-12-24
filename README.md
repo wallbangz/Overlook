@@ -72,7 +72,7 @@ Right-click the tray icon and choose **Settings…**. Every change shows on the 
 
 | Page | What you can change |
 |---|---|
-| **Clock** | 24-hour or 12-hour time, leading zero, fixed-width digits (the time keeps still as digits change), date format and language, the minute transition |
+| **Clock** | 24-hour or 12-hour time, leading zero, date format and language, the minute transition |
 | **Look** | Position, time and date size, text colour, tint, opacity, shadow, night dimming, pixel shift |
 | **Weather** | Your city, °C or °F, which extras the weather line shows, and the weather effects and their style |
 | **Now playing** | On or off, song, artist or both, how wide a long title may get, which apps it listens to, how long it stays after you pause |

@@ -626,7 +626,7 @@ const Range kClampsBefore[] = {
     { L"SunHours", 0, 24 }, { L"WeatherMaxWidth", 50, 1000 }, { L"NowPlayingMaxWidth", 50, 1000 }, { L"PixelShiftRange", 1, 20 }, { L"NightOpacity", 0, 100 },
     { L"UVThreshold", 0, 20 }, { L"NowPlayingLinger", 0, 3600 }, { L"NowPlayingPausedOpacity", 0, 100 },
     { L"SecondaryOpacity", 0, 100 }, { L"WeatherSize", 4, 400 }, { L"WeatherGap", -500, 1000 }, { L"RainThreshold", 0, 100 },
-    { L"WeatherEffectsOpacity", 0, 100 }, { L"WeatherEffectsLightningEvery", 6, 60 }, { L"TransitionMs", 0, 5000 }, { L"OpticalCentring", 0, 100 },
+    { L"WeatherEffectsOpacity", 0, 100 }, { L"WeatherEffectsLightningEvery", 6, 60 }, { L"TransitionMs", 0, 5000 },
     { L"RainHours", 1, 48 }, { L"DebugWind", -60, 60 }, { L"DebugDensity", 25, 200 }, { L"ScreensaverWallpaperDim", 0, 90 }, { L"ScreensaverDriftMinutes", 1, 60 },
 };
 
@@ -752,8 +752,8 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
             else if (!ParseVersion(keys[a].since, v) || !v.pre.empty()) bad += " " + Narrow(keys[a].name);
         }
         r.Check(bad.empty(), "new settings: each says a release, such as 0.6.0" + (bad.empty() ? "" : ":" + bad));
-        r.Check(before == 79, "new settings: a key added after 0.5.0 says in which release it arrived, with New(...) in settings.cpp ("
-                              + std::to_string(before) + " without, 79 came before)");
+        r.Check(before == 76, "new settings: a key added after 0.5.0 says in which release it arrived, with New(...) in settings.cpp ("
+                              + std::to_string(before) + " without, 76 came before)");
 
         auto doc = [](const wchar_t* text) { IniDoc d; d.LoadBytes(ToBytes(text, CP_UTF8)); return d; };
         const IniDoc old = doc(L"[Clock]\r\nTint=11\r\n");

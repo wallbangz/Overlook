@@ -580,7 +580,8 @@ bool CheckSky(std::wstring& report) {
 
 // Where the clock's ink lands on a screen: on every common resolution, landscape and portrait, at every scaling
 // Windows offers there, the lines are drawn as the clock draws them and placed by the clock's own DesktopPos.
-//  - each line's ink is centred on the screen: within kTol px, as in the centring test below;
+//  - each line's ink is centred on the screen, and the time's colon in its place: within kTol px, as in the
+//    centring test below;
 //  - nothing goes over the screen's edge, or over the bitmap's;
 //  - the lines keep their places: from the block's middle to each line's ink, top and bottom, is the same
 //    distance at every scaling. Baselines are on whole pixels and so is the block's middle: kRows px.
@@ -632,6 +633,11 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
             for (size_t l = 0; l < std::size(kLines); ++l) {
                 if (kLines[l].line == ClockRenderer::kMediaLine && !look.media) continue;
                 if (!r.LineInkOffset(f, kLines[l].line, off[l], ~0u, &ink[l])) { fail(name + L": no " + kLines[l].name); continue; }
+                // The time is placed by its colon.
+                if (kLines[l].line == ClockRenderer::kTimeLine && f.colonIndex >= 0) {
+                    if (!r.LineInkOffset(f, ClockRenderer::kTimeLine, off[l], 1u << f.colonIndex)) fail(name + L": no colon");
+                    off[l] -= f.colonAt;
+                }
                 all = { std::min(all.left, ink[l].left), std::min(all.top, ink[l].top), std::max(all.right, ink[l].right), std::max(all.bottom, ink[l].bottom) };
                 const float edge[2] = { (float)(ink[l].top - f.g.anchorY) / k, (float)(ink[l].bottom - f.g.anchorY) / k };
                 for (int e = 0; e < 2; ++e) {
@@ -858,58 +864,39 @@ int RunWeatherTest(const std::wstring& outDirArg) {
         for (UINT dpi : { 120u, 192u }) {
             dpiNow = dpi;
             for (const auto& tf : formats) {
+                // The colon keeps its place at the middle of the digits' height, the digits before it move only with
+                // the hour, and the two ends of the time stay about as far from the centre line.
                 Check c; c.what = Fmt(L"Time, %s, every minute, %u DPI", tf.name, dpi);
                 Settings s = b.Defaults();
                 s.hour24 = tf.h24; s.leadingZero = tf.lz; s.showAmPm = tf.ampm;
+                float lean = 0, moved = 0, was = 0, low = 0; std::wstring leanAt;
                 for (int m = 0; m < 24 * 60; ++m) {
                     const std::wstring t = timeText(m / 60, m % 60, s);
                     FrameLayout f;
                     float off = 0;
-                    if (!r.Prepare(s, dpi, L" ", t, L"", f)) { rc = 1; continue; }
-                    r.CentreLines(f);   // as PrepareFitted does for the clock
-                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off)) record(c, t, off);
-                    else rc = 1;
-                }
-                checks.push_back(std::move(c));
-            }
-            for (const auto& tf : formats) {   // CentreOn=colon: the colon on the centre line
-                Check c; c.what = Fmt(L"Colon (CentreOn=colon), %s, every minute, %u DPI", tf.name, dpi);
-                Settings s = b.Defaults();
-                s.hour24 = tf.h24; s.leadingZero = tf.lz; s.showAmPm = tf.ampm; s.centreOnColon = true;
-                float lean = 0; std::wstring leanAt;   // how far the whole time then sits off (by design)
-                for (int m = 0; m < 24 * 60; ++m) {
-                    const std::wstring t = timeText(m / 60, m % 60, s);
-                    FrameLayout f;
-                    float off = 0;
+                    RECT colon{}, digit{};
                     if (!r.Prepare(s, dpi, L" ", t, L"", f) || f.colonIndex < 0) { rc = 1; continue; }
                     r.CentreLines(f);
-                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off, 1u << f.colonIndex)) record(c, t, off);
+                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off, 1u << f.colonIndex, &colon)) record(c, t, off - f.colonAt);
                     else rc = 1;
-                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off) && std::fabs(off) > std::fabs(lean)) { lean = off; leanAt = t; }
+                    if (tf.h24 && tf.lz && f.colonAt != 0) { ++c.bad; c.badList += L" " + t + L" (not in the middle)"; }
+                    const float x = r.TimeCharX(f, 0) - f.g.anchorX;
+                    if (m % 60) moved = std::max(moved, std::fabs(x - was));
+                    was = x;
+                    if (!r.LineInkOffset(f, ClockRenderer::kTimeLine, off)) { rc = 1; continue; }
+                    if (std::fabs(off) > std::fabs(lean)) { lean = off; leanAt = t; }
+                    if (m % 60 == 0) {   // the same at every minute, so the hours are enough
+                        if (!r.LineInkOffset(f, ClockRenderer::kTimeLine, off, 1u, &digit)) { rc = 1; continue; }
+                        const float d = ((colon.top + colon.bottom) - (digit.top + digit.bottom)) / 2.f;
+                        if (std::fabs(d) > std::fabs(low)) low = d;
+                    }
                 }
-                c.note = Fmt(L"; the whole time then leans up to %+.1f px (%s)", lean * dpi / 96.f, leanAt.c_str());
-                checks.push_back(std::move(c));
-            }
-            {   // FixedDigits: the colon on the centre line, and nothing moves from one minute to the next.
-                Check c; c.what = Fmt(L"Colon (FixedDigits=1), 24-hour 07:05, every minute, %u DPI", dpi);
-                Settings s = b.Defaults();
-                s.fixedDigits = true;
-                float lo = 1e9f, hi = -1e9f, lean = 0; std::wstring leanAt;
-                for (int m = 0; m < 24 * 60; ++m) {
-                    const std::wstring t = timeText(m / 60, m % 60, s);
-                    FrameLayout f;
-                    float off = 0;
-                    if (!r.Prepare(s, dpi, L" ", t, L"", f) || f.colonIndex != 2) { rc = 1; continue; }
-                    r.CentreLines(f);
-                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off, 1u << f.colonIndex)) record(c, t, off);
-                    else rc = 1;
-                    const float x = r.TimeCharX(f, 3) - f.g.anchorX;   // the minutes' first slot, from the centre
-                    lo = std::min(lo, x); hi = std::max(hi, x);
-                    if (r.LineInkOffset(f, ClockRenderer::kTimeLine, off) && std::fabs(off) > std::fabs(lean)) { lean = off; leanAt = t; }
-                }
-                c.note = Fmt(L"; the minutes' place varies by %.2f px; the whole time leans up to %+.1f px (%s)", hi - lo,
-                             lean * dpi / 96.f, leanAt.c_str());
-                if (hi - lo > 0.1f) { ++c.bad; c.badList += L" (the digits move)"; }
+                const float size = (float)s.timeSize * dpi / 96.f;
+                c.note = Fmt(L"; within an hour the hour moves by %.2f px; the whole time leans up to %+.1f px (%s); the colon is up to %+.1f px "
+                             L"from the middle of the digits' height", moved, lean * dpi / 96.f, leanAt.c_str(), low);
+                if (moved > 0.1f) { ++c.bad; c.badList += L" (the hour moves)"; }
+                if (std::fabs(lean) > 0.045f * (float)s.timeSize) { ++c.bad; c.badList += L" (the time leans)"; }
+                if (std::fabs(low) > 0.02f * size) { ++c.bad; c.badList += L" (the colon is not at the digits' middle)"; }
                 checks.push_back(std::move(c));
             }
             {   // Every date of a year, as the default DateFormat writes it.
@@ -960,26 +947,19 @@ int RunWeatherTest(const std::wstring& outDirArg) {
             rep += c.bad ? Fmt(L"  UNEXPECTED: %d over %.1f:%s\r\n", c.bad, kTol, c.badList.c_str()) : std::wstring(L"  OK\r\n");
         }
 
-        // A sheet of hard times: the ink box centred, half-way, the centre of mass centred
-        // (OpticalCentring 0 / 50 / 100) the colon centred (CentreOn=colon) and FixedDigits, with the centre line drawn.
+        // A sheet of hard times, with the centre line drawn.
         for (UINT dpi : { 120u, 192u }) {
             std::vector<GalleryRow> sheet;
-            for (const wchar_t* t : { L"13:23", L"17:38", L"10:41", L"11:11", L"20:08", L"21:47" }) {
-                for (double oc : { 0.0, 50.0, 100.0, -1.0, -2.0 }) {
-                    Settings so = b.Defaults();
-                    so.opticalCentring = oc < 0 ? 0 : oc;
-                    so.centreOnColon = oc == -1;
-                    so.fixedDigits = oc == -2;
-                    FrameLayout f;
-                    GalleryRow row;
-                    row.label = oc == -2 ? Fmt(L"%s  FixedDigits=1", t) : oc < 0 ? Fmt(L"%s  CentreOn=colon", t) : Fmt(L"%s  OpticalCentring=%.0f", t, oc);
-                    if (PrepareFitted(r, so, dpi, L"Sunday, November 22", t, nullptr, synthNow, false, f, nullptr, nullptr, L"")) {
-                        f.guide = true;
-                        row.bmp = r.RenderFrame(f, RGB(255, 255, 255), false);
-                    }
-                    if (!row.bmp) { row.label += L" (RENDER FAILED)"; rc = 1; }
-                    sheet.push_back(std::move(row));
+            for (const wchar_t* t : { L"04:11", L"10:41", L"11:11", L"11:44", L"13:23", L"17:38", L"20:08", L"21:47", L"7:05", L"1:11 PM" }) {
+                FrameLayout f;
+                GalleryRow row;
+                row.label = t;
+                if (PrepareFitted(r, b.Defaults(), dpi, L"Sunday, November 22", t, nullptr, synthNow, false, f, nullptr, nullptr, L"")) {
+                    f.guide = true;
+                    row.bmp = r.RenderFrame(f, RGB(255, 255, 255), false);
                 }
+                if (!row.bmp) { row.label += L" (RENDER FAILED)"; rc = 1; }
+                sheet.push_back(std::move(row));
             }
             const std::wstring path = dir + Fmt(L"time-centring-%u.png", dpi);
             if (!r.SaveGallery(path, sheet, (float)dpi)) rc = 1;

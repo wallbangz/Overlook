@@ -48,9 +48,8 @@ struct FrameLayout {
     bool shadow = false;
     double legibility = 0;       // AdaptiveLegibility's boost for this frame, 0..1
     bool guide = false;          // self-test: draw the centre line
-    double opticalCentring = 0;  // the setting the time was placed with
-    int colonIndex = -1;         // CentreOn=colon, FixedDigits: the time character on the centre line (-1 = the time's ink)
-    bool fixedDigits = false;    // the time is centred by its equal digit slots, not its ink
+    int colonIndex = -1;         // the time character that keeps its place, the colon (-1 = it has none: its ink is centred instead)
+    float colonAt = 0;           // that place, DIPs from the centre line: 0, unless the hour has one digit or AM/PM follows
     std::wstring dateText, weatherText, mediaText;   // what the lines say (CentreLines' cache key)
     std::wstring styleKey;       // fonts, sizes, widths and DPI the lines were laid out with (same)
 };
@@ -174,9 +173,8 @@ public:
     bool SampleImage(const std::wstring& path, SIZE mon, const RECT& rc, struct WallpaperSample& out);
 
     // Where a text layout's ink lies, in DIPs from the layout's left edge (drawn at 4 px per DIP
-    // on the CPU): the ink box's edges, and the centre of mass of its coverage (where the eye
-    // puts the "middle" of the text).
-    struct Ink { float left = 0, right = 0, mass = 0; };
+    // on the CPU): the ink box's edges.
+    struct Ink { float left = 0, right = 0; };
     bool MeasureInk(IDWriteTextLayout* layout, Ink& ink);
 
     // How far one line's ink box, as drawn in the frame (icons included, at the frame's DPI),
@@ -188,8 +186,7 @@ public:
     bool LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask = ~0u, RECT* box = nullptr);
     // Step 1b, after Prepare: moves the date, weather and now-playing lines so their ink, not
     // their advance box, is centred (a leading icon or a trailing "°" otherwise pulls a line
-    // aside). The time is trued up too: its ink, or with CentreOn=colon (or FixedDigits, when the
-    // colon is its middle character) its colon.
+    // aside). The time is trued up too, by its colon.
     void CentreLines(FrameLayout& f);
 
     // Notification-area icon: the app icon's clock and hill, white or black,
@@ -200,7 +197,7 @@ private:
     ComPtr<IDWriteTextLayout> MakeLayout(const std::wstring& text, const std::wstring& family, DWRITE_FONT_WEIGHT w,
                                          float size, float trackingPct, const std::wstring& features);
 
-    // The time's layout; with FixedDigits every digit is centred in a slot as wide as the widest one.
+    // The time's layout, in the font's equal-width digits.
     ComPtr<IDWriteTextLayout> MakeTimeLayout(const std::wstring& text, const Settings& s);
     ComPtr<IDWriteTextLayout> MakeWeatherLayout(const std::wstring& text, const Settings& s, std::vector<FrameLayout::Icon>& icons);
     void DrawSunIcon(ID2D1SolidColorBrush* brush, float x, float baseline, float capH, bool sunrise, float dpi);
@@ -258,8 +255,6 @@ private:
     ComPtr<IDWriteInMemoryFontFileLoader> loader_;
     ComPtr<IDWriteFontCollection1> fonts_;
     std::wstring timeFamily_, dateFamily_;
-    struct DigitWidths { std::wstring key; float adv[11] = {}; float slot = 0; };   // 0-9 and the colon, DIPs
-    DigitWidths digitWidths_;                              // MakeTimeLayout, for the last size + features
     std::vector<std::pair<std::wstring, Ink>> inkCache_;   // the time's ink, by text + style (a few entries)
     // CentreLines: each line's ink centre relative to its (whole-pixel) origin, DIPs, by line + text +
     // style, so a frame that is redrawn unchanged doesn't render and read back its lines again.

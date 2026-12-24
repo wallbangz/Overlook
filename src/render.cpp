@@ -195,50 +195,19 @@ private:
     ULONG refs_ = 1;
 };
 
+// Inter's equal-width digits, whose 1 has a foot: with its narrow 1 one side of 04:11 is so much shorter than the other
+// that either the colon or the whole time looks off centre. "case" is the colon raised to the digits' middle, which
+// the font does by itself only while no features are asked for.
+constexpr wchar_t kTimeFeatures[] = L"tnum,case";
+
 // Sunrise/sunset icon proportions, relative to s = 1.3 x the line's cap height. The horizon,
 // its widest part, spans 1.2 s (plus round caps).
 constexpr float kSunIconScale = 1.3f, kSunIconWidth = 1.2f;
 }  // namespace
 
 ComPtr<IDWriteTextLayout> ClockRenderer::MakeTimeLayout(const std::wstring& text, const Settings& s) {
-    const float size = (float)s.timeSize;
-    auto layout = MakeLayout(text, timeFamily_, DWRITE_FONT_WEIGHT_BOLD, size, (float)s.timeTracking, s.timeFeatures);
-    ComPtr<IDWriteTextLayout1> l1;
-    if (!s.fixedDigits || !layout || FAILED(layout.As(&l1))) return layout;
-
-    DigitWidths& w = digitWidths_;
-    const std::wstring key = std::to_wstring(s.timeSize) + L"|" + s.timeFeatures;
-    if (w.key != key) {
-        w = DigitWidths();
-        for (int i = 0; i < 11; ++i) {
-            auto one = MakeLayout(std::wstring(1, L"0123456789:"[i]), timeFamily_, DWRITE_FONT_WEIGHT_BOLD, size, 0, s.timeFeatures);
-            DWRITE_TEXT_METRICS m{};
-            if (!one || FAILED(one->GetMetrics(&m))) { w = DigitWidths(); return layout; }
-            w.adv[i] = m.width;
-            if (i < 10) w.slot = std::max(w.slot, m.width);
-        }
-        w.key = key;
-    }
-    // Each character's width as laid out, kerning included (it is after the character, like the tracking):
-    // the space added after it takes the kerning back out, so every slot is exactly as wide.
-    const float tracking = size * (float)s.timeTracking / 100.f;
-    std::vector<float> laid(text.size(), 0.f);
-    for (UINT32 i = 0; i < text.size(); ++i) {
-        FLOAT x = 0, y = 0;
-        DWRITE_HIT_TEST_METRICS m{};
-        if (FAILED(layout->HitTestTextPosition(i, FALSE, &x, &y, &m))) return layout;
-        laid[i] = m.width;
-    }
-    for (UINT32 i = 0; i < text.size(); ++i) {
-        const wchar_t ch = text[i];
-        const int n = ch == L':' ? 10 : ch >= L'0' && ch <= L'9' ? ch - L'0' : -1;
-        if (n < 0) continue;   // AM/PM keeps its own widths
-        const float track = i + 1 < text.size() ? tracking : 0.f;
-        const float side = n < 10 ? (w.slot - w.adv[n]) / 2.f : 0.f;
-        const float kerning = laid[i] - track - w.adv[n];
-        l1->SetCharacterSpacing(side, side + track - kerning, 0, { i, 1 });
-    }
-    return layout;
+    const std::wstring features = s.timeFeatures.empty() ? kTimeFeatures : kTimeFeatures + (L"," + s.timeFeatures);
+    return MakeLayout(text, timeFamily_, DWRITE_FONT_WEIGHT_BOLD, (float)s.timeSize, (float)s.timeTracking, features);
 }
 
 // The weather line mixes Inter (text, digits, arrows) with monochrome symbols from Segoe UI
@@ -292,8 +261,6 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
     f.shadowOpacity = s.shadowOpacity;
     f.shadowBlur = s.shadowBlur;
     f.shadowOffsetY = s.shadowOffsetY;
-    f.opticalCentring = s.opticalCentring;
-    f.fixedDigits = s.fixedDigits;
     f.secondaryAlpha = (float)(s.secondaryOpacity / 100.0);
     f.timeText = time;
     f.dateText = date;
@@ -305,11 +272,11 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
     f.time = MakeTimeLayout(time, s);
     f.date = MakeLayout(date, dateFamily_, DWRITE_FONT_WEIGHT_MEDIUM, (float)s.dateSize, (float)s.dateTracking, s.dateFeatures);
     if (!f.time || !f.date) return false;
+    std::wstring zeros = time;   // same characters, every digit as Inter's widest
+    for (auto& ch : zeros) if (ch >= L'0' && ch <= L'9') ch = L'0';
+    auto ref = MakeTimeLayout(zeros, s);
     {
-        std::wstring zeros = time;   // same characters, every digit as Inter's widest
-        for (auto& ch : zeros) if (ch >= L'0' && ch <= L'9') ch = L'0';
         DWRITE_TEXT_METRICS zm{};
-        auto ref = MakeTimeLayout(zeros, s);
         if (ref && SUCCEEDED(ref->GetMetrics(&zm))) f.timeRefWidth = zm.width;
     }
     if (!weather.empty()) f.weather = MakeWeatherLayout(weather, s, f.weatherIcons);
@@ -363,44 +330,46 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
     const float mediaBottom = f.media ? mediaBase - ml.baseline + mm.height : timeBottom;
     const float contentTop = std::min(dateTop, timeTop);
     const float contentBottom = std::max({ dateBottom, timeBottom, weatherBottom, mediaBottom });
-    // The time is centred by its ink, not its advance box: side bearings differ per digit (a
-    // trailing "1" left the time up to 2.7 DIP off). OpticalCentring moves the point that is
-    // centred from the ink box toward the ink's centre of mass, since a thin "1" or "7" leaves
-    // a time looking heavy on one side. CentreOn=colon puts the colon on the centre line instead,
-    // so it never moves; a lopsided time (e.g. "13:11", ~17 DIP) then sits off-centre.
-    // FixedDigits centres the equal digit slots instead: nothing moves while the number of digits
-    // stays the same, and the colon of HH:MM, its middle character, is on the centre line. It sets a
-    // time with a 1 more loosely, so it is a choice.
+    // The time is placed by its colon: the eye takes that as the middle, and the digits' equal widths keep the two
+    // ends even. The colon of HH:MM, its middle character, is on the centre line. Any other time (7:05, 7:05 PM) has
+    // it where it is when that time is all zeros and its ink is centred, so it doesn't move with the digits there either.
     float timeShift = 0;   // DIPs the time sits right of advance-box centring
     float boxShift = 0;    // the same for its ink box alone
-    {
-        const std::wstring key = time + L"|" + std::to_wstring(s.timeSize) + L"|" + std::to_wstring(s.timeTracking) + L"|" + s.timeFeatures +
-                                 (s.fixedDigits ? L"|fixed" : L"");
+    auto inkOf = [&](const std::wstring& text, IDWriteTextLayout* layout, Ink& ink) {
+        const std::wstring key = text + L"|" + std::to_wstring(s.timeSize) + L"|" + std::to_wstring(s.timeTracking) + L"|" + s.timeFeatures;
         auto it = std::find_if(inkCache_.begin(), inkCache_.end(), [&](const auto& e) { return e.first == key; });
+        if (it != inkCache_.end()) { ink = it->second; return true; }
+        if (!MeasureInk(layout, ink)) return false;
+        if (inkCache_.size() >= 8) inkCache_.erase(inkCache_.begin());
+        inkCache_.emplace_back(key, ink);
+        return true;
+    };
+    {
         Ink ink;
-        bool ok = it != inkCache_.end();
-        if (ok) ink = it->second;
-        else if ((ok = MeasureInk(f.time.Get(), ink))) {
-            if (inkCache_.size() >= 8) inkCache_.erase(inkCache_.begin());
-            inkCache_.emplace_back(key, ink);
-        }
-        if (ok) {
-            const float box = (ink.left + ink.right) / 2.f;
-            const float centre = box + (ink.mass - box) * (float)(s.opticalCentring / 100.0);
-            timeShift = s.fixedDigits ? 0.f : tm.width / 2.f - centre;
-            boxShift = tm.width / 2.f - box;
+        if (inkOf(time, f.time.Get(), ink)) {
+            boxShift = tm.width / 2.f - (ink.left + ink.right) / 2.f;
+            timeShift = boxShift;
         }
     }
     const size_t colon = time.find(L':');
-    const bool colonInMiddle = colon != std::wstring::npos && colon * 2 + 1 == time.size();
-    if ((s.centreOnColon || (s.fixedDigits && colonInMiddle)) && colon != std::wstring::npos && colon < 32) {
-        DWRITE_HIT_TEST_METRICS hm{};
-        FLOAT hx = 0, hy = 0;
-        if (SUCCEEDED(f.time->HitTestTextPosition((UINT32)colon, FALSE, &hx, &hy, &hm))) {
-            // The colon's cell includes the tracking after it (MakeLayout); the glyph sits in the
-            // rest. CentreLines trues it up from the drawn colon.
-            const float trail = colon + 1 < time.size() ? (float)(s.timeSize * s.timeTracking / 100.0) : 0.f;
-            timeShift = tm.width / 2.f - (hm.left + (hm.width - trail) / 2.f);
+    if (colon != std::wstring::npos && colon < 32) {
+        // The colon's middle, DIPs from the layout's left edge. Its cell includes the tracking after it (MakeLayout);
+        // the glyph sits in the rest. CentreLines trues it up from the drawn colon.
+        const float trail = colon + 1 < time.size() ? (float)(s.timeSize * s.timeTracking / 100.0) : 0.f;
+        auto colonIn = [&](IDWriteTextLayout* layout, float& x) {
+            DWRITE_HIT_TEST_METRICS hm{};
+            FLOAT hx = 0, hy = 0;
+            if (FAILED(layout->HitTestTextPosition((UINT32)colon, FALSE, &hx, &hy, &hm))) return false;
+            x = hm.left + (hm.width - trail) / 2.f;
+            return true;
+        };
+        float x = 0, zeroX = 0;
+        Ink zero;
+        if (colonIn(f.time.Get(), x)) {
+            const bool inMiddle = colon * 2 + 1 == time.size();
+            if (!inMiddle && ref && colonIn(ref.Get(), zeroX) && inkOf(zeros, ref.Get(), zero))
+                f.colonAt = zeroX - (zero.left + zero.right) / 2.f;
+            timeShift = tm.width / 2.f - x + f.colonAt;
             f.colonIndex = (int)colon;
         }
     }
@@ -425,8 +394,7 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
     // The wallpaper is sampled over the date+time block at a width that doesn't depend on the
     // digits (the time with every digit as "0"), so "6:38" vs "06:38" or a narrow "11:11" can't
     // tip a wallpaper sitting near BrightThreshold from light to dark text.
-    // With CentreOn=colon (or OpticalCentring) the time's ink sits off the centre line: the band
-    // follows it, so the text colour is chosen from the wallpaper actually behind the digits.
+    // Placed by its colon the time's ink can sit a little off the centre line: the band follows it, so the text colour is chosen from the wallpaper actually behind the digits.
     const float timeOff = timeShift - boxShift, timeW = f.timeRefWidth > 0 ? f.timeRefWidth : tm.width;
     const float inkL = std::min(-dm.width / 2.f, timeOff - timeW / 2.f), inkR = std::max(dm.width / 2.f, timeOff + timeW / 2.f);
     g.ink = { (LONG)(g.anchorX + inkL * k), (LONG)(dateBasePx - dateCap * k),
@@ -435,7 +403,7 @@ bool ClockRenderer::Prepare(const Settings& s, UINT dpi, const std::wstring& dat
         wchar_t sk[256];
         swprintf_s(sk, L"%u|%g|%g|%g|%g|%g|%g|%g|%g|", dpi, s.timeSize, s.timeTracking, s.dateSize, s.dateTracking,
                    s.weatherSize, s.weatherMaxWidth, f.timeRefWidth, budget);
-        f.styleKey = sk + s.timeFeatures + L"|" + s.dateFeatures + (s.fixedDigits ? L"|fixed" : L"");
+        f.styleKey = sk + s.timeFeatures + L"|" + s.dateFeatures;
     }
 
     // Each line starts on a whole pixel. Glyphs are positioned with sub-pixel precision, so this
@@ -1370,7 +1338,7 @@ void ClockRenderer::CentreLines(FrameLayout& f) {
     const float k = f.dpi / 96.f;
     auto snap = [k](float dip) { return std::round(dip * k) / k; };
     const float axis = f.g.anchorX / k;   // the centre line, DIPs
-    auto centre = [&](Line line, D2D1_POINT_2F& origin, UINT32 timeMask = ~0u) {
+    auto centre = [&](Line line, D2D1_POINT_2F& origin, UINT32 timeMask = ~0u, float at = 0) {   // at: DIPs right of the line
         // The ink's place relative to the line's whole-pixel origin depends only on the text and
         // its style, so it is measured once per text.
         const std::wstring& text = line == kDateLine ? f.dateText : line == kTimeLine ? f.timeText
@@ -1385,14 +1353,16 @@ void ClockRenderer::CentreLines(FrameLayout& f) {
             if (lineCache_.size() >= 64) lineCache_.erase(lineCache_.begin());
             lineCache_.emplace_back(key, axis + off - origin.x);
         }
-        off = std::clamp(off, -kLineSlackDip, kLineSlackDip);   // the room Prepare left on each side
+        off = std::clamp(off - at, -kLineSlackDip, kLineSlackDip);   // the room Prepare left on each side
         origin.x = snap(origin.x - off);
     };
     if (f.date) centre(kDateLine, f.dateOrigin);
     // The time was placed in Prepare from a measurement at 4 px per DIP; at the frame's own
-    // pixels it can still be ~0.7 px off, so with plain ink-box centring it is trued up here too.
-    if (f.time && f.colonIndex >= 0) centre(kTimeLine, f.timeOrigin, 1u << f.colonIndex);
-    else if (f.time && f.opticalCentring == 0 && !f.fixedDigits) centre(kTimeLine, f.timeOrigin);
+    // pixels it can still be ~0.7 px off, so it is trued up here too.
+    // The colon goes a hair to the right of its place: half-way between two pixels it would else round one way in one
+    // minute and the other way in the next, and take the time along.
+    if (f.time && f.colonIndex >= 0) centre(kTimeLine, f.timeOrigin, 1u << f.colonIndex, f.colonAt + 0.05f / k);
+    else if (f.time) centre(kTimeLine, f.timeOrigin);
     if (f.weather) centre(kWeatherLine, f.weatherOrigin);
     if (f.media) centre(kMediaLine, f.mediaOrigin);
 }
@@ -1424,19 +1394,15 @@ bool ClockRenderer::MeasureInk(IDWriteTextLayout* layout, Ink& ink) {
     BYTE* bits = nullptr;
     lock->GetStride(&stride);
     if (FAILED(lock->GetDataPointer(&size, &bits))) return false;
-    double sum = 0, moment = 0;
     int first = -1, last = -1;
     for (UINT x = 0; x < W; ++x) {
-        double col = 0;
-        for (UINT y = 0; y < H; ++y) col += bits[y * stride + x * 4 + 3];
-        if (col > 0) { if (first < 0) first = (int)x; last = (int)x; }
-        sum += col;
-        moment += col * (x + 0.5);
+        UINT y = 0;
+        while (y < H && !bits[y * stride + x * 4 + 3]) ++y;
+        if (y < H) { if (first < 0) first = (int)x; last = (int)x; }
     }
-    if (first < 0 || sum <= 0) return false;
+    if (first < 0) return false;
     ink.left = first / kScale - pad;
     ink.right = (last + 1) / kScale - pad;
-    ink.mass = (float)(moment / sum) / kScale - pad;
     return true;
 }
 
