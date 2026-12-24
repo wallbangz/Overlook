@@ -601,7 +601,7 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
         { L"Friday, May 1", L"11:11", true, 0, 95, true },
         { L"Wednesday, September 30", L"20:08", true, 0, 0, true },
         { L"Tuesday, July 7", L"7:07 PM", false, 0, 71, false },
-        { L"Monday, November 11", L"01:47", true, -120, 61, true },   // (HorizontalOffset)
+        { L"Monday, November 11", L"01:47", true, -100, 61, true },   // (HorizontalOffset; a time is up to 196 DIP wide to each side, and the narrowest screen 600)
     };
     static constexpr struct { ClockRenderer::Line line; const wchar_t* name; } kLines[] = {
         { ClockRenderer::kDateLine, L"date" }, { ClockRenderer::kTimeLine, L"time" },
