@@ -109,7 +109,9 @@ template <class Op> bool Answered(const Op& op, DWORD ms) {
 // as paused long ago.
 ULONGLONG PausedForMs(const wmc::GlobalSystemMediaTransportControlsSession& s) {
     using namespace std::chrono;
-    const auto gone = winrt::clock::now() - s.GetTimelineProperties().LastUpdatedTime();
+    const auto line = s.GetTimelineProperties();
+    if (!line) return ULLONG_MAX;
+    const auto gone = winrt::clock::now() - line.LastUpdatedTime();
     return (ULONGLONG)std::max<long long>(0, duration_cast<milliseconds>(gone).count());
 }
 
@@ -128,7 +130,8 @@ void Refresh() {
         for (const auto& w : g_watched) {
             try {
                 if (!Allowed(w.s.SourceAppUserModelId().c_str())) continue;
-                const bool playing = w.s.GetPlaybackInfo().PlaybackStatus() ==
+                const auto info = w.s.GetPlaybackInfo();   // (calling into an empty one would be a crash, not an exception)
+                const bool playing = info && info.PlaybackStatus() ==
                                      wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
                 const int score = (playing ? 2 : 0) + (w.s == cur ? 1 : 0);
                 if (score > bestScore) { bestScore = score; best = w.s; bestPlaying = playing; }
