@@ -1356,7 +1356,10 @@ void ClockRenderer::CentreLines(FrameLayout& f) {
             if (lineCache_.size() >= 64) lineCache_.erase(lineCache_.begin());
             lineCache_.emplace_back(key, axis + off - origin.x);
         }
-        off = std::clamp(off - at, -kLineSlackDip, kLineSlackDip);   // the room Prepare left on each side
+        off -= at;
+        // A whole line fits wherever its ink is centred: it can start with a lot of nothing (the dark half of a waxing
+        // moon). By its colon the time may only move by the room Prepare left on each side.
+        if (timeMask != ~0u) off = std::clamp(off, -kLineSlackDip, kLineSlackDip);
         origin.x = snap(origin.x - off);
     };
     if (f.date) centre(kDateLine, f.dateOrigin);

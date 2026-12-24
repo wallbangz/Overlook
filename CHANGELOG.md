@@ -28,6 +28,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Fixed
 - **The weather line has the same room at every hour.** It was measured against the time as shown, so with AM/PM it could grow very long, past the edges of a narrow screen, and with a one-digit hour like 9:05 it had so little room that the chance of rain could be left out. It is now measured against `00:00` (`WeatherMaxWidth`), and always ends before the screen's edge.
+- The weather line is centred on nights with a waxing moon too. The moon's dark half in front of it took it up to 1 pixel to the right, and much further with a large `WeatherSize`.
 - Fog no longer turns a dark wallpaper grey (weather effects, both styles). Above the mist, black stays black, which shows most on an OLED screen. Before, a faint pale layer lay over the whole screen; now only light wallpapers have it. The mist on dark wallpapers also lies about a third lower.
 - Weather effects: the desktop's mouse and keyboard no longer hitch for about 0.1 s when rain or a thunderstorm starts.
 - The weather icon and the weather effects change to night at sunset and to day at sunrise, to the minute. Before, they waited for the next weather reading, up to half an hour later.

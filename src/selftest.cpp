@@ -268,6 +268,9 @@ void BuildSynthetic(Builder& b) {
         const ULONGLONG at = now + (ULONGLONG)(2 * 29.530588853 / 8.0 * (double)kDay);
         w.fetchedUtc = ToFileTime(at - 10 * kMin);
         b.Add(L"clear night, same phase as step 2 seen from the south (mirrored)", w, b.Defaults(), false, false, at);
+        Settings big = b.Defaults();   // the dark half of the moon in front takes more room
+        big.weatherSize = 60;
+        b.Add(L"the same with WeatherSize=60", w, big, false, false, at);
     }
 
     // UV and air quality.
