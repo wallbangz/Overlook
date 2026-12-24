@@ -675,6 +675,58 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
     return nBad == 0;
 }
 
+// The weather line with every combination of extras due (64), long and short readings, and the high and low on and off:
+//  - it keeps to WeatherMaxWidth, and to a narrow screen;
+//  - it says the same at 9:20 as at 10:20: the hour's digits don't bring extras or take them away;
+//  - rain, the last to give way, always shows.
+bool CheckFit(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
+    struct Reading { bool fahrenheit; double temp, apparent, high, low, wind; int dir, rain, eu, us; double uv; };
+    static constexpr Reading kReadings[] = { { false, 4, -1, 7, 1, 32, 270, 60, 65, 0, 7 }, { false, -12, -21, -9, -18, 105, 315, 100, 120, 0, 11 },
+                                             { true, 101, 112, 106, 88, 45, 225, 100, 0, 250, 11 } };
+    struct Clock { bool h24, ampm; const wchar_t *early, *late; };
+    static constexpr Clock kClocks[] = { { true, false, L"9:20", L"10:20" }, { false, true, L"9:20 PM", L"10:20 PM" } };
+    constexpr float kNarrow = 1080 / 1.75f - 48;   // DIPs: a portrait 1080-pixel screen at 175 %
+    int n = 0, nBad = 0;
+    std::wstring bad;
+    for (const Reading& rd : kReadings)
+        for (const Clock& c : kClocks)
+            for (const bool highLow : { true, false })
+                for (unsigned due = 0; due < 64; ++due) {
+                    WeatherReading w;
+                    w.valid = true; w.fahrenheit = rd.fahrenheit; w.code = 61; w.isDay = true; w.rainChance = -1;
+                    w.temp = rd.temp; w.high = rd.high; w.low = rd.low;
+                    w.fetchedUtc = ToFileTime(now - 10 * kMin);
+                    if (due & kExtraFeels) { w.hasApparent = true; w.apparent = rd.apparent; }
+                    if (due & kExtraWind) { w.hasWind = true; w.windSpeed = rd.wind; w.windDir = rd.dir; }
+                    if (due & kExtraRain) { w.rainChance = rd.rain; w.rainAtUtc = now - 20 * kMin + 2 * kHour; }
+                    if (due & kExtraSun) w.sunUtc[1] = now + 2 * kHour;
+                    if (due & kExtraAir) { w.euAqi = rd.eu; w.usAqi = rd.us; }
+                    if (due & kExtraUv) w.uvIndex = rd.uv;
+                    Settings s = base;
+                    s.highLow = highLow; s.hour24 = c.h24; s.showAmPm = c.ampm; s.leadingZero = false;
+                    std::wstring first;
+                    struct Try { const wchar_t* time; float room; };
+                    for (const Try& t : { Try{ c.early, 0 }, Try{ c.late, 0 }, Try{ c.early, kNarrow } }) {
+                        FrameLayout f;
+                        std::wstring line;
+                        unsigned dropped = 0;
+                        const wchar_t* what = nullptr;
+                        if (!PrepareFitted(r, s, 96, L" ", t.time, &w, now, rd.fahrenheit, f, &line, &dropped, L"", t.room)) what = L"no layout";
+                        const float budget = f.hhmmWidth * (float)(s.weatherMaxWidth / 100.0);
+                        if (what) {}
+                        else if (f.weatherWidth > (t.room > 0 ? std::min(budget, t.room) : budget) + 0.01f) what = L"too wide";
+                        else if (dropped & kExtraRain) what = L"rain left out";
+                        else if (first.empty()) first = line;
+                        else if (t.room == 0 && line != first) what = L"another line at the next hour";
+                        ++n;
+                        if (what && ++nBad <= 10) bad += Fmt(L"    UNEXPECTED %s, %s, extras %u: \"%s\"\r\n", what, t.time, due, Visible(line).c_str());
+                    }
+                }
+    report += Fmt(L"Weather line, every combination of extras: %d lines%s\r\n", n, nBad ? Fmt(L"  UNEXPECTED: %d", nBad).c_str() : L"  OK");
+    report += bad;
+    return nBad == 0;
+}
+
 }  // namespace
 
 int RunWeatherTest(const std::wstring& outDirArg) {
@@ -742,6 +794,8 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     report += L"\r\nPainted skies:\r\n";
     const bool skyOk = CheckSky(report);
     report += L"\r\n";
+    const bool fitOk = CheckFit(r, b.Defaults(), synthNow, report);
+    report += L"\r\n";
     report += L"Track titles on the now-playing line (CleanTrackTitle):\r\n";
     for (const wchar_t* t : { L"Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]",
                               L"Die With A Smile (with Bruno Mars)", L"Bohemian Rhapsody - Remastered 2011",
@@ -779,7 +833,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = repliesOk && effectsOk && skyOk && trackOk ? 0 : 1;
+    int rc = repliesOk && effectsOk && skyOk && fitOk && trackOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {

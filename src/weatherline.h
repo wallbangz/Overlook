@@ -23,10 +23,14 @@ enum WeatherExtra : unsigned { kExtraFeels = 1, kExtraWind = 2, kExtraRain = 4, 
 std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const Settings& s, bool fahrenheit,
                                unsigned omit = 0, unsigned* shown = nullptr);
 
-// Prepare() a frame (see render.h) whose weather line is no wider than the time: on a busy day
-// extras are left out, least important first (sunrise/sunset, wind, UV, air, feels-like, rain), until it
-// fits. The reference is the time with every digit as "0", so the result doesn't change with the
-// digits from minute to minute. w may be null (no line). line/dropped (optional): the text used
+// Between an icon and the text it belongs to: clearly less than between two groups, so it isn't read with the
+// one before it.
+constexpr wchar_t kIconGap = L'\u2004';   // a third of an em
+
+// Prepare() a frame (see render.h) whose weather line is no wider than WeatherMaxWidth % of the time, nor
+// than the screen (room): on a busy day extras are left out, least important first (sunrise/sunset, wind,
+// UV, air, feels-like, rain), until it fits. The reference is "00:00" whatever the time, so the result
+// doesn't change with the digits, the hour or AM/PM. w may be null (no line). line/dropped (optional): the text used
 // and the extras left out. room: see ClockRenderer::Prepare.
 class ClockRenderer;
 struct FrameLayout;
