@@ -166,6 +166,8 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
     }
     if (p.kind == weatherfx::Kind::Sun) {   // the same in any wind: don't rebuild it
         p.windVx = 0; p.density = 1;
+        const Place place = PlaceOf(s);
+        p.left = place.right && !place.bottom;   // away from the clock
         // The moon as it is now, in steps of about a day.
         if (!p.isDay) {
             p.south = have && wr.latitude < 0;

@@ -31,6 +31,7 @@ struct Params {
     float flashEvery = 13;       // seconds from one flash to the next, on average (StormFlashes)
     bool icy = false;            // freezing drizzle/rain: paler, slower, heavier drops with ice pellets (rain only)
     bool fine = false;           // drizzle, or snow grains: small and close together (Paper: no difference)
+    bool left = false;           // the sun or the moon near the top left corner instead of the right one (a clock is there)
     bool hail = false;           // hailstones in the rain (rain only; Paper: no difference)
     unsigned seed = 1;           // the same seed draws the same scene (self-tests)
 };

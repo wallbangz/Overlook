@@ -289,6 +289,8 @@ void PaintClearSky(const Params& p, SkyScene* scene) {
     } else {
         scene->sprites = PaintSoftSun(p.width, p.height, light, gain);
     }
+    // (only moved, not mirrored: the light still comes from the same side)
+    if (p.left) for (SkySprite& s : scene->sprites) s.cx = p.width - s.cx;
 }
 
 const std::shared_ptr<const SkyScene> g_emptySky = std::make_shared<SkyScene>();   // made at the start: there may be no memory later
@@ -336,7 +338,7 @@ UINT g_paintMsg = 0;
 
 bool SameSky(const Params& a, const Params& b) {   // everything PaintSky looks at
     return a.kind == b.kind && a.style == b.style && a.isDay == b.isDay && a.width == b.width && a.height == b.height &&
-           a.density == b.density && a.opacity == b.opacity && a.color == b.color && a.moon == b.moon && a.south == b.south && a.seed == b.seed;
+           a.density == b.density && a.opacity == b.opacity && a.color == b.color && a.moon == b.moon && a.south == b.south && a.left == b.left && a.seed == b.seed;
 }
 
 Painting* FindPainting(const Params& p) {      // under g_paintLock
@@ -1250,9 +1252,9 @@ std::wstring Describe(const Params& p) {
     const int kind = std::clamp((int)p.kind, 0, 5);
     wchar_t flashes[24] = L"", buf[160];
     if (p.lightning) swprintf_s(flashes, L"+lightning%d", (int)std::lround(p.flashEvery));
-    swprintf_s(buf, L"%s%s%s%s%s%s %dx%d@%ddpi #%02X%02X%02X a%d w%d d%d s%u", kNames[kind],
+    swprintf_s(buf, L"%s%s%s%s%s%s%s %dx%d@%ddpi #%02X%02X%02X a%d w%d d%d s%u", kNames[kind],
                p.style == Style::Paper ? L"+paper" : L"",
-               p.icy ? L"+icy" : L"", p.fine ? L"+fine" : L"", p.hail ? L"+hail" : L"", flashes, p.width, p.height,
+               p.icy ? L"+icy" : L"", p.fine ? L"+fine" : L"", p.hail ? L"+hail" : L"", p.left ? L"+left" : L"", flashes, p.width, p.height,
                (int)std::lround(p.dpi), GetRValue(p.color), GetGValue(p.color), GetBValue(p.color),
                (int)std::lround(p.opacity * 100), (int)std::lround(p.windVx), (int)std::lround(p.density * 100), p.seed);
     return buf;
