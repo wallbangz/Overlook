@@ -44,8 +44,9 @@ struct FrameLayout {
     float weatherBaseline = 0;   // DIPs from the weather layout's top to its baseline
     float weatherCap = 0, mediaCap = 0;   // cap heights of the weather and now-playing lines, DIPs
     float weatherWidth = 0;      // width of the weather line (the wider of two), DIPs (0 = none)
-    float timeRefWidth = 0;      // width of the time with every digit as "0", DIPs
-    float weatherBudget = 0;     // the most the weather line may take: WeatherMaxWidth % of that
+    float timeRefWidth = 0;      // width of the time with every digit as "0", DIPs: the now-playing line's width budget
+    float hhmmWidth = 0;         // width of "00:00", DIPs, whatever the time
+    float weatherBudget = 0;     // the most the weather line may take: WeatherMaxWidth % of that, and what the screen has room for
     float weatherGap = 0;        // in a corner, between the time and the weather beside it, DIPs
     float weatherEdge = 0;       // the same: where the weather lines' ink ends on that side, DIPs inside the bitmap
     // Style the frame was laid out with (each monitor can have its own settings).

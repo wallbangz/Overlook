@@ -302,8 +302,12 @@ bool ClockRenderer::Prepare(const Settings& given, UINT dpi, const std::wstring&
     for (auto& ch : zeros) if (ch >= L'0' && ch <= L'9') ch = L'0';
     const auto ref = MakeTimeLayout(zeros, s);
     DWRITE_TEXT_METRICS zm{};
-    if (ref && SUCCEEDED(ref->GetMetrics(&zm))) f.timeRefWidth = zm.width;
-    f.weatherBudget = f.timeRefWidth * (float)(s.weatherMaxWidth / 100.0);
+    if (ref && SUCCEEDED(ref->GetMetrics(&zm))) f.timeRefWidth = f.hhmmWidth = zm.width;
+    // 9:05 or 12:05 PM: the weather line has the same room at every hour, with or without AM/PM.
+    if (!weather.empty() && zeros != L"00:00")
+        if (const auto hhmm = MakeTimeLayout(L"00:00", s); hhmm && SUCCEEDED(hhmm->GetMetrics(&zm))) f.hhmmWidth = zm.width;
+    f.weatherBudget = f.hhmmWidth * (float)(s.weatherMaxWidth / 100.0);
+    if (room > 0) f.weatherBudget = std::min(f.weatherBudget, room);
     if (f.place.corner) {
         f.weatherGap = 0.62f * (float)s.timeSize * timeMetrics_.capHeight / timeMetrics_.designUnitsPerEm;
         if (room > 0) f.weatherBudget = std::min(f.weatherBudget, std::max(room - f.timeRefWidth - f.weatherGap, 0.f));

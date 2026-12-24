@@ -180,7 +180,7 @@ std::wstring MediaText(const Settings& s, bool* paused) {
     const std::wstring title = CleanTrackTitle(TrackText(np.title)), artist = TrackText(np.artist);   // title without "(feat. ...)" etc.
     if (title.empty()) return L"";
     std::wstring t(1, icon::Music);
-    t += L"\u2002";
+    t += kIconGap;
     t += TrackLine(title, artist, s.nowPlayingText);
     return t;
 }
