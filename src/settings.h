@@ -9,7 +9,8 @@ class IniDoc;
 struct Settings {
     // Placement
     std::wstring monitor = L"all";   // all, or a comma list of: primary | top | bottom | left | right | <index> | \\.\DISPLAYn | <name substring>
-    double verticalPos   = 16.5;     // % of monitor height where the centre of the date+time block sits
+    std::wstring position = L"top";  // top | centre | top-left | top-right | bottom-left | bottom-right (PlaceOf); anything else = top
+    double verticalPos   = 16.5;     // % of monitor height where the centre of the date+time block sits (position top)
     double horizontalOffset = 0.0;   // DIPs, + moves right
 
     // Sizes
@@ -128,6 +129,15 @@ struct Settings {
     bool   log           = false;
     bool   logPrivate    = false;    // app-wide: wallpaper names, track titles and the weather place unmasked in the log
 };
+
+// Position, read. Top and Centre: the lines centred under one another. A corner: a smaller time against the
+// screen's side with the weather beside it, the date and what is playing under it (CornerSizes in render.cpp).
+struct Place {
+    bool corner = false, right = false, bottom = false;   // right, bottom: which corner
+    bool centre = false;                                  // the middle of the screen, else as VerticalPosition says
+    bool operator==(const Place&) const = default;
+};
+Place PlaceOf(const Settings& s);
 
 // One row per Overlook.ini key: its name, where it may be set, the Settings field it fills and,
 // for numbers, the range it is clamped to. Defaults live only in Settings{} above. The reader loops

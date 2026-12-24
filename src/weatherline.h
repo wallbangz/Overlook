@@ -19,6 +19,7 @@ constexpr ULONGLONG kWeatherStaleSeconds = 3 * 60 * 60;
 // 12/24-hour format. Sunrise/sunset icons are the kSunriseIcon / kSunsetIcon placeholders
 // from render.h. nowUtc: FILETIME ticks, UTC.
 // omit: extras to leave out (WeatherExtra flags); shown (optional): the extras the line has.
+// In a corner (Position) it is two lines, with a line break between them: the second is the high and low.
 enum WeatherExtra : unsigned { kExtraFeels = 1, kExtraWind = 2, kExtraRain = 4, kExtraSun = 8, kExtraAir = 16, kExtraUv = 32 };
 std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const Settings& s, bool fahrenheit,
                                unsigned omit = 0, unsigned* shown = nullptr);
@@ -27,12 +28,13 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
 // extras are left out, least important first (sunrise/sunset, wind, UV, air, feels-like, rain), until it
 // fits. The reference is the time with every digit as "0", so the result doesn't change with the
 // digits from minute to minute. w may be null (no line). line/dropped (optional): the text used
-// and the extras left out.
+// (without a line break) and the extras left out. room: see ClockRenderer::Prepare.
 class ClockRenderer;
 struct FrameLayout;
 bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
                    const WeatherReading* w, ULONGLONG nowUtc, bool fahrenheit, FrameLayout& f,
-                   std::wstring* line = nullptr, unsigned* dropped = nullptr, const std::wstring& media = std::wstring());
+                   std::wstring* line = nullptr, unsigned* dropped = nullptr, const std::wstring& media = std::wstring(),
+                   float room = 0);
 
 // A track title without the extras that crowd the now-playing line: bracketed "(feat. ...)",
 // "(with ...)", "[From ...]", "(prod. ...)", remaster notes, and a " - 2011 Remaster" suffix.

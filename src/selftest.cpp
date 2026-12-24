@@ -564,6 +564,16 @@ bool CheckSky(std::wstring& report) {
     return ok;
 }
 
+// The common resolutions, and the scalings Windows offers.
+constexpr SIZE kScreens[] = {
+    { 1280, 720 }, { 1280, 800 }, { 1280, 1024 }, { 1366, 768 }, { 1440, 900 }, { 1536, 1024 }, { 1600, 900 }, { 1600, 1200 }, { 1680, 1050 },
+    { 1920, 1080 }, { 1920, 1200 }, { 2160, 1440 }, { 2256, 1504 }, { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 2880, 1800 },
+    { 2880, 1920 }, { 3000, 2000 }, { 3072, 1920 }, { 3200, 1800 }, { 3440, 1440 }, { 3840, 1080 }, { 3840, 1600 }, { 3840, 2160 },
+    { 3840, 2400 }, { 4500, 3000 }, { 5120, 1440 }, { 5120, 2160 }, { 5120, 2880 }, { 6016, 3384 }, { 7680, 2160 }, { 7680, 4320 },
+    { 1707, 961 },   // (a virtual machine's window: an odd width has no middle between two pixels, half a pixel is right)
+};
+constexpr int kScales[] = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
+
 // Where the clock's ink lands on a screen: on every common resolution, landscape and portrait, at every scaling
 // Windows offers there, the lines are drawn as the clock draws them and placed by the clock's own DesktopPos.
 //  - each line's ink is centred on the screen: within kTol px, as in the centring test below;
@@ -572,14 +582,6 @@ bool CheckSky(std::wstring& report) {
 //    distance at every scaling. Baselines are on whole pixels and so is the block's middle: kRows px.
 bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
     constexpr float kTol = 0.6f, kRows = 2.f;
-    static constexpr SIZE kScreens[] = {
-        { 1280, 720 }, { 1280, 800 }, { 1280, 1024 }, { 1366, 768 }, { 1440, 900 }, { 1536, 1024 }, { 1600, 900 }, { 1600, 1200 }, { 1680, 1050 },
-        { 1920, 1080 }, { 1920, 1200 }, { 2160, 1440 }, { 2256, 1504 }, { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 2880, 1800 },
-        { 2880, 1920 }, { 3000, 2000 }, { 3072, 1920 }, { 3200, 1800 }, { 3440, 1440 }, { 3840, 1080 }, { 3840, 1600 }, { 3840, 2160 },
-        { 3840, 2400 }, { 4500, 3000 }, { 5120, 1440 }, { 5120, 2160 }, { 5120, 2880 }, { 6016, 3384 }, { 7680, 2160 }, { 7680, 4320 },
-        { 1707, 961 },   // (a virtual machine's window: an odd width has no middle between two pixels, half a pixel is right)
-    };
-    static constexpr int kScales[] = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
     struct Look { const wchar_t *date, *time; bool h24; double offset; int code; bool media; };
     static constexpr Look kLooks[] = {
         { L"Saturday, June 27", L"14:20", true, 0, 3, false },
@@ -633,7 +635,7 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
                 for (const bool portrait : { false, true }) {
                     const int W = portrait ? size.cy : size.cx, H = portrait ? size.cx : size.cy;
                     const RECT mon{ -W, 400, 0, 400 + H };   // (left of the main screen and a little lower: negative coordinates)
-                    const POINT pos = app::DesktopPos(mon, dpi, s, f.g);
+                    const POINT pos = app::DesktopPos(mon, mon, dpi, s, f.g);
                     ++screens;
                     for (size_t l = 0; l < std::size(kLines); ++l) {
                         if (!ink[l].right) continue;
@@ -651,6 +653,163 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
     }
     report += Fmt(L"Alignment on the screen: %d lines on %d screens (sizes x orientation x scaling x contents), worst %+.2f px off centre, "
                   L"%+.1f px off its height%s\r\n", n, screens, worst, worstRow, nBad ? Fmt(L"  UNEXPECTED: %d", nBad).c_str() : L"  OK");
+    report += bad;
+    return nBad == 0;
+}
+
+// The same for the other places (Position). In a corner:
+//  - the lines' ink ends at the margin, and that of the two weather lines at one distance from the time's: within
+//    kTol px, and for the distance as much again;
+//  - the time (with FixedDigits the weather too) stays where it is whatever comes and goes;
+//  - the lines keep their places at every scaling: kRows px, as above;
+//  - everything is on the screen and clear of the taskbar, on any side, on every screen;
+//  - on the narrowest screen a scaling allows, a long weather line and title give way.
+// In the centre it is today's layout, with the date and time in the middle of the screen.
+bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
+    constexpr float kTol = 0.6f, kRows = 2.f;
+    using CR = ClockRenderer;
+    struct Look { const wchar_t *date, *time, *other; bool h24, fixed; };
+    static constexpr Look kLooks[] = {
+        { L"Wednesday, December 23", L"14:20", nullptr, true, false },
+        { L"Friday, May 1", L"11:11 PM", nullptr, false, false },
+        { L"Tuesday, July 7", L"17:01", L"20:48", true, true },   // (other: a time that takes no other place)
+    };
+    static constexpr struct { CR::Line line; const wchar_t* name; } kLines[] = {
+        { CR::kDateLine, L"date" }, { CR::kTimeLine, L"time" }, { CR::kMediaLine, L"now playing" },
+        { CR::kWeatherLine, L"temperature" }, { CR::kHighLowLine, L"high and low" },
+    };
+    constexpr size_t kTime = 1, kBeside = 3, kN = std::size(kLines);   // kBeside: from here on, beside the time
+    static constexpr const wchar_t* kCorners[] = { L"top-left", L"top-right", L"bottom-left", L"bottom-right" };
+    std::wstring bad;
+    int n = 0, screens = 0, nBad = 0;
+    float worst = 0, worstRow = 0;
+    auto fail = [&](const std::wstring& what) { if (++nBad <= 20) bad += L"    FAIL  " + what + L"\r\n"; };
+    WeatherReading w;
+    w.valid = true; w.code = 3; w.isDay = true; w.temp = 8; w.high = 11; w.low = -3;
+    w.fetchedUtc = ToFileTime(now);
+    WeatherReading busy = w;
+    busy.hasApparent = busy.hasWind = true; busy.apparent = 3; busy.windSpeed = 60; busy.rainChance = 90; busy.rainAtUtc = now;
+    const std::wstring track = std::wstring(1, icon::Music) + L" Bonobo \u2014 Kerala";
+    float rows[std::size(kCorners)][std::size(kLooks)][kN][2]{};   // each line's top and bottom from the anchor at 500%, DIPs
+    for (size_t at = std::size(kScales); at-- > 0;) {              // (from the finest)
+        const int scale = kScales[at];
+        const UINT dpi = 96 * scale / 100;
+        const float k = scale / 100.f;
+        for (size_t i = 0; i < std::size(kLooks); ++i) {
+            const Look& look = kLooks[i];
+            Settings s = base;
+            s.hour24 = look.h24; s.fixedDigits = look.fixed; s.nowPlaying = true;
+            RECT ink[2][kN]{};   // on the left and on the right, px in the bitmap (the same at the top and the bottom)
+            FrameLayout top[2];
+            for (size_t c = 0; c < std::size(kCorners); ++c) {
+                s.position = kCorners[c];
+                const size_t side = c % 2;
+                const std::wstring name = Fmt(L"%s, %s, %s at %d%%", kCorners[c], look.date, look.time, scale);
+                FrameLayout f, g;
+                if (!PrepareFitted(r, s, dpi, look.date, look.time, &w, now, false, f, nullptr, nullptr, track)) { fail(name + L": no layout"); continue; }
+                if (c == side) {
+                    top[side] = f;
+                    float outer[kN]{}, inner[kN]{};   // px from the anchor
+                    for (size_t l = 0; l < kN; ++l) {
+                        float off = 0, width = 0;
+                        if (!r.LineInkOffset(f, kLines[l].line, off, ~0u, &ink[side][l], &width)) { fail(name + L": no " + kLines[l].name); continue; }
+                        outer[l] = (off + (side ? width : -width) / 2) * k;
+                        inner[l] = (off - (side ? width : -width) / 2) * k;
+                        ++n;
+                        if (l >= kBeside || (l == kTime && look.fixed)) continue;
+                        if (std::fabs(outer[l]) > std::fabs(worst)) worst = outer[l];
+                        if (std::fabs(outer[l]) > kTol) fail(name + Fmt(L": the %s is %+.2f px off the margin", kLines[l].name, outer[l]));
+                    }
+                    for (size_t l = kBeside; l < kN && !look.fixed; ++l) {
+                        const float gap = std::fabs(outer[l] - inner[kTime]) - f.weatherGap * k;
+                        if (std::fabs(gap) > 2 * kTol) fail(name + Fmt(L": the %s is %+.2f px off its distance from the time", kLines[l].name, gap));
+                    }
+                    if (ink[side][kBeside].bottom >= ink[side][kBeside + 1].top) fail(name + L": the weather lines touch");
+                } else if (f.g.width != top[side].g.width || f.g.height != top[side].g.height || f.timeOrigin.x != top[side].timeOrigin.x) {
+                    fail(name + L": not laid out as at the top");
+                }
+                RECT all{ LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN };
+                for (size_t l = 0; l < kN; ++l) {
+                    const RECT& b = ink[side][l];
+                    all = { std::min(all.left, b.left), std::min(all.top, b.top), std::max(all.right, b.right), std::max(all.bottom, b.bottom) };
+                    const float edge[2] = { (float)(b.top - f.g.anchorY) / k, (float)(b.bottom - f.g.anchorY) / k };
+                    for (int e = 0; e < 2; ++e) {
+                        if (at + 1 == std::size(kScales)) { rows[c][i][l][e] = edge[e]; continue; }
+                        const float moved = (edge[e] - rows[c][i][l][e]) * k;   // px
+                        if (std::fabs(moved) > std::fabs(worstRow)) worstRow = moved;
+                        if (std::fabs(moved) > kRows) fail(name + Fmt(L": the %s's %s is %+.1f px off its place", kLines[l].name, e ? L"bottom" : L"top", moved));
+                    }
+                }
+                if (all.left <= 0 || all.top <= 0 || all.right >= f.g.width || all.bottom >= f.g.height) fail(name + L": a line reaches the bitmap's edge");
+                // Without the weather, without a track, and at another time.
+                for (int v = 0; v < 3; ++v) {
+                    if (v == 2 && !look.other) continue;
+                    if (!PrepareFitted(r, s, dpi, look.date, v == 2 ? look.other : look.time, v == 0 ? nullptr : &w, now, false, g, nullptr, nullptr,
+                                       v == 1 ? std::wstring() : track)) { fail(name + L": no layout"); continue; }
+                    const float dx = (g.timeOrigin.x - f.timeOrigin.x) * k - (float)(g.g.anchorX - f.g.anchorX),
+                                dy = (g.timeOrigin.y - f.timeOrigin.y) * k - (float)(g.g.anchorY - f.g.anchorY),
+                                beside = v == 0 ? 0 : (g.weatherEdge - f.weatherEdge) * k - (float)(g.g.anchorX - f.g.anchorX);
+                    if (std::max({ std::fabs(dx), std::fabs(dy), std::fabs(beside) }) > 0.01f)
+                        fail(name + Fmt(L": %s moves the clock", v == 0 ? L"the weather" : v == 1 ? L"now playing" : L"another time"));
+                }
+                for (const SIZE& size : kScreens) {
+                    if (std::min(size.cx, size.cy) < 600 * k) continue;
+                    for (int v = 0; v < 10; ++v) {   // landscape and portrait, the taskbar nowhere or on each side
+                        const LONG W = v % 2 ? size.cy : size.cx, H = v % 2 ? size.cx : size.cy, m = std::lround(std::min(W, H) * 0.0945), bar = std::lround(48 * k);
+                        const RECT mon{ -W, 400, 0, 400 + H };
+                        RECT work = mon;
+                        switch (v / 2) {
+                        case 1: work.left += bar; break;
+                        case 2: work.top += bar; break;
+                        case 3: work.right -= bar; break;
+                        case 4: work.bottom -= bar; break;
+                        }
+                        const POINT pos = app::DesktopPos(mon, work, dpi, s, f.g);
+                        const LONG x = side ? std::min(mon.right - m, work.right - m / 2) : std::max(mon.left + m, work.left + m / 2),
+                                   y = c >= 2 ? std::min(mon.bottom - m, work.bottom - m / 2) : std::max(mon.top + m, work.top + m / 2);
+                        ++screens;
+                        if (pos.x + f.g.anchorX != x || pos.y + f.g.anchorY != y) fail(name + Fmt(L" on %ldx%ld: not at its margins", W, H));
+                        if (pos.x + all.left < work.left || pos.x + all.right > work.right || pos.y + all.top < work.top || pos.y + all.bottom > work.bottom)
+                            fail(name + Fmt(L" on %ldx%ld: a line goes over the screen's edge or the taskbar", W, H));
+                    }
+                }
+            }
+        }
+        for (const wchar_t* corner : { kCorners[0], kCorners[1] }) {
+            Settings s = base;
+            s.position = corner;
+            const RECT mon{ 0, 0, std::lround(600 * k), std::lround(960 * k) };
+            const std::wstring name = Fmt(L"%s, a busy day on the narrowest screen at %d%%", corner, scale);
+            FrameLayout f;
+            if (!PrepareFitted(r, s, dpi, L"Wednesday, September 30", L"20:08", &busy, now, false, f, nullptr, nullptr,
+                               track + std::wstring(80, L'm'), app::CornerRoom(mon, mon, dpi))) { fail(name + L": no layout"); continue; }
+            const POINT pos = app::DesktopPos(mon, mon, dpi, s, f.g);
+            const LONG m = std::lround(mon.right * 0.0945);
+            for (const auto& l : kLines) {
+                float off = 0;
+                RECT b{};
+                if (!r.LineInkOffset(f, l.line, off, ~0u, &b)) { fail(name + L": no " + l.name); continue; }
+                ++n;
+                if (pos.x + b.left < m - 2 || pos.x + b.right > mon.right - m + 2) fail(name + Fmt(L": the %s goes over the margin", l.name));
+            }
+        }
+        {
+            Settings s = base;
+            FrameLayout t, f;
+            const std::wstring name = Fmt(L"centre at %d%%", scale);
+            const bool laid = PrepareFitted(r, s, dpi, kLooks[0].date, kLooks[0].time, &w, now, false, t, nullptr, nullptr, track);
+            s.position = L"centre";
+            if (!laid || !PrepareFitted(r, s, dpi, kLooks[0].date, kLooks[0].time, &w, now, false, f, nullptr, nullptr, track)) { fail(name + L": no layout"); continue; }
+            if (f.g.width != t.g.width || f.g.height != t.g.height || f.g.anchorY != t.g.anchorY || f.timeOrigin.x != t.timeOrigin.x) fail(name + L": not laid out as at the top");
+            for (const SIZE& size : kScreens) {
+                const RECT mon{ 0, 0, size.cx, size.cy };
+                const POINT pos = app::DesktopPos(mon, mon, dpi, s, f.g);
+                if (std::abs(2 * (pos.x + f.g.anchorX) - size.cx) > 1 || std::abs(2 * (pos.y + f.g.anchorY) - size.cy) > 1) fail(name + Fmt(L" on %ldx%ld: off the middle", size.cx, size.cy));
+            }
+        }
+    }
+    report += Fmt(L"The other positions: %d lines, on %d screens (sizes x orientation x taskbar x scaling x contents x corners), worst %+.2f px off the "
+                  L"margin, %+.1f px off its height%s\r\n", n, screens, worst, worstRow, nBad ? Fmt(L"  UNEXPECTED: %d", nBad).c_str() : L"  OK");
     report += bad;
     return nBad == 0;
 }
@@ -936,6 +1095,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
         }
         std::wstring placed;
         if (!CheckAlignment(r, b.Defaults(), synthNow, placed)) rc = 1;
+        if (!CheckPlaces(r, b.Defaults(), synthNow, placed)) rc = 1;
         std::wstring rep = Fmt(L"Centring self-test: each line's ink box against the centre line, in physical pixels (+ = right).\r\n"
                                L"120 DPI = 125%% scaling, 192 DPI = 200%%. Over %.1f px = UNEXPECTED.\r\n\r\n", kTol) + placed;
         for (const Check& c : checks) {

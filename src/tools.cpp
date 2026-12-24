@@ -45,13 +45,16 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
             }
             FrameLayout lay;
             if (!PrepareFitted(r, s, mon.dpi, FormatDate(t, s), FormatTime(t, s), haveWeather ? &wr : nullptr, NowUtc(),
-                               g_s.weatherFahrenheit, lay, nullptr, nullptr, s.nowPlaying ? media : std::wstring())) {
+                               g_s.weatherFahrenheit, lay, nullptr, nullptr, s.nowPlaying ? media : std::wstring(),
+                               CornerRoom(mon.rc, mon.work, mon.dpi))) {
                 rc = 1;
                 continue;
             }
             const ClockGeometry& g = lay.g;
             if (v == 1) s.verticalPos = (0.095 * monH + g.anchorY - g.ink.top) * 100.0 / PositionBase(monW, monH);   // date capitals at 9.5% of the height
-            const POINT pos = DesktopPos({ 0, 0, monW, monH }, mon.dpi, s, g);   // px on the monitor
+            RECT work = mon.work;
+            OffsetRect(&work, -mon.rc.left, -mon.rc.top);
+            const POINT pos = DesktopPos({ 0, 0, monW, monH }, work, mon.dpi, s, g);   // px on the monitor
             RECT ink = g.ink;
             int darkState = -1;
             COLORREF color = s.color;
