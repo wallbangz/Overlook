@@ -107,6 +107,15 @@ std::wstring Fmt(double v, int decimals) {
     return s;
 }
 
+// Position as the clock reads it: "center" is centre, and what it doesn't know is top. One of the list's values.
+std::wstring PlaceName(const std::wstring& v) {
+    Settings s;
+    s.position = Trim(v);
+    const Place p = PlaceOf(s);
+    if (!p.corner) return p.centre ? L"centre" : L"top";
+    return std::wstring(p.bottom ? L"bottom-" : L"top-") + (p.right ? L"right" : L"left");
+}
+
 // "#abc", "abc", "#AABBCC" -> "#AABBCC"; "" if it isn't a colour.
 std::wstring NormalColor(std::wstring s) {
     s = Trim(s);
@@ -1050,8 +1059,10 @@ void Window::LoadValues() {
             if (!doc_.Get(L"Clock", c.key, base)) base = c.defValue;
             c.allText = Display(c, Trim(base));
             if (c.key == L"WeatherUnits") c.allText = Display(c, !base.empty() && towupper(base[0]) == L'F' ? L"F" : L"C");
+            if (c.key == L"Position") c.allText = Display(c, PlaceName(base));
         }
         if (c.key == L"WeatherUnits") c.value = !c.value.empty() && towupper(c.value[0]) == L'F' ? L"F" : L"C";
+        if (c.key == L"Position") c.value = PlaceName(c.value);
         if (c.key == L"Color") c.value = NormalColor(c.value).empty() ? c.defValue : NormalColor(c.value);
         if (c.key == L"DateLocale") locale = c.value;
     }
@@ -1157,7 +1168,7 @@ void Window::UpdateEnabled() {
             for (size_t j = 0; j < ctls.size(); ++j) {
                 if (ctls[j].key != key) continue;
                 if (eq != std::wstring::npos) {
-                    auto same = [&](const std::wstring& v) { return _wcsicmp(v.c_str(), want.c_str()) == 0; };
+                    auto same = [&](const std::wstring& v) { return _wcsicmp((key == L"Position" ? PlaceName(v) : v).c_str(), want.c_str()) == 0; };
                     if (ctls[j].kind == Kind::Combo && !same(ctls[j].value) &&
                         !(scope_ == 0 && !ctls[j].appWide && anyMonitor(ctls[j], same))) c.enabled = false;
                     break;
