@@ -268,6 +268,9 @@ void BuildSynthetic(Builder& b) {
         const ULONGLONG at = now + (ULONGLONG)(2 * 29.530588853 / 8.0 * (double)kDay);
         w.fetchedUtc = ToFileTime(at - 10 * kMin);
         b.Add(L"clear night, same phase as step 2 seen from the south (mirrored)", w, b.Defaults(), false, false, at);
+        Settings big = b.Defaults();   // the dark half of the moon in front takes more room
+        big.weatherSize = 60;
+        b.Add(L"the same with WeatherSize=60", w, big, false, false, at);
     }
 
     // UV and air quality.
@@ -690,11 +693,12 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
 bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
     constexpr float kTol = 0.6f, kRows = 2.f, kInside = 3.f, kOutside = 1.2f;   // (the last two: DIPs, a 1's and a 4's ink against a 0's)
     using CR = ClockRenderer;
-    struct Look { const wchar_t *date, *time, *other; };   // other: a time with the same first digit
+    // other: a time with the same first digit; moon: a clear night with a half moon, its dark half in front
+    struct Look { const wchar_t *date, *time, *other; bool moon = false; };
     static constexpr Look kLooks[] = {
         { L"Wednesday, December 23", L"14:20", L"11:11" },
         { L"Friday, May 1", L"11:11 PM", L"12:48 PM" },
-        { L"Tuesday, July 7", L"7:01", L"7:48" },
+        { L"Tuesday, July 7", L"7:01", L"7:48", true },
     };
     static constexpr struct { CR::Line line; const wchar_t* name; } kLines[] = {
         { CR::kDateLine, L"date" }, { CR::kTimeLine, L"time" }, { CR::kMediaLine, L"now playing" },
@@ -709,6 +713,11 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
     WeatherReading w;
     w.valid = true; w.code = 3; w.isDay = true; w.temp = 8; w.high = 11; w.low = -3;
     w.fetchedUtc = ToFileTime(now);
+    WeatherReading night = w;
+    night.code = 0; night.isDay = false;
+    ULONGLONG moonAt = now;
+    while (MoonPhaseIndex(moonAt, false) != 2) moonAt += 24 * kHour;
+    night.fetchedUtc = ToFileTime(moonAt);
     WeatherReading busy = w;
     busy.hasApparent = busy.hasWind = true; busy.apparent = 3; busy.windSpeed = 60; busy.rainChance = 90; busy.rainAtUtc = now;
     const std::wstring track = std::wstring(1, icon::Music) + L" Bonobo \u2014 Kerala";
@@ -719,6 +728,8 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
         const float k = scale / 100.f;
         for (size_t i = 0; i < std::size(kLooks); ++i) {
             const Look& look = kLooks[i];
+            const WeatherReading& sky = look.moon ? night : w;
+            const ULONGLONG when = look.moon ? moonAt : now;
             const wchar_t last = look.time[wcslen(look.time) - 1];
             const float in = last == L'0' || last == L'M' ? 0 : kInside, out = in > 0 ? kOutside : 0;   // the time's right end
             Settings s = base;
@@ -730,7 +741,7 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                 const size_t side = c % 2;
                 const std::wstring name = Fmt(L"%s, %s, %s at %d%%", kCorners[c], look.date, look.time, scale);
                 FrameLayout f, g;
-                if (!PrepareFitted(r, s, dpi, look.date, look.time, &w, now, false, f, nullptr, nullptr, track)) { fail(name + L": no layout"); continue; }
+                if (!PrepareFitted(r, s, dpi, look.date, look.time, &sky, when, false, f, nullptr, nullptr, track)) { fail(name + L": no layout"); continue; }
                 if (c == side) {
                     top[side] = f;
                     float outer[kN]{}, inner[kN]{};   // px from the anchor
@@ -770,7 +781,7 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                 for (int v = 0; v < 4; ++v) {
                     Settings t = s;
                     t.highLow = v != 3;
-                    if (!PrepareFitted(r, t, dpi, look.date, v == 2 ? look.other : look.time, v == 0 ? nullptr : &w, now, false, g, nullptr, nullptr,
+                    if (!PrepareFitted(r, t, dpi, look.date, v == 2 ? look.other : look.time, v == 0 ? nullptr : &sky, when, false, g, nullptr, nullptr,
                                        v == 1 ? std::wstring() : track)) { fail(name + L": no layout"); continue; }
                     const float dx = (g.timeOrigin.x - f.timeOrigin.x) * k - (float)(g.g.anchorX - f.g.anchorX),
                                 dy = (g.timeOrigin.y - f.timeOrigin.y) * k - (float)(g.g.anchorY - f.g.anchorY),
@@ -1171,6 +1182,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
         for (const Check& c : checks) {
             rep += Fmt(L"%s: %d checked, worst %+.2f (%s)%s", c.what.c_str(), c.n, c.worst, c.worstAt.c_str(), c.note.c_str());
             rep += c.bad ? Fmt(L"  UNEXPECTED: %d over %.1f:%s\r\n", c.bad, kTol, c.badList.c_str()) : std::wstring(L"  OK\r\n");
+            if (c.bad) rc = 1;
         }
 
         // A sheet of hard times, with the centre line drawn.

@@ -1492,7 +1492,7 @@ void ClockRenderer::CentreLines(FrameLayout& f) {
             float off = 0, width = 0;
             if (!LineInk(of, line, origin.x, ~0u, off, width)) return false;
             const float side = f.place.right ? width / 2.f : -width / 2.f, from = origin.x;
-            origin.x = snap(from - std::clamp(off + side - edge, -kLineSlackDip, kLineSlackDip));
+            origin.x = snap(from - (off + side - edge));
             if (inner) *inner = off + origin.x - from - side;
             return true;
         };
@@ -1512,7 +1512,10 @@ void ClockRenderer::CentreLines(FrameLayout& f) {
     auto centre = [&](Line line, D2D1_POINT_2F& origin, UINT32 timeMask = ~0u, float at = 0) {   // at: DIPs right of the centre line
         float off = 0, width = 0;
         if (!LineInk(f, line, origin.x, timeMask, off, width)) return;
-        off = std::clamp(off - at, -kLineSlackDip, kLineSlackDip);   // the room Prepare left on each side
+        off -= at;
+        // A whole line fits wherever its ink is centred: it can start with a lot of nothing (the dark half of a waxing
+        // moon). By its colon the time may only move by the room Prepare left on each side.
+        if (timeMask != ~0u) off = std::clamp(off, -kLineSlackDip, kLineSlackDip);
         origin.x = snap(origin.x - off);
     };
     if (f.date) centre(kDateLine, f.dateOrigin);

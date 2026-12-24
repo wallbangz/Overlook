@@ -60,7 +60,7 @@ The [README](../README.md) covers installing and the main settings. This page ha
   - Overlook never downloads or replaces its own exe: it isn't code-signed, and a self-replacing unsigned exe looks like malware to antivirus tools.
 - **Diagnostic log** (`Log`, app-wide, default 0; Settings › General › Troubleshooting): writes `Overlook.log` in the settings folder (see above). Each line carries the date and time; past 1 MB the file becomes `Overlook.log.1` (replacing the older one), so it never holds more than two files. It starts with the version, the Windows build and the monitors with their refresh rates, and records weather fetches, wallpaper changes, effects starting, pausing (with the reason) and resuming, and which window covers a monitor (its class and exe).
   - Place names, wallpaper file names and track titles are masked as `<N chars #HASH>`, so a log can be attached to a public issue; the same name always gets the same hash. `LogPrivate=1` (**Include private details**) writes them in full.
-- **Debug menu** (for testing effects): Ctrl+Shift+D in the settings window turns `DebugMode` on or off. It adds a Debug page and a "DEBUG MODE" badge at the bottom of the window and under each clock. The page can show effects on every monitor (`DebugEffectsEverywhere`), simulate any WMO weather code (`DebugWeatherCode`; it wins over `WeatherEffectsForce`, and while it is on The real weather and an effect is forced, a caution box under it points to Weather › Effects), override the wind (`DebugWindOn`, `DebugWind`, ±60 km/h) and the amount (`DebugDensityOn`, `DebugDensity`, 25–200%), pretend it's night (`DebugNight`) and ignore the pauses (`DebugIgnorePauses`). **Copy report** copies the effects' state for a bug report, and **Log file** opens the log folder. All `Debug*` keys are ignored unless `DebugMode=1`.
+- **Debug menu** (for testing effects): Ctrl+Shift+D in the settings window turns `DebugMode` on or off. It adds a Debug page and a "DEBUG MODE" badge at the bottom of the window and under each clock. The page can show effects on every monitor (`DebugEffectsEverywhere`), simulate any WMO weather code (`DebugWeatherCode`; it wins over `WeatherEffectsForce`, and while it is on The real weather and an effect is forced, a caution box under it points to Weather › Effects), override the wind (`DebugWindOn`, `DebugWind`, ±60 km/h) and the amount (`DebugDensityOn`, `DebugDensity`, 25–200%), pretend it's night (`DebugNight`) and ignore the pauses (`DebugIgnorePauses`). **Copy report** copies the effects' state for a bug report, with the monitors and the graphics cards, and **Log file** opens the log folder. All `Debug*` keys are ignored unless `DebugMode=1`.
 - **Now playing apps** (`NowPlayingApps`, app-wide): the media apps the now-playing line listens to, by part of the app's id (case and spaces ignored). The default covers Spotify, Apple Music, iTunes, TIDAL, Deezer, Amazon Music, Qobuz, YouTube Music, Pandora, foobar2000, MusicBee, AIMP, Winamp, Plexamp and Cider. Browsers and video players are left out, so a YouTube video doesn't show up; add a browser (e.g. `chrome`, `msedge`, `firefox`) to include it, or set `all`. When several apps have a session, one that is playing wins over a paused one.
 
 ## Command-line tools
@@ -157,3 +157,20 @@ The [README](../README.md) covers installing and the main settings. This page ha
 - **Wallpaper changes**: when Windows starts a wallpaper change (its new wallpaper `WorkerW` appears), the clock waits until Windows reports the new image, usually within half a second, and fades to its new colour so that it finishes with Windows' own crossfade, about 1.2 s after the change began. Explorer's `%APPDATA%\Microsoft\Windows\Themes` folder is also watched, because slideshow changes aren't always broadcast. A repeated notification for the same change doesn't restart or cut the fade. Colour or tint edits in the .ini fade too, at `TransitionMs`. (A one-frame blurred flash at the end of a wallpaper change comes from Windows itself; it happens with the clock closed too.)
 - **DPI**: the process is PerMonitorV2. Sizes are in DIPs and scaled by each monitor's own effective DPI (e.g. 125% and 200% side by side). Text is laid out with baselines snapped to whole pixels.
 - **Several monitors**: each clock has its own window, DirectComposition target, settings, wallpaper sample and transition. They share one renderer and one weather reading. Adding or removing a monitor, or changing `Monitor=`, rebuilds the set of windows.
+
+## What it costs
+
+This version next to the last one, 0.5.1 → 0.6.0-beta.1. Both are measured in one go by the same script, on a 2560 × 1440 screen at 240 Hz with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
+
+| | Overlook's CPU | The desktop's CPU | Overlook's memory |
+| --- | --- | --- | --- |
+| No effect | 0.09 → 0.10 | 6.6 → 6.6 | 32 → 33 MB |
+| Clouds | 0.00 → 0.00 | 19.0 → 19.3 | 39 → 37 MB |
+| Fog | 0.00 → 0.00 | 25.8 → 24.1 | 33 → 36 MB |
+| Rain | 4.19 → 1.18 | 23.5 → 21.8 | 101 → 92 MB |
+| Thunderstorm | 4.89 → 1.04 | 22.8 → 22.2 | 103 → 93 MB |
+| Snow | 0.00 → 1.14 | 27.4 → 23.5 | 50 → 91 MB |
+| Sun (new) | 0.10 | 6.9 | 32 MB |
+| Moon (new) | 0.09 | 6.6 | 33 MB |
+
+Each row is one run of 20 seconds to 2 minutes, so small differences mean nothing.
