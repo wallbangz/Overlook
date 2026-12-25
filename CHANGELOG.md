@@ -4,63 +4,89 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+## [0.6.0-beta.1] - 2026-12-25
+
+A beta of 0.6.0. Your settings from 0.5.1 carry over; some are on another page than before.
+
+**Do you have AMD or Intel graphics? Please try rain, snow and hail.** They are drawn in a new way that has only run on NVIDIA cards so far. In Settings › Weather › Effects, turn the effects on and choose each one under **Effect** for a minute. Then [open an issue](https://github.com/wallbangz/Overlook/issues/new) with your graphics card's name and what you saw, also when everything looked right.
+
+### Highlights
+- **Put the clock where you want it:** in any corner or in the centre of the screen, on each monitor.
+- **Profiles:** keep several setups and switch between them from the tray menu.
+- **Sun and moon:** with weather effects on, clear skies show a soft sun, or the moon in its real phase. You can turn it off.
+- **Paper:** a second style for the weather effects, with flat shapes that look cut out of paper.
+- **Better weather effects:** rain, snow, drizzle, hail and lightning look more real. Rain takes about a quarter of the CPU it did; snow takes about 40 MB more memory.
+- **A centred clock:** the time stays centred under the date at every minute. Its `1` is wider for that.
+- **A calmer settings window:** less used settings are folded away, new ones have a **New** label, and one button restores the defaults.
+- **A new icon**, and a screensaver that fades in.
+- **27 fixes:** the mouse no longer hitches when effects start, fog no longer greys dark wallpapers, day turns to night right at sunset, and more.
+
+<details>
+<summary><b>Every change in detail</b></summary>
+
 ### Added
 - **The clock can sit in a corner or in the centre of the screen** (Settings › Look › Position, `Position`), per monitor. In a corner it is smaller, with the weather on two lines beside the time and the date under it, and in the bottom ones it stays clear of the taskbar. The time doesn't move when the weather or a track comes or goes. While the clock is in the top right corner, the weather effects' sun and moon are in the top left one. **Top centre**, where it has always been, stays the default.
+- **Profiles** (Settings › General, `Profile`): keep several setups and switch between them there or from the tray menu. A profile holds the Clock, Look, Weather, Now playing and Screensaver settings for every monitor; what is on General stays the same. Your settings until now are the profile *Default*, and a new one starts as a copy of the one in use.
 - **A sun on clear days, and a moon on clear nights** (Settings › Weather › Effects, `WeatherEffectsSun`): a soft sun with short, faint beams in the top right corner. Its beams turn a little as the minute changes and then rest, so a clear day still costs almost nothing. At night, a moon with a soft glow, among stars, in its real phase and with its real face, drawn from NASA's map of it. In the Paper style it glows on two round sheets of paper. On by default when weather effects are on; turn off **Sun and moon** to keep clear skies empty, as before. **Effect** can also show the sun or the moon whatever the weather and the hour.
 - **A second style for the weather effects: Paper** (Settings › Weather › Effects › Style, `WeatherEffectsStyle`): flat shapes that look cut out of paper, in the wallpaper's own tones. Clouds, rain, snow, sleet, fog and a lightning bolt, a sun and a moon. **Smooth**, the style until now, stays the default.
-- **Profiles** (Settings › General, `Profile`): keep several setups and switch between them there or from the tray menu. A profile holds the Clock, Look, Weather, Now playing and Screensaver settings for every monitor; what is on General stays the same. Your settings until now are the profile *Default*, and a new one starts as a copy of the one in use.
 - **Restore default settings** (Settings › General): one button puts every setting back as on first install, for all monitors. It asks first and keeps your settings as a profile called *Before restore*, and **Undo changes** brings them back while the window is open.
 - **New settings are easy to find after an update.** Each has a small green **New** label in the settings window until you use it once, and the pages and closed cards that lead to one say how many are inside. **Mark all as seen**, beside a page's title, takes them all away. A first install shows none.
 
 ### Changed
-- **Overlook has a new icon**: a clock rising behind a hill. It fills its space on the taskbar like other apps' icons and is drawn for every usual display scaling, so it stays sharp. The tray icon shows the same clock and hill in white or black, to match the taskbar.
-- Settings › About describes Overlook as the README does: a living clock for the Windows 11 desktop. The window's title is just **Overlook** now.
-- **Copy report**, on the Debug page (Ctrl+Shift+D in the settings window), also names the graphics cards and their drivers, which helps when rain, snow or hail look wrong.
 - **The time no longer looks off centre.** Its colon stays exactly under the middle of the date at every minute, and both ends of the time are now nearly the same distance from it. For that the time uses the font's equal-width digits, whose `1` is wider and has a foot; the narrow `1` pushed times like 11:44 or 04:11 up to 50 px to one side. This is how every clock looks now, so the settings for it are gone: **Fixed-width digits** (`FixedDigits`), `CentreOn` and `OpticalCentring`. An `Overlook.ini` that still has them is fine; they are ignored.
 - **The weather line is easier to read on a busy day.** Each icon sits closer to its own number and a little further from the one before it. In the 12-hour format the rain hour is shorter: `60% at 3 PM` instead of `60% at 3:00 PM`.
-- **Rain and snow look like the real thing** (weather effects, Smooth style). Every drop and flake now has its own place and speed; before, one small patch was repeated side by side, which could be seen on wide screens. Snowflakes are uneven and wander as they fall, with now and then a near one out of focus, instead of round dots. On light wallpapers they are soft and blue-grey.
+- **Overlook has a new icon**: a clock rising behind a hill. It fills its space on the taskbar like other apps' icons and is drawn for every usual display scaling, so it stays sharp. The tray icon shows the same clock and hill in white or black, to match the taskbar.
+- **The settings window is calmer.** Every setting is still there, with the same name and value, but each card now shows its main setting and keeps the less used ones inside, behind a chevron; the line under its title says how they are set. With one monitor chosen under **Settings for**, settings that are shared by all have an *All monitors* tag, and a closed card names what that monitor has its own value for. The links to Windows' own settings are one line at the bottom of a page.
+- **Some settings moved.** A new **General** page has what is the same on every monitor: which monitors show a clock, Start with Windows, updates and the diagnostic log. **Night dimming** and **Pixel shift** are on Look, **Minute transition** is on Clock, and the Monitors page is gone.
+- **Rain and snow look like the real thing** (Smooth style). Every drop and flake now has its own place and speed; before, one small patch was repeated side by side, which could be seen on wide screens. Snowflakes are uneven and wander as they fall, with now and then a near one out of focus, instead of round dots. On light wallpapers they are soft and blue-grey.
 - **Drizzle and hail have a look of their own.** Drizzle is fine, short and slow, and thunderstorms with hail have white stones falling through the rain. Before, they looked like thin rain and like any thunderstorm. **Effect** has a new choice, **Hail**.
 - **Lightning is easier to see** (Smooth style): each flash is stronger, and a little bluer on dark wallpapers. It's still one soft glow at a time, at least 6 seconds apart. **Time between flashes** (`WeatherEffectsLightningEvery`) sets how often it flashes, from every 6 to every 60 seconds on average.
 - **Rain and thunderstorms take about a quarter of the CPU they did**: about 1% of one core while they fall, instead of 4 to 5%. The graphics card now works out where every drop is, and the graphics driver no longer keeps a thread busy. Snow is drawn the same way now and costs about 1% too: until now Windows moved the flakes, which took Overlook no CPU but gave Windows more to do. Overlook also uses about 40 MB more memory while it snows. (Measured against 0.5.1 on an NVIDIA card; the full table is at the end of `docs/DETAILS.md`.)
+- **The settings window moves more.** Switches slide, the marker beside the selected page glides to the next one, drop-down lists grow out of their box, and what the mouse is on lights up and fades out again. The live preview's first picture fades in, and **Check for updates** turns into a spinning ring while it checks. Windows' **Animation effects** switch turns all of it off.
 - **The screensaver fades in**, in about half a second. Before, the clock appeared all at once, on a black screen. When Windows starts the screensaver by itself, it first switches to an empty dark screen, so you still see a short blink before the fade; started with **Preview**, it fades in over the desktop. Windows' **Animation effects** switch turns the fade off too.
-- **The settings window is calmer.** Every setting is still there, with the same name and value, but each card now shows its main setting and keeps the less used ones inside, behind a chevron; the line under its title says how they are set. A new **General** page has what is the same on every monitor: which monitors show a clock, Start with Windows, updates and the diagnostic log. **Night dimming** and **Pixel shift** are now on Look, **Minute transition** is on Clock, and the Monitors page is gone. With one monitor chosen under **Settings for**, settings that are shared by all have an *All monitors* tag, and a closed card names what that monitor has its own value for. The links to Windows' own settings are one line at the bottom of a page.
-- **The settings window's switches, page marker and lists move.** A switch's knob slides across, squashing a little on the way, and widens while held down. The marker beside the selected page glides to the next one. A drop-down list grows out of its box. As with the page transitions, Windows' **Animation effects** switch turns all of it off.
-- **More of the settings window moves.** What the mouse is on lights up and fades out again instead of snapping. The live preview's first picture fades in. **Check for updates** turns into a spinning ring while it checks. **Animation effects** off turns these off too; the button then says *Checking…*.
+- Settings › About describes Overlook as the README does: a living clock for the Windows 11 desktop. The window's title is just **Overlook** now.
+- **Copy report**, on the Debug page (Ctrl+Shift+D in the settings window), also names the graphics cards and their drivers, which helps when rain, snow or hail look wrong.
 
 ### Fixed
+- **The desktop's mouse and keyboard no longer hitch when a weather effect starts or changes**: about 0.1 s when rain or a thunderstorm began, and 0.1 to 0.5 s each time clouds were drawn anew, depending on the PC and the screen. The pictures are now made in the background.
+- Fog no longer turns a dark wallpaper grey (weather effects, both styles). Above the mist, black stays black, which shows most on an OLED screen. Before, a faint pale layer lay over the whole screen; now only light wallpapers have it. The mist on dark wallpapers also lies about a third lower.
+- The weather icon and the weather effects change to night at sunset and to day at sunrise, to the minute. Before, they waited for the next weather reading, up to half an hour later.
+- Settings could be lost if another program had `Overlook.ini` locked at the moment a setting was changed: the file was then written with that one setting only. Now nothing is written, and the clock keeps its settings and reads the file again as soon as it can. The settings window says so while the file can't be read or saved.
+- Settings: a change is no longer lost, with a warning, when another program, such as a virus scanner, happens to have `Overlook.ini` open at that moment. Saving is tried again for up to half a second. And if Windows gives up half way, with the old file already gone, the new one is no longer deleted too.
 - **The weather line has the same room at every hour.** It was measured against the time as shown, so with AM/PM it could grow very long, past the edges of a narrow screen, and with a one-digit hour like 9:05 it had so little room that the chance of rain could be left out. It is now measured against `00:00` (`WeatherMaxWidth`), and always ends before the screen's edge.
 - The weather line is centred on nights with a waxing moon too. The moon's dark half in front of it took it up to 1 pixel to the right, and much further with a large `WeatherSize`.
-- Fog no longer turns a dark wallpaper grey (weather effects, both styles). Above the mist, black stays black, which shows most on an OLED screen. Before, a faint pale layer lay over the whole screen; now only light wallpapers have it. The mist on dark wallpapers also lies about a third lower.
-- Weather effects: the desktop's mouse and keyboard no longer hitch for about 0.1 s when rain or a thunderstorm starts.
-- The weather icon and the weather effects change to night at sunset and to day at sunrise, to the minute. Before, they waited for the next weather reading, up to half an hour later.
-- The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed and no longer moved until the screensaver ended.
-- Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.
-- Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
-- Settings could be lost if another program had `Overlook.ini` locked at the moment a setting was changed: the file was then written with that one setting only. Now nothing is written, with a warning sound, and the clock keeps its settings and reads the file again as soon as it can.
-- Settings: while `Overlook.ini` can't be read or saved, the window says so instead of only making a sound. If the file was locked when the window opened, your settings show as soon as it can be read. Before, the defaults stayed and **Undo changes** didn't work until the window was opened again.
-- With the diagnostic log on and `Overlook.ini` locked for long, the log no longer gets several lines a second.
-- **Check for updates** can no longer stay at *Checking…* if the check itself fails unexpectedly.
-- `Overlook.ini`: a setting emptied in front of a comment is empty. Before, clearing the city of `WeatherCity=Lisbon ; home` made "; home" the city.
-- `Overlook.ini`: a value that starts and ends with a quote, such as the date format `'Today is' dddd 'the' d'th'`, or that holds a ` ;`, stays as you typed it in the settings window. Before, it lost its outer quotes, or everything from the ` ;` on.
-- `Overlook.ini` can also be UTF-16 BE, or UTF-16 without a byte order mark. Before, such a file was ignored and every setting was at its default.
-- `Overlook.ini`: characters that don't fit the encoding of a UTF-8 file are kept when a setting is saved. Before, each became a "�".
-- A weather reply that places a city outside the globe is refused. Before, weather for the wrong place could show from then on, and Overlook closed if `LogPrivate` was on.
-- A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
-- Security: DLLs that Windows' own components load while Overlook runs no longer come from Overlook's folder, where a planted file could have been picked up. The ones loaded at start already didn't. **Screen saver settings** opens Windows' `control.exe` by its full path.
-- Weather effects: the desktop's mouse and keyboard no longer hitch for a moment (0.1 to 0.5 s, depending on the PC and the screen) each time clouds are drawn anew. They are painted in the background, and the effect before them stays until they are ready.
-- Now playing: a track title or artist with line breaks in it stays on one line, and one over 200 characters is cut. Before, a player or web page that sent hundreds of lines could keep the clock from updating while it played.
-- Now playing: if Windows' media controls can't be reached after several tries, the next change of settings or displays tries again. Before, the line stayed away until **Now playing** was switched off and on, or Overlook restarted.
-- Weather effects go on when the PC's clock is set back. Before, they stopped until the next weather reading, up to half an hour later.
-- Weather effects: running out of memory while clouds, a sun or a moon are painted no longer closes Overlook; the sky stays empty instead.
 - The screensaver starts with the now-playing line in place. Before, the line came in about half a second later, and the clock moved up to make room for it.
 - The screensaver no longer ends by itself right after a slow start, when getting the wallpaper and the music ready took more than a second.
-- Now playing: a track paused before the clock or the screensaver started shows only for what is left of its time (a minute by default). Before, it showed for a full minute, however long ago it was paused.
 - Windows' Screen Saver Settings: **Preview** starts the screensaver at once. Before, Windows waited 2 seconds for the small preview to close.
+- The screensaver recovers when Windows' composition device is lost, after a graphics driver reset for example. Before, its clock stopped at the time it showed until the screensaver ended.
+- Now playing: a track paused before the clock or the screensaver started shows only for what is left of its time (a minute by default). Before, it showed for a full minute, however long ago it was paused.
+- Now playing: a track title or artist with line breaks in it stays on one line, and one over 200 characters is cut. Before, a player or web page that sent hundreds of lines could keep the clock from updating while it played.
+- Now playing: if Windows' media controls can't be reached after several tries, the next change of settings or displays tries again. Before, the line stayed away until **Now playing** was switched off and on, or Overlook restarted.
+- A wallpaper that can't be read the first time, because it is still being written for example, is tried again a few times. Before, the text colour was judged by the background colour until the wallpaper changed or Overlook restarted.
 - Settings: when a monitor is plugged in, unplugged or changed while the window is open, the list of monitors and **Settings for** follow at once. Before, they kept the old ones until something else was changed, and in rare cases the window could crash.
 - Settings: a screen reader also says what **Vertical position** and **Wallpaper dimming** need while they are greyed out, as it does for the other settings.
 - Settings: **Open folder** always opens the settings folder.
+- Settings: with the clocks hidden, the preview on Look and Screensaver follows the wallpaper. Before, it could start on plain grey for up to a minute, and kept the old picture after the wallpaper changed.
+- Settings › Screensaver: under *All monitors*, **Wallpaper dimming** can be changed when only some monitors show the wallpaper. Before, it was greyed out, although those monitors use it.
+- `Overlook.ini` keeps what you typed:
+  - A value that starts and ends with a quote, such as the date format `'Today is' dddd 'the' d'th'`, or that holds a ` ;`, is no longer cut short.
+  - Clearing a setting that has a comment after it, such as `WeatherCity=Lisbon ; home`, leaves it empty. Before, "; home" became the city.
+  - Characters that don't fit the encoding of a UTF-8 file are kept when a setting is saved. Before, each became a "�".
+  - The file can also be UTF-16 BE, or UTF-16 without a byte order mark. Before, such a file was ignored and every setting was at its default.
+- A weather reply that places a city outside the globe is refused. Before, weather for the wrong place could show from then on, and Overlook closed if `LogPrivate` was on.
+- Weather effects go on when the PC's clock is set back. Before, they stopped until the next weather reading, up to half an hour later.
+- Weather effects: running out of memory while clouds, a sun or a moon are painted no longer closes Overlook; the sky stays empty instead.
 - A new weather reading is saved with one write to the disk instead of 23.
-- Settings: a change is no longer lost, with a warning, when another program, such as a virus scanner, happens to have `Overlook.ini` open at that moment. Saving is tried again for up to half a second. And if Windows gives up half way, with the old file already gone, the new one is no longer deleted too.
+- **Check for updates** can no longer stay at *Checking…* if the check itself fails unexpectedly.
+- With the diagnostic log on and `Overlook.ini` locked for long, the log no longer gets several lines a second.
+
+### Security
+- DLLs that Windows' own components load while Overlook runs no longer come from Overlook's folder, where a planted file could have been picked up. The ones loaded at start already didn't. **Screen saver settings** opens Windows' `control.exe` by its full path.
+
+### Testing on AMD or Intel graphics
+In Settings › Weather › Effects, turn the effects on, set **Effect** to **Rain**, **Snow** and **Hail** for a minute each, then back to **The real weather**. [Open an issue](https://github.com/wallbangz/Overlook/issues/new) with the name of your graphics card and what you saw, also when everything looked right. If something is wrong, add a screenshot and what **Copy report** gives (Ctrl+Shift+D in the settings window, then the Debug page).
+
+</details>
 
 ## [0.5.1] - 2026-12-24
 
@@ -333,7 +359,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.6.0-beta.1...HEAD
+[0.6.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.5.1...v0.6.0-beta.1
 [0.5.1]: https://github.com/wallbangz/Overlook/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0
 [0.5.0-beta.3]: https://github.com/wallbangz/Overlook/compare/v0.5.0-beta.2...v0.5.0-beta.3
