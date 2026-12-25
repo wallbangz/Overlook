@@ -398,8 +398,9 @@ void SaverTellClock() {
     else Log(L"screensaver: no clock watching for it (%lu)", GetLastError());   // none running, or no effects
 }
 
-// The first pictures are drawn: the windows fade in over the desktop, all in the same frame. With "On resume,
-// display logon screen" Windows runs the screensaver on a desktop of its own, which is black: it fades from that.
+// The first pictures are drawn: the windows fade in over the desktop, all in the same frame. When Windows starts
+// the screensaver by itself, it runs on a desktop of its own, empty and dark (with or without "On resume, display
+// logon screen"): it fades from that.
 void SaverFadeIn() {
     g_saver.concealed = false;
     bool fading = false;

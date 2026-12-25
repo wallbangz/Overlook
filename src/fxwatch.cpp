@@ -380,9 +380,9 @@ BOOL CALLBACK CoverEnum(HWND w, LPARAM lp) {
 
 // Re-reads which monitors are covered; true if that changed.
 bool UpdateCoverage() {
-    // A screensaver, any screensaver, hides every monitor. With "On resume, display logon screen" it
-    // runs on its own desktop, where EnumWindows can't see it, and nothing says when it ends: while one
-    // runs, look again every few seconds.
+    // A screensaver, any screensaver, hides every monitor. One that Windows started runs on its own
+    // desktop, where EnumWindows can't see it, and nothing says when it ends: while one runs, look again
+    // every few seconds.
     BOOL screensaver = FALSE;
     SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, &screensaver, 0);
     // (Not while the displays are off or the session locked: Refresh looks again when they come back.)
