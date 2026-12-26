@@ -8,13 +8,9 @@ It sits on your wallpaper, below the icons and every window, takes its colour fr
 
 Free and open source, one small exe with no installer.
 
-[Features](#features) · [Install](#install) · [Settings](#settings) · [Feedback](#feedback) · [What's new](CHANGELOG.md)
+[Features](#features) · [Install](#install) · [Settings](#settings) · [Feedback](#feedback) · [What's new](CHANGELOG.md) · [Coming in 0.6.0](#coming-in-060)
 
 ![The clock on a dark gradient wallpaper: date, time, a weather line and a now-playing line](docs/screenshot.png)
-
-**Coming in 0.6.0**: new weather effects, a Paper style and corner positions. Most of it is in the [beta](https://github.com/wallbangz/Overlook/releases/tag/v0.6.0-beta.1) already. The sound and the gliding clock are only in the video.
-
-https://github.com/user-attachments/assets/695ec91f-ec39-442c-8f87-3d1e9282b682
 
 **Weather effects**, such as rain, snow and thunderstorms: they follow the real forecast. Turn them on under Settings › Weather.
 
@@ -50,6 +46,12 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 **The weather through a day**: extras appear only when they matter (UV and air quality on a hot day, the hour rain is likely, wind and feels-like, the coming sunset, the moon's phase at night).
 
 <p><img src="docs/demo-weather.gif" width="1012" alt="The weather line changing through a day: clear; hot with UV 9 and poor air; 70% rain at 16:00; windy with feels-like; sunset at 21:05; a clear night with the moon"></p>
+
+## Coming in 0.6.0
+
+New weather effects, a Paper style and corner positions. Most of it is in the [beta](https://github.com/wallbangz/Overlook/releases/tag/v0.6.0-beta.1) already. The sound and the gliding clock are only in the video.
+
+https://github.com/user-attachments/assets/695ec91f-ec39-442c-8f87-3d1e9282b682
 
 ## Install
 
