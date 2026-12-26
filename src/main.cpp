@@ -597,10 +597,18 @@ void FinishAnimation(Clock& c) {
 // pre-rendered bitmap with its shadow):
 //   - runs of unchanged time characters (e.g. "03:4" in 03:42 -> 03:43) slide from their old
 //     to their new centred position at full opacity;
-//   - the changed characters of the old and new time crossfade, or (TransitionStyle=roll) each rolls
+//   - the changed characters of the old and new time crossfade, or (TransitionStyle=roll, the default) each rolls
 //     up out of its place as the new one comes in from below;
 //   - the date stays put, unless it (or the colour) changed, in which case it crossfades too.
 Capture* g_capture;
+
+// TransitionStyle: the digits roll, unless it says fade or Windows' Animation effects are off.
+bool DigitsRoll(const Settings& s) {
+    if (_wcsicmp(s.transitionStyle.c_str(), L"fade") == 0) return false;
+    if (g_capture) return true;   // --demo: the same pictures on every PC
+    BOOL on = TRUE;
+    return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) || on;
+}
 
 bool StartTransition(Clock& c, const Shown& from) {
     using AL = ClockRenderer::AnimLayer;
@@ -630,7 +638,7 @@ bool StartTransition(Clock& c, const Shown& from) {
     };
 
     // Rolling: each changed character by itself, one shortly after the other; 9:59 -> 10:00 (no zero in front) as one.
-    const bool rolls = sameLook && t0 != t1 && t0.size() <= 32 && t1.size() <= 32 && _wcsicmp(c.s.transitionStyle.c_str(), L"roll") == 0;
+    const bool rolls = sameLook && t0 != t1 && t0.size() <= 32 && t1.size() <= 32 && DigitsRoll(c.s);
     if (rolls) {
         const bool whole = t0.size() != t1.size();
         std::vector<UINT32> changed;

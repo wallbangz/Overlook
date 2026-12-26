@@ -402,8 +402,8 @@ void Window::BuildControls() {
                              0, 2000, 50, 250, L" ms");
         ctls[i].zeroText = L"Off";
         row({ i }, 0xE916);
-        const int y = add(Kind::Combo, kClockPage, L"TransitionStyle", L"Changing digits", L"Fade into the next one, or roll up like a counter");
-        ctls[y].options = { { L"fade", L"Fade" }, { L"roll", L"Roll" } };
+        const int y = add(Kind::Combo, kClockPage, L"TransitionStyle", L"Changing digits", L"Roll up like a counter, or fade into the next one");
+        ctls[y].options = { { L"roll", L"Roll" }, { L"fade", L"Fade" } };
         row({ y }, 0xE8CB);
     }
 

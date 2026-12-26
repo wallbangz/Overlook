@@ -220,7 +220,7 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
         return ok;
     };
 
-    {   // 1. The minute changes: 14:19 -> 14:20 (the "14:" glides, "19" fades to "20").
+    {   // 1. The minute changes: 14:19 -> 14:20 (the "14:" stays, "19" rolls up to "20").
         Shown a, b;
         Capture cap;
         if (!make(14, 19, darkBg, a) || !make(14, 20, darkBg, b) || !capture(a, b, 0, cap)) return 1;

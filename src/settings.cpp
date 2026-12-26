@@ -339,9 +339,9 @@ L"ScreensaverHiddenMonitors=1\r\n"
 L"\r\n"
 L"; How long the change takes when the time changes, in milliseconds (0 = instant)\r\n"
 L"TransitionMs=500\r\n"
-L"; How the digits that change do it: fade (into each other), or roll (the old one moves up and out,\r\n"
-L"; the new one comes in from below)\r\n"
-L"TransitionStyle=fade\r\n"
+L"; How the digits that change do it: roll (the old one moves up and out, the new one comes in from below),\r\n"
+L"; or fade (into each other). With Windows' Animation effects off they fade.\r\n"
+L"TransitionStyle=roll\r\n"
 L"\r\n"
 L"; 24-hour clock (0 = 12-hour)\r\n"
 L"Hour24=1\r\n"
@@ -731,7 +731,7 @@ const KeyDef kKeys[] = {
     New(L"0.6.0", S(L"WeatherEffectsStyle", &St::weatherEffectsStyle)),   // smooth | paper
     S(L"WeatherEffectsForce", &St::weatherEffectsForce),
     N(L"TransitionMs", &St::transitionMs, 0, 5000),
-    New(L"0.6.0", S(L"TransitionStyle", &St::transitionStyle)),   // fade | roll
+    New(L"0.6.0", S(L"TransitionStyle", &St::transitionStyle)),   // roll | fade
     B(L"Hour24", &St::hour24),
     B(L"LeadingZero", &St::leadingZero),
     B(L"ShowAmPm", &St::showAmPm),
