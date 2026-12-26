@@ -223,10 +223,14 @@ std::wstring TrackText(const std::wstring& raw) {
 std::wstring CleanTrackTitle(const std::wstring& title) {
     auto lower = [](std::wstring s) { for (auto& ch : s) ch = (wchar_t)towlower(ch); return s; };
     auto crowds = [&](const std::wstring& inside) {   // content of a bracketed group
-        static const wchar_t* kStarts[] = { L"feat", L"ft.", L"ft ", L"featuring", L"with ", L"prod", L"from " };
+        // Whole words only: "(Prodigy Remix)", "(Feathers)" and "(Production Mix)" belong to the title.
+        static const wchar_t* kStarts[] = { L"feat", L"ft", L"featuring", L"with ", L"prod", L"produced by", L"from " };
         std::wstring s = lower(inside);
         while (!s.empty() && iswspace(s.front())) s.erase(s.begin());
-        for (const wchar_t* k : kStarts) if (s.rfind(k, 0) == 0) return true;
+        for (const wchar_t* k : kStarts) {
+            const size_t n = wcslen(k);
+            if (s.rfind(k, 0) == 0 && (k[n - 1] == L' ' || n == s.size() || !iswalnum(s[n]))) return true;
+        }
         return s.find(L"remaster") != std::wstring::npos;
     };
     std::wstring t = title;

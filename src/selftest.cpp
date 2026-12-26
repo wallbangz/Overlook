@@ -989,6 +989,20 @@ int RunWeatherTest(const std::wstring& outDirArg) {
                               L"Lights (feat. Guest (Remix))", L"Lights (Live (feat. Guest))",
                               L"[feat. Only]" })
         report += L"    \"" + std::wstring(t) + L"\"  ->  \"" + CleanTrackTitle(t) + L"\"\r\n";
+    bool titlesOk = true;
+    static const struct { const wchar_t *title, *want; } kTitles[] = {
+        { L"One (feat. A)", L"One" }, { L"One (Feat A)", L"One" }, { L"One [ft. A]", L"One" }, { L"One (ft A)", L"One" }, { L"One (featuring A)", L"One" },
+        { L"One (prod. A)", L"One" }, { L"One (prod by A)", L"One" }, { L"One (Produced by A)", L"One" }, { L"One (with A)", L"One" },
+        { L"One [From B]", L"One" }, { L"One (2011 Remaster)", L"One" }, { L"One (Live (feat. A))", L"One (Live)" },
+        { L"One (Prodigy Remix)", L"One (Prodigy Remix)" }, { L"One (Feathers)", L"One (Feathers)" }, { L"One (Production Mix)", L"One (Production Mix)" },
+        { L"One [Without You]", L"One [Without You]" }, { L"(feat. A)", L"(feat. A)" },
+    };
+    for (const auto& t : kTitles)
+        if (const std::wstring got = CleanTrackTitle(t.title); got != t.want) {
+            titlesOk = false;
+            report += L"FAIL  \"" + std::wstring(t.title) + L"\" gives \"" + got + L"\"\r\n";
+        }
+    if (titlesOk) report += L"PASS  credits go, names and versions that only start like one stay\r\n";
     report += L"What the now-playing line says (NowPlayingText):\r\n";
     for (const wchar_t* show : { L"title-artist", L"artist-title", L"title", L"artist", L"" })
         report += L"    \"" + std::wstring(show) + L"\"  ->  \"" + TrackLine(L"Low Tide", L"Field Notes", show) + L"\"\r\n";
@@ -1018,7 +1032,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = linesOk && repliesOk && effectsOk && skyOk && fitOk && trackOk ? 0 : 1;
+    int rc = linesOk && repliesOk && effectsOk && skyOk && fitOk && titlesOk && trackOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {
