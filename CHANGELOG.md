@@ -6,6 +6,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Added
 - **Digits that roll** (Settings › Clock › Changing digits, `TransitionStyle=roll`): when the minute changes, the old digit rolls up out of sight as the new one comes in from below, like on a counter. Without it they fade into each other as before.
+- **Debug page** (Ctrl+Shift+D in Settings): **Fixed time** makes the desktop clocks stand still at a time you type, with the sky and night dimming of that hour and **FAKE TIME** under each clock, and **Play the number change** shows the digits change without waiting for the next minute.
 
 ### Fixed
 - **Now playing** no longer cuts a remix or a word that only starts like a credit: `Firestarter (Prodigy Remix)` and `(Feathers)` keep their full title. Credits such as `(feat. …)`, `(prod. by …)` and now also `(produced by …)` still go.

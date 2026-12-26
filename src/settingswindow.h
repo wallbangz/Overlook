@@ -27,6 +27,7 @@ struct SettingsHost {
     UINT reloadMsg = 0;
     std::vector<SettingsMonitor> (*monitors)() = nullptr;
     void (*checkUpdates)() = nullptr;   // General page: "Check for updates" (the result arrives as a reload)
+    void (*playDigits)(bool allDigits) = nullptr;   // Debug page: plays the clocks' number change, of one digit or of all four
     // Look and Screensaver pages: the clock on mon (screensaver: as the screensaver shows it) at w x h px.
     // Called on the UI thread, never while building controls; false = nothing to show.
     bool (*preview)(HMONITOR mon, bool screensaver, UINT w, UINT h, SettingsPreview& out) = nullptr;

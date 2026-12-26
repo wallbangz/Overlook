@@ -51,7 +51,7 @@ void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p
     if (!pick && wr)
         for (auto& ch : kChoices) if (ch.code == wr->code) pick = &ch;
     p.style = _wcsicmp(s.weatherEffectsStyle.c_str(), L"paper") == 0 ? weatherfx::Style::Paper : weatherfx::Style::Smooth;
-    p.isDay = (!wr || DayAt(*wr, NowUtc())) && !(g_s.debugMode && g_s.debugNight);
+    p.isDay = (!wr || DayAt(*wr, ClockNow())) && !(g_s.debugMode && g_s.debugNight);
     if (pick && pick->kind == K::Sun) {
         if (forced) p.isDay = pick->code == 0;   // the sun or the moon was asked for, whatever the hour
         else if (!s.weatherEffectsSun) pick = nullptr;
@@ -172,7 +172,7 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
         // The moon as it is now, in steps of about a day.
         if (!p.isDay) {
             p.south = have && wr.latitude < 0;
-            p.moon = (float)(std::lround(MoonPhase(NowUtc(), p.south) * 30) % 30 / 30.0);
+            p.moon = (float)(std::lround(MoonPhase(ClockNow(), p.south) * 30) % 30 / 30.0);
         }
     }
     return p;
@@ -249,10 +249,12 @@ std::wstring EffectsReport() {
         wchar_t wind[32] = L"real", amount[32] = L"normal";
         if (g_s.debugWindOn) swprintf_s(wind, L"%+.0f km/h", g_s.debugWind);
         if (g_s.debugDensityOn) swprintf_s(amount, L"%.0f %%", g_s.debugDensity);
+        wchar_t time[16] = L"real";
+        if (const int m = DebugFixedTime(); m >= 0) swprintf_s(time, L"%02d:%02d", m / 60, m % 60);
         swprintf_s(line, L"  effects on every monitor: %s\r\n  simulated weather: %s\r\n  wind: %s\r\n  amount: %s\r\n"
-                         L"  night: %s\r\n  ignore pauses: %s\r\n",
+                         L"  night: %s\r\n  ignore pauses: %s\r\n  time: %s\r\n",
                    g_s.debugEffectsEverywhere ? L"on" : L"off", code, wind, amount, g_s.debugNight ? L"on" : L"off",
-                   g_s.debugIgnorePauses ? L"on" : L"off");
+                   g_s.debugIgnorePauses ? L"on" : L"off", time);
         out += line;
     }
     swprintf_s(line, L"Effects on battery: %s\r\n", g_s.weatherEffectsOnBattery ? L"on" : L"off");

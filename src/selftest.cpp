@@ -448,6 +448,39 @@ bool CheckEffects(std::wstring& report) {
         ok = ok && good;
         report += Fmt(L"    %s  %s: %s\r\n", good ? L"ok  " : L"FAIL", t.what, p.isDay ? L"day" : L"night");
     }
+    // The debug menu's fixed time: the sky of that hour, with the sun up from 07:00 to 19:00 here.
+    struct Fixed { const wchar_t* time; bool on; int shown; bool asDay; };   // shown: minutes after midnight, -1 = the real time
+    static const Fixed kFixed[] = { { L"03:00", true, 180, false }, { L"12:30", true, 750, true }, { L"23:59", true, 1439, false },
+                                    { L"25:00", true, -1, false }, { L"12:30", false, -1, false } };
+    {
+        const Settings kept = app::g_s;
+        auto fix = [](const wchar_t* time, bool on) {
+            app::g_s.debugMode = on;
+            app::g_s.debugTimeOn = true;
+            app::g_s.debugTime = time;
+        };
+        WeatherReading wr;
+        wr.valid = true; wr.code = 0;
+        fix(L"07:00", true);
+        wr.sunUtc[0] = app::ClockNow();
+        fix(L"19:00", true);
+        wr.sunUtc[1] = app::ClockNow();
+        for (const Fixed& f : kFixed) {
+            fix(f.time, f.on);
+            Settings s;
+            s.weatherEffects = s.weatherEffectsSun = true;
+            weatherfx::Params p;
+            app::FxKindFor(s, &wr, p);
+            SYSTEMTIME t;
+            const ULONGLONG before = NowUtc(), now = app::ClockNow(&t);
+            const bool good = f.shown >= 0 ? t.wHour * 60 + t.wMinute == f.shown && p.isDay == f.asDay
+                                           : now >= before && now - before < 600000000;   // (the real time: just now)
+            ok = ok && good;
+            report += Fmt(L"    %s  fixed time %s%s: %02d:%02d, %s\r\n", good ? L"ok  " : L"FAIL", f.time, f.on ? L"" : L", debug mode off",
+                          t.wHour, t.wMinute, p.isDay ? L"day" : L"night");
+        }
+        app::g_s = kept;
+    }
     // The moon on days of a known phase, UTC.
     struct Moon { WORD year, month, day, hour; double phase; };
     static const Moon kMoons[] = { { 2024, 4, 8, 18, 0 }, { 2025, 3, 14, 7, 0.5 }, { 2025, 9, 7, 18, 0.5 }, { 2026, 8, 12, 18, 0 } };   // (eclipses)

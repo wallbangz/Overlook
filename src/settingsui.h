@@ -45,7 +45,8 @@ enum Action { kNone, kUndo, kOpenIni, kAppsDefault, kScope, kUrl, kOpenFolder, k
               kFileNote,                                             // the strip saying that Overlook.ini can't be read or saved
               kRestore, kRestoreNote, kRestoreYes, kRestoreNo,      // General: Restore default settings, its line, and the two answers
               kProfile, kProfileName, kNewProfile, kDeleteProfile,   // General: the profile in use, its name, and the two buttons
-              kAllSeen };                                            // the title row's "Mark all as seen", for the new settings
+              kAllSeen,                                              // the title row's "Mark all as seen", for the new settings
+              kPlayOne, kPlayAll };                                  // Debug page: play the number change
 
 struct Option { std::wstring value, label; };
 

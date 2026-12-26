@@ -92,7 +92,7 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     if (!asDesktop) s.position = L"top";   // the centred layout
     const bool corner = PlaceOf(s).corner;
     SYSTEMTIME t; GetLocalTime(&t);
-    if (s.nightDim && IsNight(t, s)) s.opacity = s.nightOpacity;
+    if (s.nightDim && IsNight(t, NowUtc(), s)) s.opacity = s.nightOpacity;
     tx.date = FormatDate(t, s);
     tx.time = FormatTime(t, s);
     WeatherReading wr;

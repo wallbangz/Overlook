@@ -28,7 +28,7 @@ const UINT kSaverFadeMs = 600;   // its windows fade in over the desktop
 
 // On the controller window (g_ctl).
 enum : UINT_PTR { TIMER_MINUTE = 1, TIMER_RELOAD, TIMER_REFRESH, TIMER_ATTACH, TIMER_HEALTH, TIMER_WALLPAPER,
-                  TIMER_WEATHER, TIMER_MEDIA, TIMER_COVER, TIMER_UPDATE, TIMER_FORCED };
+                  TIMER_WEATHER, TIMER_MEDIA, TIMER_COVER, TIMER_UPDATE, TIMER_FORCED, TIMER_PLAY };
 enum : UINT { WM_APP_TRAY = WM_APP + 1, WM_APP_RELOAD, WM_APP_REATTACH, WM_APP_WEATHER, WM_APP_MEDIA, WM_APP_SETTINGS,
               WM_APP_UPDATE, WM_APP_COVER, WM_APP_WALLPAPER, WM_APP_PAINTED };
 
@@ -110,6 +110,9 @@ bool Paused();                // every display off, or the session locked: nothi
 bool AnyAnimating();          // a clock's transition is running
 void TrimMemory();            // hand the working set's pages back (idle until the next frame)
 bool DebugSimulating();       // the debug menu's Simulate weather is on
+int DebugFixedTime();         // the debug menu's Fixed time, minutes after midnight; -1 = off
+// Now as the desktop clocks show it, UTC FILETIME ticks (and local): with the debug menu's Fixed time, that time today.
+ULONGLONG ClockNow(SYSTEMTIME* local = nullptr);
 std::wstring WindowsVersion();   // "major.minor.build.UBR", as winver shows it
 
 // fxwatch.cpp: the weather effects, and pausing them when nobody would see them.
@@ -131,7 +134,7 @@ bool StartTransition(Clock& c, const Shown& from);
 void StopAnimation(Clock& c);
 bool ShowSingle(const Clock& c);   // c.cur, on its own (no transition)
 double FadeMs(const Settings& s);   // the transitions' length now
-bool IsNight(const SYSTEMTIME& now, const Settings& s);   // inside the NightStart..NightEnd span
+bool IsNight(const SYSTEMTIME& now, ULONGLONG nowUtc, const Settings& s);   // the same moment, local and UTC: after sunset, or in the NightStart..NightEnd span
 std::wstring MediaText(const Settings& s, bool* paused);   // the now-playing line ("" = none)
 // The desktop clock's frame for settings `s0` on `mon`, laid out, placed and coloured, not yet drawn.
 bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, int& darkState, Shown& f, FrameText& tx);

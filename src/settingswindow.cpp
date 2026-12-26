@@ -128,6 +128,14 @@ std::wstring NormalColor(std::wstring s) {
     return L"#" + s;
 }
 
+// "9:59" -> "09:59"; "" if it isn't a time.
+std::wstring NormalTime(const std::wstring& s) {
+    const int m = ParseHm(Trim(s));
+    wchar_t hm[8] = L"";
+    if (m >= 0) swprintf_s(hm, L"%02d:%02d", m / 60, m % 60);
+    return hm;
+}
+
 COLORREF ParseColor(const std::wstring& v, COLORREF def) {
     const std::wstring n = NormalColor(v);
     if (n.empty()) return def;
@@ -757,18 +765,40 @@ void Window::BuildControls() {
     linkCard(kAboutPage, L"Font", L"Inter Display by Rasmus Andersson, SIL Open Font License 1.1", 0xE8D2, L"https://rsms.me/inter/");
     footer(kAboutPage);   // the reference for every setting: on About only, not under every page
 
-    // Debug (kDebugPage): hidden test settings for the weather effects. Every key is app-wide and
+    // Debug (kDebugPage): hidden test settings for the clock and the weather effects. Every key is app-wide and
     // only read while DebugMode=1, so leftovers do nothing once debug mode is off.
     {
         const int d = kDebugPage;
-        note(d, L"Test settings for the weather effects, on every monitor whose weather effects are on. They stay in "
-                L"Overlook.ini but do nothing once debug mode is off.", kStatic);
+        note(d, L"Test settings for the clock and its weather effects. They stay in Overlook.ini but do nothing once "
+                L"debug mode is off.", kStatic);
         auto toggle = [&](const wchar_t* key, const wchar_t* label, const wchar_t* desc, wchar_t icon) {
             const int i = add(Kind::Toggle, d, key, label, desc);
             row({ i }, icon);
             return i;
         };
         toggle(L"DebugMode", L"Debug mode", L"Ctrl+Shift+D anywhere in this window turns it on or off", 0xEBE8);
+        header(d, L"Clock");
+        {
+            const int on = add(Kind::Toggle, d, L"DebugTimeOn", L"Fixed time",
+                               L"The desktop clocks stand still at the time below, with the sky and night dimming of that hour");
+            expander(d, { on }, 0xE121, L"");
+            const int t = add(Kind::Edit, d, L"DebugTime", L"Time", L"24-hour, such as 09:59");
+            ctls[t].boxWidth = 104;
+            ctls[t].dependsOn = L"DebugTimeOn";
+            row({ t });
+            endExp();
+            Item it;
+            const int l = add(Kind::Link, -3, L"", L"Play the number change",
+                              L"The last digit, or 09:59 to 10:00, with the transition set on the Clock page", L"");   // the row's label
+            ctls[l].visible = false;
+            const int one = add(Kind::Button, d, L"", L"One digit", L"", L"");
+            ctls[one].action = kPlayOne;
+            const int all = add(Kind::Button, d, L"", L"All four", L"", L"");
+            ctls[all].action = kPlayAll;
+            it.ctls = { l, one, all };
+            it.icon = 0xE768;
+            place(d, it);
+        }
         header(d, L"Effects");
         toggle(L"DebugEffectsEverywhere", L"Effects on every monitor", L"Treats Weather effects as on for every clock", 0xE7F4);
         const int w = add(Kind::Combo, d, L"DebugWeatherCode", L"Simulate weather",
@@ -1906,7 +1936,7 @@ std::wstring Window::UiaName(int i) const {
     if (c.kind == Kind::Link || c.kind == Kind::Button) {   // a button in a row whose label isn't shown on its own
         const int rl = RowLabelFor(i);
         if (rl >= 0 && c.action == kCopyDigest) return c.label == L"Copied" ? c.label : c.label + L" " + ctls[rl].label;
-        if (rl >= 0 && c.action == kOpenFolder) return c.label + L": " + ctls[rl].label;
+        if (rl >= 0 && (c.action == kOpenFolder || c.action == kPlayOne || c.action == kPlayAll)) return c.label + L": " + ctls[rl].label;
     }
     return c.label;
 }
@@ -2223,6 +2253,7 @@ bool Window::UiaSetValue(int i, const std::wstring& v) {
         if (editing_ == i) EndEdit(false);
         std::wstring s = Trim(v);
         if (c.key == L"Color") { s = NormalColor(s); if (s.empty()) return false; }
+        if (c.key == L"DebugTime") { s = NormalTime(s); if (s.empty()) return false; }
         if (s == c.value) return true;
         Write(i, s);
         return true;
@@ -3658,6 +3689,7 @@ void Window::Activate(int i) {
         }
         else if (c.action == kCopyReport || c.action == kCopyDigest) CopyReport(i);
         else if (c.action == kUseSaver) UseAsScreensaver(i);
+        else if (c.action == kPlayOne || c.action == kPlayAll) { if (host_.playDigits) host_.playDigits(c.action == kPlayAll); }
         else if (c.action == kRestore) SetExpanded(c.exp, !IsExpanded(c.exp));
         else if (c.action == kNewProfile) AddProfile();
         else if (c.action == kDeleteProfile) DeleteProfile();
@@ -3921,7 +3953,12 @@ void Window::EndEdit(bool commit) {
             v = NormalColor(v);
             if (v.empty()) MessageBeep(MB_ICONWARNING);
         }
-        if (!(ctls[i].key == L"Color" && v.empty()) && v != ctls[i].value) Write(i, v);
+        if (ctls[i].key == L"DebugTime") {
+            v = NormalTime(v);
+            if (v.empty()) MessageBeep(MB_ICONWARNING);
+        }
+        const bool refused = v.empty() && (ctls[i].key == L"Color" || ctls[i].key == L"DebugTime");
+        if (!refused && v != ctls[i].value) Write(i, v);
     }
     LoadValues();
     NotifyFocus();
@@ -4749,6 +4786,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"weather-line", 2, false, false, false, -1, kSubWeatherLine, false },
         { L"weather-effects-forced", 2, false, false, false, -1, kSubWeatherEffects, false },
         { L"debug-forced", 7, false, true, false, -1, -1, false },
+        { L"debug-time", 7, false, true, false, -1, -1, false },
         { L"clock-unread", 0, false, false, false, -1, -1, false },   // the Overlook.ini note, alone and above the debug strip
         { L"debug-notsaved", 7, false, true, false, -1, -1, false },
         { L"weather-collapsed", 2, false, false, false, 0, -1, false },
@@ -4781,6 +4819,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         d.Set(L"Clock", L"WeatherEffects", L"1");
         d.Set(L"Clock", L"NowPlaying", L"1");
         if (job.debug) d.Set(L"Clock", L"DebugMode", L"1");
+        if (wcsstr(job.name, L"-time")) d.Set(L"Clock", L"DebugTimeOn", L"1");
         if (wcsstr(job.name, L"-forced")) d.Set(L"Clock", L"WeatherEffectsForce", L"thunder");   // the caution notes
         d.Set(L"Monitor 2", L"Hour24", L"0");
         d.Set(L"Monitor 2", L"Opacity", L"60");

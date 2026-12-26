@@ -116,18 +116,11 @@ std::wstring FormatDate(const SYSTEMTIME& t, const Settings& s) {
 
 int g_weatherFailures;
 
-// "HH:MM" -> minutes after midnight, or -1.
-int ParseHm(const std::wstring& v) {
-    int h = 0, m = 0;
-    if (swscanf_s(v.c_str(), L"%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return -1;
-    return h * 60 + m;
-}
-
 // Between sunset and sunrise at the weather location (or NightStart..NightEnd without sun times).
-bool IsNight(const SYSTEMTIME& now, const Settings& s) {
+bool IsNight(const SYSTEMTIME& now, ULONGLONG nowUtc, const Settings& s) {
     WeatherReading w;
     bool night = false;
-    if (!g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, w) && SunNight(w, NowUtc(), night)) return night;
+    if (!g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, w) && SunNight(w, nowUtc, night)) return night;
     const int m = now.wHour * 60 + now.wMinute;
     const int a = ParseHm(s.nightStart), b = ParseHm(s.nightEnd);
     if (a < 0 || b < 0 || a == b) return false;
@@ -833,6 +826,28 @@ double LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout
 // The debug menu's Simulate weather is set (debug mode only): it wins over WeatherEffectsForce.
 bool DebugSimulating() { return g_s.debugMode && g_s.debugWeatherCode >= 0; }
 
+// The debug menu's Fixed time. Everything that is real goes on by the real clock: the timers, fetching the
+// weather, how old a reading is, the screensaver.
+int DebugFixedTime() { return g_s.debugMode && g_s.debugTimeOn ? ParseHm(g_s.debugTime) : -1; }
+
+ULONGLONG ClockNow(SYSTEMTIME* local) {
+    SYSTEMTIME t; GetLocalTime(&t);
+    ULONGLONG utc = NowUtc();
+    if (const int m = DebugFixedTime(); m >= 0) {
+        utc += (LONGLONG)(m - (t.wHour * 60 + t.wMinute)) * 60 * 10000000;
+        t.wHour = (WORD)(m / 60);
+        t.wMinute = (WORD)(m % 60);
+    }
+    if (local) *local = t;
+    return utc;
+}
+
+// The debug menu's Play the number change: the digits show one time, go over to the next as they do when the
+// minute changes, and come back to the time the clock shows. Only the digits: the rest stays as it is.
+int g_playShown = -1;    // the time they show meanwhile, minutes after midnight; -1 = nothing plays
+int g_playNext = -1;     // the time they go over to; -1 = back to the clock's
+const UINT kPlayHoldMs = 700;   // each time stands still this long
+
 // The display name of the effect WeatherEffectsForce shows on a clock with these settings (as
 // the settings window lists it), or nullptr: not forced, effects off, or the debug menu's
 // simulated weather wins.
@@ -898,6 +913,7 @@ void ShowDebugBadge(const Clock& c) {
     const wchar_t* forced = ForcedEffectName(c.s);
     const bool note = ForcedNoteShows(c, forced);
     std::wstring text = g_s.debugMode ? L"DEBUG MODE" : L"";
+    if (DebugFixedTime() >= 0) text += L"  ·  FAKE TIME";
     if (forced && (g_s.debugMode || note)) {
         std::wstring name = forced;
         for (auto& ch : name) ch = towupper(ch);
@@ -914,16 +930,22 @@ void ShowDebugBadge(const Clock& c) {
 // it). darkState: the auto-contrast choice so far (the hysteresis), updated.
 bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, int& darkState, Shown& f, FrameText& tx) {
     Settings s = s0;   // copy: the night opacity applies to this frame only
-    SYSTEMTIME t; GetLocalTime(&t);
+    SYSTEMTIME t;
+    const ULONGLONG now = ClockNow(&t);
 
-    tx.night = s.nightDim && IsNight(t, s);
+    tx.night = s.nightDim && IsNight(t, now, s);
     if (tx.night) s.opacity = s.nightOpacity;
     tx.date = FormatDate(t, s);
+    if (g_playShown >= 0) { t.wHour = (WORD)(g_playShown / 60); t.wMinute = (WORD)(g_playShown % 60); }
     tx.time = FormatTime(t, s);
     WeatherReading wr;
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
+    if (haveWeather && DebugFixedTime() >= 0) {   // as old as it really is, not as the fixed time makes it
+        const ULONGLONG at = ((ULONGLONG(wr.fetchedUtc.dwHighDateTime) << 32) | wr.fetchedUtc.dwLowDateTime) + (now - NowUtc());
+        wr.fetchedUtc = { (DWORD)at, (DWORD)(at >> 32) };
+    }
     tx.media = MediaText(s, &tx.mediaPaused);
-    if (!PrepareFitted(g_r, s, mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
+    if (!PrepareFitted(g_r, s, mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, now, g_s.weatherFahrenheit,
                        f.lay, &tx.weather, nullptr, tx.media, RoomFor(mon, s, s.horizontalOffset))) {
         Log(L"layout failed");
         return false;
@@ -1008,6 +1030,27 @@ void RenderAll(bool animate = false) {
     UpdateEffects();
     if (!AnyAnimating()) TrimMemory();   // idle until the next minute: hand the pages back
     SettingsWindowPreviewDirty();   // (the settings window's preview shows these frames)
+}
+
+// The debug page's buttons. allDigits: 09:59 -> 10:00, else a change of the last digit alone, to the time shown now
+// (or from it, when its last digit is a 0: the minute before has another ten).
+void PlayDigits(bool allDigits) {
+    if (g_clocks.empty() || Paused()) return;
+    SYSTEMTIME t;
+    ClockNow(&t);
+    const int now = t.wHour * 60 + t.wMinute;
+    g_playShown = allDigits ? 9 * 60 + 59 : now % 10 ? now - 1 : now;
+    g_playNext = g_playShown + 1;
+    RenderAll();
+    SetTimer(g_ctl, TIMER_PLAY, kPlayHoldMs, nullptr);
+}
+
+void PlayDigitsStep() {
+    g_playShown = g_playNext;
+    g_playNext = -1;
+    if (g_playShown < 0) KillTimer(g_ctl, TIMER_PLAY);
+    else SetTimer(g_ctl, TIMER_PLAY, (UINT)MaxClockSetting(&Settings::transitionMs) + kPlayHoldMs, nullptr);
+    RenderAll(true);
 }
 
 void DestroyClocks() {
@@ -1203,6 +1246,7 @@ bool ApplySettings() {   // false: the file can't be read now, and nothing chang
     g_logPrivate = g_s.logPrivate;
     if (g_s.log && !old.log) LogHeader();   // logging just switched on: say what this is running on
     if (g_s.debugMode != old.debugMode) Log(L"debug mode %s", g_s.debugMode ? L"on" : L"off");
+    if (const int m = DebugFixedTime(); m >= 0) Log(L"debug: the time is fixed at %02d:%02d", m / 60, m % 60);
     g_iniTime = IniWriteTime();
     if (g_s.startWithWindows != IsAutostartEnabled()) SetAutostart(g_s.startWithWindows);
     if (g_s.trayIcon != old.trayIcon) UpdateTray();   // (its look follows DPI and theme, handled where they change)
@@ -1287,6 +1331,9 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(hwnd, TIMER_FORCED);
             for (auto& c : g_clocks) ShowDebugBadge(*c);
             break;
+        case TIMER_PLAY:
+            PlayDigitsStep();
+            break;
         case TIMER_WEATHER:
             if (Paused()) {   // fetched when the displays come back; the timer is re-armed then
                 g_weatherDue = true;
@@ -1356,6 +1403,7 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         host.reloadMsg = WM_APP_RELOAD;
         host.monitors = SettingsMonitors;
         host.checkUpdates = CheckUpdatesNow;
+        host.playDigits = PlayDigits;
         host.preview = PreviewForSettings;
         host.previewDone = PreviewRelease;
         OpenSettingsWindow(g_inst, host);
