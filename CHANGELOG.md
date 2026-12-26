@@ -9,7 +9,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **Debug page** (Ctrl+Shift+D in Settings): **Fixed time** makes the desktop clocks stand still at a time you type, with the sky and night dimming of that hour and **FAKE TIME** under each clock, and **Play the number change** shows the digits change without waiting for the next minute. **Full weather line** fills the line with made-up weather and every extra, marked **FAKE WEATHER**, and **Moon phase** shows any phase of the moon.
 
 ### Changed
-- **The weather beside a corner clock lines up in columns** (`Position`): the high stands under the temperature and the low under what comes next, such as the sunset, with the arrows under the icons and the numbers under each other. Before, each of the two lines had its own spacing.
+- **The weather beside a corner clock lines up in columns** (`Position`): the high stands under the temperature and the low under what comes next, such as the sunset, with the arrows under the icons and the numbers under each other. In a right corner a temperature with nothing after it stands over the low, next to the time. Before, each of the two lines had its own spacing.
 
 ### Fixed
 - **Now playing** no longer cuts a remix or a word that only starts like a credit: `Firestarter (Prodigy Remix)` and `(Feathers)` keep their full title. Credits such as `(feat. …)`, `(prod. by …)` and now also `(produced by …)` still go.

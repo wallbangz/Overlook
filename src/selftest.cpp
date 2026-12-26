@@ -733,7 +733,8 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
 // The same for the other places (Position). In a corner:
 //  - the lines' ink ends at the margin, and that of the two weather lines, together, at one distance from the time's:
 //    within kTol px, and for the distance as much again;
-//  - the two weather lines share two columns: number under number, and the arrows under the icons' middles;
+//  - the two weather lines share two columns: number under number, and the arrows under the icons' middles. A
+//    temperature alone on its line is in the column beside the time;
 //  - the time and the weather stay where they are whatever comes and goes, also at another minute; a digit whose ink
 //    is not as wide as a 0's may then end a little off the margin or the distance, on the right of the time;
 //  - the lines keep their places at every scaling: kRows px, as above;
@@ -830,8 +831,8 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                     if (gap > 2 * kTol + (side ? 0 : in * k) || gap < -2 * kTol - (side ? 0 : out * k)) fail(name + Fmt(L": the weather is %+.2f px off its distance from the time", gap));
                     for (int col = 0; col < (look.sun ? 2 : 1); ++col) {
                         float icon[2]{}, number[2]{};
-                        if (!column(f.weather.Get(), f.weatherText, f.weatherOrigin.x, col, icon[0], number[0]) ||
-                            !column(f.highLow.Get(), f.highLowText, f.highLowOrigin.x, col, icon[1], number[1])) { fail(name + Fmt(L": no column %d", col + 1)); continue; }
+                        if (!column(f.weather.Get(), f.weatherText, f.weatherOrigin.x, col, icon[0], number[0]) ||   // (its first is the second if it is alone on the right)
+                            !column(f.highLow.Get(), f.highLowText, f.highLowOrigin.x, side && !look.sun ? 1 : col, icon[1], number[1])) { fail(name + Fmt(L": no column %d", col + 1)); continue; }
                         if (std::fabs(number[1] - number[0]) * k > 0.1f || std::fabs(icon[1] - icon[0]) * k > kTol)
                             fail(name + Fmt(L": column %d is out of line, %+.2f px (arrow %+.2f)", col + 1, (number[1] - number[0]) * k, (icon[1] - icon[0]) * k));
                     }

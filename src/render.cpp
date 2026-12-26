@@ -481,7 +481,7 @@ void ClockRenderer::AlignWeather(FrameLayout& f, float (&inset)[2]) {
     const float k = f.dpi / 96.f;
     // A column: an icon or an arrow and, after a gap, its number; or only text ("feels 9°"), from the column's left edge.
     struct Cell { UINT32 first = 0; float icon = 0, gap = 0, text = 0, after = 0; };   // widths, DIPs; after: the gap to the next column
-    struct Row { IDWriteTextLayout* layout; const std::wstring& text; Cell cell[2]; int cells = 0; };
+    struct Row { IDWriteTextLayout* layout; const std::wstring& text; Cell cell[2]; int cells = 0, column = 0; };   // column: the first one it has something in
     Row rows[2] = { { f.weather.Get(), f.weatherText }, { f.highLow.Get(), f.highLowText } };
     auto xOf = [](IDWriteTextLayout* layout, size_t pos) {
         FLOAT x = 0, y = 0;
@@ -507,6 +507,8 @@ void ClockRenderer::AlignWeather(FrameLayout& f, float (&inset)[2]) {
             at = end + kGap;
         }
     }
+    // With nothing due after it, the temperature stands over the low when that is the one beside the time.
+    if (f.place.right && rows[0].cells == 1 && rows[1].cells == 2) rows[0].column = 1;
     // Widens a gap: an empty box takes the place of its last space.
     auto widen = [&](const Row& r, UINT32 pos, float by) {
         if (by <= 0) return;
@@ -519,14 +521,15 @@ void ClockRenderer::AlignWeather(FrameLayout& f, float (&inset)[2]) {
     float left = 0, ends[2]{};   // this column's left edge, and where each line has got to
     for (int col = 0; col < 2; ++col) {
         float icons = 0, next = 0;
-        for (const Row& r : rows) if (col < r.cells) icons = std::max(icons, r.cell[col].icon);
+        auto cellOf = [col](const Row& r) { return col >= r.column && col - r.column < r.cells ? &r.cell[col - r.column] : nullptr; };
+        for (const Row& r : rows) if (const Cell* c = cellOf(r)) icons = std::max(icons, c->icon);
         for (int i = 0; i < 2; ++i) {
-            Row& r = rows[i];
-            if (col >= r.cells) continue;
-            const Cell& c = r.cell[col];
+            const Row& r = rows[i];
+            if (!cellOf(r)) continue;
+            const Cell& c = *cellOf(r);
             // An arrow is narrower than an icon: it stands under the icon's middle, on a whole pixel.
             const float in = c.icon > 0 ? std::round((icons - c.icon) / 2.f * k) / k : 0.f;
-            if (col == 0) inset[i] = in;
+            if (col == r.column) inset[i] = left + in;
             else widen(r, c.first - 1, left + in - ends[i]);
             if (c.icon > 0) widen(r, c.first + 1, icons - c.icon - in);
             ends[i] = left + (c.icon > 0 ? icons + c.gap : 0.f) + c.text + c.after;
@@ -1658,8 +1661,9 @@ bool ClockRenderer::LineInk(const FrameLayout& f, Line line, float originX, UINT
     const std::wstring& text = line == kDateLine ? f.dateText : line == kTimeLine ? f.timeText
                              : line == kWeatherLine ? f.weatherText : line == kHighLowLine ? f.highLowText : f.mediaText;
     std::wstring key = std::to_wstring((int)line) + L"|" + std::to_wstring(timeMask) + L"|" + f.styleKey + L"|" + text;
-    if (line == kWeatherLine) key += L"\n" + f.highLowText;   // (in a corner the two share their columns' widths)
+    if (line == kWeatherLine) key += L"\n" + f.highLowText;   // (in a corner the two share their columns, which the side decides too)
     if (line == kHighLowLine) key += L"\n" + f.weatherText;
+    if (!f.highLowText.empty()) key += f.place.right ? L"\nright" : L"\nleft";
     auto it = std::find_if(lineCache_.begin(), lineCache_.end(), [&](const LineSpan& e) { return e.key == key; });
     if (it == lineCache_.end()) {
         float off = 0, width = 0;
