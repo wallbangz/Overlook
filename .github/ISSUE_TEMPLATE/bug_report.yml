@@ -64,6 +64,6 @@ body:
     id: log
     attributes:
       label: Log
-      description: Optional. Set `Log=1` in `Overlook.ini`, reproduce the problem, then attach `Overlook.log`. Read it first, because it lists your wallpaper file names and track titles.
+      description: Optional. Set `Log=1` in `Overlook.ini`, reproduce the problem, then attach `Overlook.log`. Place names, wallpaper names and track titles in it are masked unless `LogPrivate=1` is set, but read it first all the same.
     validations:
       required: false

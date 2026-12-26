@@ -98,7 +98,7 @@ Overlook has only been tested on a few setups so far, so reports from yours are 
 - **Something looks wrong?** [Open an issue](../../issues/new) with a screenshot, your Windows version and your display scaling. For problems that come and go, turn on **Diagnostic log** under Settings › General and attach `Overlook.log`; place names, wallpaper names and track titles in it are masked. For weather effects, press **Ctrl+Shift+D** in the settings window and use **Copy report** on the Debug page.
 - **Missing something?** Feature requests are welcome too, from small tweaks to new lines of information.
 - **Found a security problem?** Please report it privately: [SECURITY.md](SECURITY.md) says how.
-- **Want to help?** Pull requests are welcome. For bigger changes, open an issue first so we can agree on the approach.
+- **Want to help?** Pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how. For bigger changes, open an issue first so we can agree on the approach.
 
 ## How it works
 
@@ -112,7 +112,7 @@ More detail: [docs/DETAILS.md](docs/DETAILS.md).
 
 ## Build
 
-Run `build.cmd`. It needs Visual Studio 2022 or later (any edition, or the Build Tools) with **Desktop development with C++**, and finds it by itself. The output is `bin\Overlook.exe`. GitHub Actions builds and self-tests every pull request and every push to `main`, and attaches a zip to each release.
+Run `build.cmd`. It needs Visual Studio 2022 or later (any edition, or the Build Tools) with **Desktop development with C++** and a Windows 11 SDK, and finds it by itself from a plain Command Prompt. The output is `bin\Overlook.exe`. GitHub Actions builds and self-tests every pull request and every push to `main`, and attaches a zip to each release.
 
 ## Credits and licence
 

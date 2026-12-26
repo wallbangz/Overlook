@@ -4,6 +4,12 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Fixed
+- **Now playing** no longer cuts a remix or a word that only starts like a credit: `Firestarter (Prodigy Remix)` and `(Feathers)` keep their full title. Credits such as `(feat. …)`, `(prod. by …)` and now also `(produced by …)` still go.
+- **The diagnostic log gives away less.** Hidden names are now only numbered (`<private 2>`). Before, each showed its length and a short code, which could be enough to guess a city. If you posted a log from an earlier version and mind that, remove it there.
+- A server that answers very slowly can no longer keep the weather or the update check waiting for hours: they give up after about a minute and try again later.
+- Assistive tools can't open a list that is switched off, or set a slider to something that isn't a number.
+
 ## [0.6.0-beta.1] - 2026-12-25
 
 A beta of 0.6.0. Your settings from 0.5.1 carry over; some are on another page than before.
