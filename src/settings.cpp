@@ -10,6 +10,8 @@
 #include <cstdarg>
 #include <cwchar>
 #include <cwctype>
+#include <map>
+#include <mutex>
 #include <vector>
 
 bool g_logEnabled = false;
@@ -159,17 +161,22 @@ void Log(const wchar_t* fmt, ...) {
     CloseHandle(h);
 }
 
+// Names are numbered in the order they come up. Nothing in the log is worked out from the name itself: a short hash
+// and its length told most of the world's cities apart, so trying them all gave the name away.
 static std::wstring Mask(const std::wstring& s, const wchar_t* what, const std::wstring& ext) {
-    unsigned h = 2166136261u;   // FNV-1a, folded to 16 bits: enough to tell names apart in one log
-    for (wchar_t c : s) { h ^= (unsigned)c; h *= 16777619u; }
-    wchar_t buf[96];
-    swprintf_s(buf, L"<%s%s%zu chars #%04X%s%s>", what ? what : L"", what ? L" " : L"", s.size(),
-               (h ^ (h >> 16)) & 0xFFFF, ext.empty() ? L"" : L" ", ext.c_str());
-    return buf;
+    if (!g_logEnabled) return {};   // (nothing is written, so nothing to remember)
+    static std::mutex mu;
+    static auto& seen = *new std::map<std::wstring, size_t>;   // never freed: a thread may still log while the app ends
+    size_t n;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        n = seen.try_emplace(s, seen.size() + 1).first->second;
+    }
+    return std::wstring(L"<") + what + L" " + std::to_wstring(n) + (ext.empty() ? L"" : L" ") + ext + L">";
 }
 
 std::wstring Private(const std::wstring& s) {
-    return g_logPrivate || s.empty() ? s : Mask(s, nullptr, {});
+    return g_logPrivate || s.empty() ? s : Mask(s, L"private", {});
 }
 
 std::wstring PrivatePath(const std::wstring& path, const wchar_t* what) {
@@ -182,7 +189,7 @@ std::wstring PrivatePath(const std::wstring& path, const wchar_t* what) {
 std::wstring PrivateIn(const std::wstring& text, const std::wstring& secret) {
     if (g_logPrivate || secret.empty()) return text;
     std::wstring out = text;
-    const std::wstring masked = Mask(secret, nullptr, {});
+    const std::wstring masked = Mask(secret, L"private", {});
     for (size_t at = out.find(secret); at != std::wstring::npos; at = out.find(secret, at + masked.size()))
         out.replace(at, secret.size(), masked);
     return out;

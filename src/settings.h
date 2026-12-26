@@ -229,10 +229,10 @@ void Log(const wchar_t* fmt, ...);
 extern bool g_logEnabled;
 extern bool g_logPrivate;   // LogPrivate: Private() and friends pass text through unmasked
 
-// For the log: s itself with LogPrivate=1, otherwise "<12 chars #3F2A>" (its length and a short
-// stable hash, so the same name can still be followed through a log without being readable).
+// For the log: s itself with LogPrivate=1, otherwise "<private 3>": the same name keeps its number until the
+// app ends, so it can still be followed through a log without being readable.
 std::wstring Private(const std::wstring& s);
-// A file path the same way, keeping the extension: "<wallpaper 23 chars #1A2B .jpg>".
+// A file path the same way, keeping the extension: "<wallpaper 4 .jpg>".
 std::wstring PrivatePath(const std::wstring& path, const wchar_t* what);
 // text with every occurrence of secret masked (e.g. the city inside an error message).
 std::wstring PrivateIn(const std::wstring& text, const std::wstring& secret);
