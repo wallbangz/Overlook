@@ -26,15 +26,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $failed = 0
           $tags = gh release list --limit 100 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { throw "The releases can't be listed" }
           foreach ($tag in $tags) {
             .github/scripts/changelog-section.ps1 -Version $tag -Out notes.md 2>$null
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path notes.md)) { "No CHANGELOG section for $tag"; continue }
-            $prev = gh release view $tag --json body --jq '.body'
-            # Keep GitHub's "Full Changelog" link at the end.
-            $link = ($prev -split "`n" | Where-Object { $_ -match '^\*\*Full Changelog\*\*' }) -join "`n"
-            if ($link) { Add-Content notes.md "`n$link" }
+            $prev = @((gh release view $tag --json body --jq '.body') -split "`r?`n")
+            if ($LASTEXITCODE -ne 0) { "::error::$tag can't be read; left as it is"; $failed++; Remove-Item notes.md; continue }
+            # Keep what GitHub wrote after them: "What's Changed", the contributors and the "Full Changelog" link.
+            # (The changelog's own headings inside a section are ###.)
+            for ($i = 0; $i -lt $prev.Count; $i++) {
+              if ($prev[$i] -match "^(## (What's Changed|New Contributors)|\*\*Full Changelog\*\*)") {
+                Add-Content notes.md ("`n`n" + ($prev[$i..($prev.Count - 1)] -join "`n").TrimEnd())
+                break
+              }
+            }
             gh release edit $tag --notes-file notes.md
-            "Updated $tag"
+            if ($LASTEXITCODE -eq 0) { "Updated $tag" } else { "::error::$tag wasn't updated"; $failed++ }
             Remove-Item notes.md
           }
+          if ($failed) { throw "$failed release(s) not updated" }
+          exit 0   # (not the code of the last tag without a section)
