@@ -1,5 +1,6 @@
 // The command-line tools: --preview and --demo, PNGs drawn with the clock's own renderer.
 #include "app.h"
+#include "roll.h"
 #include "color.h"
 #include "icons.h"
 #include "weather.h"
@@ -190,10 +191,21 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
         Parts parts;
         const double e = smooth(std::clamp(u, 0.0, 1.0));
         for (const auto& l : cap.layers) {
+            const float x = (float)(l.x0 + (l.x1 - l.x0) * e), y = (float)(l.y0 + (l.y1 - l.y0) * e);
+            if (l.kind == ClockRenderer::AnimLayer::Roll) {
+                const double r = (u - l.begin) / l.length;
+                const float gx = x - l.x1, gy = y - l.y1, pitch = roll::Pitch(l.top, l.bottom), up = (float)(pitch * roll::Move(r));
+                for (const roll::Band& b : roll::Bands(l.top, l.bottom)) {
+                    parts.push_back({ l.old, { l.oldX - (l.x0 - l.x1) + gx, l.oldY - (l.y0 - l.y1) + gy - up },
+                                      (float)roll::SeenLeaving(b.seen, r), b.top + gy, b.bottom + gy });
+                    parts.push_back({ l.bmp, { l.x1 + gx, l.y1 + gy + pitch - up }, (float)roll::SeenComing(b.seen, r), b.top + gy, b.bottom + gy });
+                }
+                continue;
+            }
             double o = 1;
             if (l.kind == ClockRenderer::AnimLayer::FadeIn) o = e;
             if (l.kind == ClockRenderer::AnimLayer::FadeOut) o = 1 - cap.alpha * e <= 1e-6 ? 0 : (1 - e) / (1 - cap.alpha * e);
-            parts.push_back({ l.bmp, { (float)(l.x0 + (l.x1 - l.x0) * e), (float)(l.y0 + (l.y1 - l.y0) * e) }, (float)o });
+            parts.push_back({ l.bmp, { x, y }, (float)o });
         }
         return parts;
     };

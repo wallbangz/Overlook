@@ -390,10 +390,13 @@ void Window::BuildControls() {
         endExp();
     }
     {
-        const int i = slider(kClockPage, L"TransitionMs", L"Minute transition", L"Unchanged digits slide, changed ones crossfade",
+        const int i = slider(kClockPage, L"TransitionMs", L"Minute transition", L"How long the change to the next minute takes",
                              0, 2000, 50, 250, L" ms");
         ctls[i].zeroText = L"Off";
         row({ i }, 0xE916);
+        const int y = add(Kind::Combo, kClockPage, L"TransitionStyle", L"Changing digits", L"Fade into the next one, or roll up like a counter");
+        ctls[y].options = { { L"fade", L"Fade" }, { L"roll", L"Roll" } };
+        row({ y }, 0xE8CB);
     }
 
     // Look: where and how big, colour, opacity and shadow, night and OLED care. The live preview comes first.

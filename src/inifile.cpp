@@ -758,7 +758,7 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         auto doc = [](const wchar_t* text) { IniDoc d; d.LoadBytes(ToBytes(text, CP_UTF8)); return d; };
         const IniDoc old = doc(L"[Clock]\r\nTint=11\r\n");
         const std::set<std::wstring> in051{ L"HighLow", L"NowPlayingText", L"NowPlayingMaxWidth" };
-        const std::set<std::wstring> in060{ L"WeatherEffectsStyle", L"WeatherEffectsSun", L"WeatherEffectsLightningEvery", L"Profile" };
+        const std::set<std::wstring> in060{ L"WeatherEffectsStyle", L"WeatherEffectsSun", L"WeatherEffectsLightningEvery", L"Profile", L"TransitionStyle" };
         std::set<std::wstring> both = in051;
         both.insert(in060.begin(), in060.end());
         auto has = [](const std::set<std::wstring>& all, const std::set<std::wstring>& some) {

@@ -107,6 +107,7 @@ struct Settings {
 
     // Crossfade when the displayed text changes (0 = instant)
     double transitionMs  = 500.0;
+    std::wstring transitionStyle = L"fade";   // how changed digits change: fade | roll; anything else = fade
 
     // Formats
     bool   hour24        = true;

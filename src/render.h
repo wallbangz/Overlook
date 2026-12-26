@@ -89,11 +89,17 @@ public:
                  const std::wstring& weather, FrameLayout& f, const std::wstring& media = std::wstring(), float room = 0);
     // Step 2: draw text + shadow into a finished, premultiplied frame bitmap.
     // timeMask: bit i set = time character i is drawn; the others keep their place but are invisible.
+    // part: only these pixels of the frame, in a bitmap of that size.
     ComPtr<ID2D1Bitmap1> RenderFrame(const FrameLayout& f, COLORREF color, bool darkText,
                                      bool drawDate = true, UINT32 timeMask = ~0u, bool drawWeather = true,
-                                     bool drawMedia = true);
+                                     bool drawMedia = true, const RECT* part = nullptr);
     // Pixels from the frame's left edge to the leading edge of time character `index`.
     float TimeCharX(const FrameLayout& f, UINT32 index);
+    // Characters `from`..`to` - 1 of the time inside the frame, whole px: from their leading to their trailing edge, and
+    // from the top of the digits to their baseline.
+    bool TimeBox(const FrameLayout& f, UINT32 from, UINT32 to, RECT& box);
+    // That box with room around it for the ink that stands out and for the shadow: what RenderFrame's `part` needs.
+    RECT WithShadow(const FrameLayout& f, RECT box) const;
 
     // Step 3: show it through DirectComposition (per-pixel alpha).
     // The 24H2+ desktop (Progman) has no GDI redirection surface, so layered/GDI content
@@ -119,9 +125,15 @@ public:
     // in sync with vblank (60 Hz, 240 Hz, ...) with no per-frame work in this process.
     // Positions are px inside the window. Motion and fades follow a smoothstep ease.
     struct AnimLayer {
-        enum Kind { Solid, FadeIn, FadeOut } kind;
+        enum Kind { Solid, FadeIn, FadeOut, Roll } kind;
         ID2D1Bitmap1* bmp;
         float x0, y0, x1, y1;   // position at the start / end
+        // Roll (roll.h): bmp comes in from below, to (x1, y1), and `old` leaves upwards from (oldX, oldY). The window
+        // they are seen through moves like any other layer, by x0,y0 -> x1,y1.
+        ID2D1Bitmap1* old = nullptr;
+        float oldX = 0, oldY = 0;
+        float top = 0, bottom = 0;     // the digits' rows at the end, px in the window
+        double begin = 0, length = 1;  // when, as parts of the transition
     };
     // textAlpha: the text's own opacity; the fade-out curve is shaped with it so that a pixel
     // covered by both fading layers blends linearly (no dip mid-fade, as plain stacking would give).
@@ -160,7 +172,7 @@ public:
     // Preview: a monitor of size `mon` (px) showing its wallpaper as the desktop does (position:
     // DESKTOP_WALLPAPER_POSITION; bg: the colour around it), with frames drawn on top at px
     // positions; written as a PNG scaled by `scale`.
-    struct ScenePart { ID2D1Bitmap1* bmp; D2D1_POINT_2F pos; float opacity = 1; };   // pos: monitor px
+    struct ScenePart { ID2D1Bitmap1* bmp; D2D1_POINT_2F pos; float opacity = 1; float top = 0, bottom = 0; };   // pos: monitor px; top < bottom: only those rows of the monitor
     struct SceneWall { std::wstring path; float opacity = 1; };                       // drawn in order
     bool SaveScene(const std::wstring& path, SIZE mon, const std::vector<SceneWall>& walls, int position, COLORREF bg,
                    const std::vector<ScenePart>& parts, float scale);
@@ -263,6 +275,10 @@ private:
     Target* EnsureTarget(HWND hwnd);
     bool CopyToSurface(IDCompositionSurface* surface, ID2D1Bitmap1* bmp);
     ComPtr<IDCompositionAnimation> Ease(double seconds, float from, float to);
+    ComPtr<IDCompositionAnimation> EaseAt(double begin, double seconds, float from, float to);   // Ease, after a wait
+    ComPtr<IDCompositionAnimation> RollMove(double begin, double seconds, float from, float to);   // roll::Move, after a wait
+    bool AddRoll(Target& t, const AnimLayer& L, IDCompositionVisual* below, double seconds, ComPtr<IDCompositionVisual>& out);
+    ComPtr<IDCompositionSurface> LayerSurface(ID2D1Bitmap1* bmp);   // a new surface with a copy of bmp
     ComPtr<IDCompositionAnimation> FadeOutCurve(double seconds, double textAlpha);
 
     ComPtr<ID2D1Factory1> d2d_;

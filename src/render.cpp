@@ -1,4 +1,5 @@
 #include "render.h"
+#include "roll.h"
 #include "icons.h"
 #include "wallpaper.h"
 #include "weatherfx.h"
@@ -555,6 +556,32 @@ float ClockRenderer::TimeCharX(const FrameLayout& f, UINT32 index) {
     return (f.timeOrigin.x + x) * f.dpi / 96.f;
 }
 
+bool ClockRenderer::TimeBox(const FrameLayout& f, UINT32 from, UINT32 to, RECT& box) {
+    DWRITE_LINE_METRICS line{};
+    UINT32 lines = 0;
+    DWRITE_HIT_TEST_METRICS m{};
+    FLOAT x = 0, y = 0;
+    FLOAT size = 0;
+    if (from >= to || FAILED(f.time->GetLineMetrics(&line, 1, &lines)) || !lines || FAILED(f.time->GetFontSize(0, &size)) ||
+        FAILED(f.time->HitTestTextPosition(to - 1, FALSE, &x, &y, &m)))
+        return false;
+    const float k = f.dpi / 96.f, base = f.timeOrigin.y + line.baseline;
+    const float cap = size * timeMetrics_.capHeight / timeMetrics_.designUnitsPerEm;
+    box = { (LONG)std::floor(TimeCharX(f, from)), std::lround((base - cap) * k),
+            (LONG)std::ceil((f.timeOrigin.x + x + m.width) * k), std::lround(base * k) };
+    return box.right > box.left && box.bottom > box.top;
+}
+
+RECT ClockRenderer::WithShadow(const FrameLayout& f, RECT box) const {
+    const bool shadow = f.shadow && f.shadowOpacity > 0;
+    const LONG ink = (box.bottom - box.top) / 10 + 2;
+    const LONG m = ink + (shadow ? (LONG)std::ceil((3 * f.shadowBlur + std::fabs(f.shadowOffsetY)) * f.dpi / 96.0) : 0);
+    InflateRect(&box, m, m);
+    const RECT all{ 0, 0, f.g.width, f.g.height };
+    IntersectRect(&box, &box, &all);
+    return box;
+}
+
 bool ClockRenderer::CreateDevices() {
     // WARP (software) D3D device: the clock redraws once a minute, so there is no GPU memory
     // to hold and no device-lost handling (driver updates, GPU resets) to worry about.
@@ -598,8 +625,10 @@ void ClockRenderer::ReleaseTarget(HWND hwnd) {
 }
 
 ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF color, bool darkText,
-                                               bool drawDate, UINT32 timeMask, bool drawWeather, bool drawMedia) {
-    const int W = f.g.width, H = f.g.height;
+                                               bool drawDate, UINT32 timeMask, bool drawWeather, bool drawMedia,
+                                               const RECT* part) {
+    const int W = part ? part->right - part->left : f.g.width, H = part ? part->bottom - part->top : f.g.height;
+    if (W <= 0 || H <= 0) return nullptr;
     if (!dcomp_ && !CreateDevices()) return nullptr;
 
     const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
@@ -626,6 +655,7 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
 
     // 1) Text on its own layer (the shadow effect's input).
     offDc_->SetTarget(textBmp.Get());
+    if (part) offDc_->SetTransform(D2D1::Matrix3x2F::Translation(-part->left * 96.f / f.dpi, -part->top * 96.f / f.dpi));
     offDc_->BeginDraw();
     offDc_->Clear(D2D1::ColorF(0, 0, 0, 0));
     if (drawDate) offDc_->DrawTextLayout(f.dateOrigin, f.date.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
@@ -670,6 +700,7 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     HRESULT hr = offDc_->EndDraw();
     if (SUCCEEDED(hr) && !drawn) hr = E_OUTOFMEMORY;
     if (masked) f.time->SetDrawingEffect(nullptr, { 0, len });
+    offDc_->SetTransform(D2D1::Matrix3x2F::Identity());
 
     // 2) Shadow + text = the finished frame.
     if (SUCCEEDED(hr)) {
@@ -845,7 +876,10 @@ bool ClockRenderer::SaveScene(const std::wstring& path, SIZE mon, const std::vec
         if (!p.bmp || p.opacity <= 0) continue;
         const D2D1_SIZE_U s = p.bmp->GetPixelSize();
         const D2D1_RECT_F dst = D2D1::RectF(p.pos.x, p.pos.y, p.pos.x + (float)s.width, p.pos.y + (float)s.height);
+        const bool rows = p.top < p.bottom;
+        if (rows) offDc_->PushAxisAlignedClip(D2D1::RectF(0, p.top, (float)mon.cx, p.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         offDc_->DrawBitmap(p.bmp, &dst, p.opacity, D2D1_INTERPOLATION_MODE_LINEAR, nullptr, nullptr);
+        if (rows) offDc_->PopAxisAlignedClip();
     }
     const HRESULT hr = offDc_->EndDraw();
     offDc_->SetTarget(nullptr);
@@ -1379,6 +1413,84 @@ ComPtr<IDCompositionAnimation> ClockRenderer::FadeOutCurve(double seconds, doubl
     return a;
 }
 
+ComPtr<IDCompositionAnimation> ClockRenderer::EaseAt(double begin, double seconds, float from, float to) {
+    ComPtr<IDCompositionAnimation> a;
+    if (FAILED(dcomp_->CreateAnimation(&a))) return nullptr;
+    const double d = seconds, delta = to - from;
+    if (begin > 0) a->AddCubic(0.0, from, 0.f, 0.f, 0.f);
+    a->AddCubic(begin, from, 0.f, (float)(3 * delta / (d * d)), (float)(-2 * delta / (d * d * d)));
+    a->End(begin + d, to);
+    return a;
+}
+
+ComPtr<IDCompositionAnimation> ClockRenderer::RollMove(double begin, double seconds, float from, float to) {
+    ComPtr<IDCompositionAnimation> a;
+    if (FAILED(dcomp_->CreateAnimation(&a))) return nullptr;
+    const double d = seconds, delta = to - from;   // 4u^3 up to the middle, then its mirror image: 1/2 + 3v - 6v^2 + 4v^3
+    if (begin > 0) a->AddCubic(0.0, from, 0.f, 0.f, 0.f);
+    a->AddCubic(begin, from, 0.f, 0.f, (float)(4 * delta / (d * d * d)));
+    a->AddCubic(begin + d / 2, (float)(from + delta / 2), (float)(3 * delta / d), (float)(-6 * delta / (d * d)), (float)(4 * delta / (d * d * d)));
+    a->End(begin + d, to);
+    return a;
+}
+
+ComPtr<IDCompositionSurface> ClockRenderer::LayerSurface(ID2D1Bitmap1* bmp) {
+    const D2D1_SIZE_U sz = bmp->GetPixelSize();
+    ComPtr<IDCompositionSurface> s;
+    if (FAILED(dcomp_->CreateSurface(sz.width, sz.height, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED, &s)) ||
+        !CopyToSurface(s.Get(), bmp))
+        return nullptr;
+    return s;
+}
+
+// One rolling character (roll.h): a visual that glides like the characters beside it, in it one clipped visual a band,
+// and in each of those the old and the new character, which share their two surfaces and their motion.
+bool ClockRenderer::AddRoll(Target& t, const AnimLayer& L, IDCompositionVisual* below, double seconds, ComPtr<IDCompositionVisual>& out) {
+    const double begin = L.begin * seconds, length = L.length * seconds, open = roll::kOpen * length;
+    const float dx = L.x0 - L.x1, dy = L.y0 - L.y1, pitch = roll::Pitch(L.top, L.bottom), oldY = L.oldY - dy;
+    auto keep = [&t](const auto& p) { t.anim.push_back(p); };
+    ComPtr<IDCompositionSurface> was = LayerSurface(L.old), now = LayerSurface(L.bmp);
+    ComPtr<IDCompositionAnimation> up = RollMove(begin, length, oldY, oldY - pitch), in = RollMove(begin, length, L.y1 + pitch, L.y1);
+    ComPtr<IDCompositionVisual> group;
+    if (!was || !now || !up || !in || FAILED(dcomp_->CreateVisual(&group))) return false;
+    keep(was); keep(now); keep(up); keep(in);
+    if (dx != 0) { auto a = Ease(seconds, dx, 0.f); if (!a) return false; group->SetOffsetX(a.Get()); keep(a); }
+    if (dy != 0) { auto a = Ease(seconds, dy, 0.f); if (!a) return false; group->SetOffsetY(a.Get()); keep(a); }
+
+    auto add = [&](IDCompositionVisual* band, IDCompositionSurface* what, float x, IDCompositionAnimation* y, IDCompositionAnimation* seen) {
+        ComPtr<IDCompositionVisual> v;
+        if (FAILED(dcomp_->CreateVisual(&v)) || FAILED(v->SetContent(what)) || FAILED(v->SetOffsetX(x)) || FAILED(v->SetOffsetY(y))) return false;
+        if (seen) {
+            ComPtr<IDCompositionEffectGroup> fx;
+            if (FAILED(dcomp_->CreateEffectGroup(&fx)) || FAILED(fx->SetOpacity(seen)) || FAILED(v->SetEffect(fx.Get()))) return false;
+            keep(fx);
+        }
+        keep(v);
+        return SUCCEEDED(band->AddVisual(v.Get(), FALSE, nullptr));
+    };
+    for (const roll::Band& b : roll::Bands(L.top, L.bottom)) {
+        ComPtr<IDCompositionVisual> band;
+        ComPtr<IDCompositionAnimation> leaving, coming;
+        if (FAILED(dcomp_->CreateVisual(&band)) || FAILED(band->SetClip(D2D1::RectF(-16384.f, b.top, 16384.f, b.bottom))) ||
+            FAILED(band->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD)))   // no seam between bands while the window glides
+            return false;
+        if (b.seen < 1) {
+            leaving = EaseAt(begin, open, 1.f, b.seen);
+            coming = EaseAt(begin + length - open, open, b.seen, 1.f);
+            if (!leaving || !coming) return false;
+            keep(leaving); keep(coming);
+        }
+        if (!add(band.Get(), was.Get(), L.oldX - dx, up.Get(), leaving.Get()) || !add(band.Get(), now.Get(), L.x1, in.Get(), coming.Get()) ||
+            FAILED(group->AddVisual(band.Get(), FALSE, nullptr)))
+            return false;
+        keep(band);
+    }
+    if (FAILED(t.visual->AddVisual(group.Get(), TRUE, below))) return false;
+    keep(group);
+    out = group;
+    return true;
+}
+
 bool ClockRenderer::Animate(HWND hwnd, const AnimLayer* layers, int count, double seconds, double textAlpha) {
     Target* t = EnsureTarget(hwnd);
     if (!t) return false;
@@ -1388,12 +1500,18 @@ bool ClockRenderer::Animate(HWND hwnd, const AnimLayer* layers, int count, doubl
     // Nothing half-built stays for a later commit to show.
     auto failed = [&] { t->visual->RemoveAllVisuals(); t->anim.clear(); return false; };
 
-    // Fade-outs first (bottom), then fade-ins, then solid layers on top.
+    // Fade-outs first (bottom), then fade-ins, rolling characters, and solid layers on top.
     IDCompositionVisual* below = nullptr;
-    for (AnimLayer::Kind pass : { AnimLayer::FadeOut, AnimLayer::FadeIn, AnimLayer::Solid }) {
+    for (AnimLayer::Kind pass : { AnimLayer::FadeOut, AnimLayer::FadeIn, AnimLayer::Roll, AnimLayer::Solid }) {
         for (int i = 0; i < count; ++i) {
             const AnimLayer& L = layers[i];
             if (L.kind != pass || !L.bmp) continue;
+            if (L.kind == AnimLayer::Roll) {
+                ComPtr<IDCompositionVisual> v;
+                if (!L.old || !AddRoll(*t, L, below, seconds, v)) return failed();
+                below = v.Get();   // (kept alive by t->anim)
+                continue;
+            }
             const D2D1_SIZE_U sz = L.bmp->GetPixelSize();
             ComPtr<IDCompositionSurface> surface;
             ComPtr<IDCompositionVisual> v;

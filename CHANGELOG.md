@@ -4,6 +4,9 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+### Added
+- **Digits that roll** (Settings › Clock › Changing digits, `TransitionStyle=roll`): when the minute changes, the old digit rolls up out of sight as the new one comes in from below, like on a counter. Without it they fade into each other as before.
+
 ### Fixed
 - **Now playing** no longer cuts a remix or a word that only starts like a credit: `Firestarter (Prodigy Remix)` and `(Feathers)` keep their full title. Credits such as `(feat. …)`, `(prod. by …)` and now also `(produced by …)` still go.
 - **The diagnostic log gives away less.** Hidden names are now only numbered (`<private 2>`). Before, each showed its length and a short code, which could be enough to guess a city. If you posted a log from an earlier version and mind that, remove it there.

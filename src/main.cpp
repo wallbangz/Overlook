@@ -10,6 +10,7 @@
 #include <vector>
 #include <memory>
 #include "app.h"
+#include "roll.h"
 #include "settings.h"
 #include "strutil.h"
 #include "desktop.h"
@@ -603,7 +604,8 @@ void FinishAnimation(Clock& c) {
 // pre-rendered bitmap with its shadow):
 //   - runs of unchanged time characters (e.g. "03:4" in 03:42 -> 03:43) slide from their old
 //     to their new centred position at full opacity;
-//   - the changed characters of the old and new time crossfade;
+//   - the changed characters of the old and new time crossfade, or (TransitionStyle=roll) each rolls
+//     up out of its place as the new one comes in from below;
 //   - the date stays put, unless it (or the colour) changed, in which case it crossfades too.
 Capture* g_capture;
 
@@ -612,13 +614,13 @@ bool StartTransition(Clock& c, const Shown& from) {
     const Shown& to = c.cur;
     const POINT o = InWindow(c, from.rc), n = InWindow(c, to.rc);
 
-    // Characters at the same index that didn't change glide; the rest crossfade.
+    // Characters at the same index that didn't change glide; the rest crossfade or roll.
     // (Different lengths, e.g. 9:59 -> 10:00 in 12-hour mode, a colour change or another corner: all crossfade.)
     const std::wstring& t0 = from.lay.timeText;
     const std::wstring& t1 = to.lay.timeText;
     UINT32 stable = 0;
-    if (t0.size() == t1.size() && t0.size() <= 32 && from.color == to.color && from.dark == to.dark &&
-        from.lay.opacity == to.lay.opacity && from.lay.place == to.lay.place)
+    const bool sameLook = from.color == to.color && from.dark == to.dark && from.lay.opacity == to.lay.opacity && from.lay.place == to.lay.place;
+    if (t0.size() == t1.size() && t0.size() <= 32 && sameLook)
         for (UINT32 i = 0; i < t0.size(); ++i)
             if (t0[i] == t1[i]) stable |= 1u << i;
     const bool dateSame = from.dateKey == to.dateKey;
@@ -634,12 +636,50 @@ bool StartTransition(Clock& c, const Shown& from) {
         return true;
     };
 
-    if (!stable && !dateSame) {
+    // Rolling: each changed character by itself, one shortly after the other; 9:59 -> 10:00 (no zero in front) as one.
+    const bool rolls = sameLook && t0 != t1 && t0.size() <= 32 && t1.size() <= 32 && _wcsicmp(c.s.transitionStyle.c_str(), L"roll") == 0;
+    if (rolls) {
+        const bool whole = t0.size() != t1.size();
+        std::vector<UINT32> changed;
+        if (whole) changed.push_back(0);
+        else for (UINT32 i = 0; i < t0.size(); ++i) if (!(stable & (1u << i))) changed.push_back(i);
+        for (size_t j = 0; j < changed.size(); ++j) {
+            const UINT32 i = changed[j], mask = whole ? ~0u : 1u << i;
+            RECT was{}, now{};   // inside their frames
+            if (!g_r.TimeBox(from.lay, i, whole ? (UINT32)t0.size() : i + 1, was) ||
+                !g_r.TimeBox(to.lay, i, whole ? (UINT32)t1.size() : i + 1, now))
+                return false;
+            const RECT wasPart = g_r.WithShadow(from.lay, was), nowPart = g_r.WithShadow(to.lay, now);
+            auto out = g_r.RenderFrame(from.lay, from.color, from.dark, false, mask, false, false, &wasPart);
+            auto in = g_r.RenderFrame(to.lay, to.color, to.dark, false, mask, false, false, &nowPart);
+            if (!out || !in) return false;
+            keep.push_back(out);
+            keep.push_back(in);
+            // How far the character's place moves, as for the unchanged ones below; a time of another length has another width.
+            float dx = whole ? 0.f : (to.rc.left + g_r.TimeCharX(to.lay, i)) - (from.rc.left + g_r.TimeCharX(from.lay, i));
+            if (std::fabs(dx - std::round(dx)) < 0.01f) dx = std::round(dx);
+            const float dy = (float)((to.rc.top + now.top) - (from.rc.top + was.top));
+            const auto [begin, length] = roll::Turn((int)j, (int)changed.size());
+            AL L{ AL::Roll, in.Get(), 0, 0, (float)(n.x + nowPart.left), (float)(n.y + nowPart.top) };
+            L.x0 = L.x1 - dx;
+            L.y0 = L.y1 - dy;
+            L.old = out.Get();
+            L.oldX = (float)(o.x + wasPart.left);
+            L.oldY = (float)(o.y + wasPart.top);
+            L.top = (float)(n.y + now.top);
+            L.bottom = (float)(n.y + now.bottom);
+            L.begin = begin;
+            L.length = length;
+            layers.push_back(L);
+        }
+    }
+    if (!stable && !dateSame && !rolls) {
         if (!add(AL::FadeOut, from.bmp, o, o) || !add(AL::FadeIn, to.bmp, n, n)) return false;
     } else {
-        const UINT32 changing = ~stable;
-        if (!add(AL::FadeOut, g_r.RenderFrame(from.lay, from.color, from.dark, !dateSame, changing, !weatherSame, !mediaSame), o, o) ||
-            !add(AL::FadeIn, g_r.RenderFrame(to.lay, to.color, to.dark, !dateSame, changing, !weatherSame, !mediaSame), n, n))
+        const UINT32 changing = rolls ? 0 : ~stable;
+        if ((!rolls || !dateSame || !weatherSame || !mediaSame) &&
+            (!add(AL::FadeOut, g_r.RenderFrame(from.lay, from.color, from.dark, !dateSame, changing, !weatherSame, !mediaSame), o, o) ||
+             !add(AL::FadeIn, g_r.RenderFrame(to.lay, to.color, to.dark, !dateSame, changing, !weatherSame, !mediaSame), n, n)))
             return false;
         // Whatever didn't change among the date and weather lines keeps its pixels and slides
         // from where it was to where it goes (usually nowhere; one pixel when the clock shifts).
