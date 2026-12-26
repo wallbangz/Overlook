@@ -1,6 +1,8 @@
 #pragma once
 // Small string helpers shared by several files.
 #include <windows.h>
+#include <algorithm>
+#include <cstdint>
 #include <cwctype>
 #include <string>
 
@@ -20,6 +22,26 @@ inline std::string Narrow(const std::wstring& w) {
     if (n <= 0) return {};
     std::string s((size_t)n, '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+// For the self-tests: `s` with a few bytes changed, dropped, doubled or cut off, the same way at every run.
+// What reads files and replies must take any of it.
+inline std::string Broken(std::string s, uint32_t seed) {
+    uint32_t x = seed * 2654435761u + 1;
+    auto roll = [&x](size_t n) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return n ? x % n : 0; };
+    static const char kOdd[] = "\"\\[]{}:,;=-+.eE019u \r\n\t\0\xFF\xFE\xD8\x80";
+    for (size_t k = 1 + roll(6); k > 0 && !s.empty(); --k) {
+        const size_t at = roll(s.size()), n = std::min(s.size() - at, 1 + roll(40));
+        switch (roll(6)) {
+        case 0: s[at] = (char)roll(256); break;
+        case 1: s[at] = kOdd[roll(sizeof(kOdd) - 1)]; break;
+        case 2: s.insert(at, 1, kOdd[roll(sizeof(kOdd) - 1)]); break;
+        case 3: s.erase(at, n); break;
+        case 4: s.insert(at, s.substr(at, n)); break;
+        default: if (roll(8) == 0) s.resize(at); else s.insert(at, std::to_string(roll(1000000)) + "e" + std::to_string(roll(400)));
+        }
+    }
     return s;
 }
 

@@ -1378,6 +1378,29 @@ int RunIniTest(const std::wstring& dir) {
     // (f) comments, quotes and encodings that used to go wrong
     RunHandEditedChecks(r, dir);
 
+    // Broken files: whatever is read is written back so that it reads the same, and a change to it is kept.
+    {
+        std::vector<char> def;
+        ReadFileBytes(defPath, def);
+        const std::string utf16(def.begin(), def.end());
+        const std::string utf8 = "\xEF\xBB\xBF; caf\xC3\xA9\r\n[Clock]\r\nWeatherCity=\"S\xC3\xA3o ;Paulo\" ; home\r\nGap=9\r\n[Monitor 2]\r\nGap=4\r\n";
+        size_t unstable = 0, lost = 0;
+        for (uint32_t n = 0; n < 4000; ++n) {
+            const std::string b = Broken(n % 8 ? utf8 : utf16, n);
+            IniDoc d, again;
+            d.LoadBytes(std::vector<char>(b.begin(), b.end()));
+            const std::vector<char> once = d.Bytes();
+            again.LoadBytes(once);
+            if (again.Bytes() != once) ++unstable;
+            again.Set(L"Clock", L"Gap", L"31");
+            IniDoc after;
+            after.LoadBytes(again.Bytes());
+            std::wstring v;
+            if (!after.Get(L"Clock", L"Gap", v) || v != L"31") ++lost;
+        }
+        r.Check(unstable == 0 && lost == 0, "4,000 broken files: " + std::to_string(unstable) + " change when saved untouched, " + std::to_string(lost) + " lose a change");
+    }
+
     // (g) the key table, the reader and the default ini agree
     RunTableChecks(r, dir, defPath);
 

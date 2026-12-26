@@ -585,6 +585,29 @@ int RunUpdateTest(const std::wstring& dir) {
         };
         r.Check(PickRelease(zeros(150000), true, i) && i.tag.empty(), "150,000 values: read");
         r.Check(!PickRelease(zeros(250000), true, i), "250,000 values: rejected (the JSON reader's value cap)");
+
+        // Whatever a broken reply says, only links into the project come out of it.
+        const std::wstring ours = L"https://github.com/wallbangz/Overlook/";
+        size_t read = 0, wrong = 0;
+        for (uint32_t n = 0; n < 20000; ++n) {
+            ReleaseInfo b;
+            if (!PickRelease(Broken(n % 2 ? kLatestSample : kListSample, n), n % 4 < 2, b)) continue;
+            ++read;
+            for (const std::wstring& url : { b.zipUrl, b.pageUrl })
+                if (!url.empty() && _wcsnicmp(url.c_str(), ours.c_str(), ours.size()) != 0) ++wrong;
+        }
+        r.Check(read > 1000 && wrong == 0, "20,000 broken replies: " + std::to_string(read) + " read, " + std::to_string(wrong) + " with a link outside the project");
+
+        // Characters written as \u escapes
+        auto text = [](const char* json) {
+            net::JVal v;
+            std::string s;
+            return net::ParseJson(json, v) && net::GetStr(&v, s) ? s : std::string("(rejected)");
+        };
+        r.Check(text("\"\\uD83D\\uDE00\"") == "\xF0\x9F\x98\x80", "JSON: two halves make one character");
+        r.Check(text("\"\\uD800\\u0041\"") == "\xEF\xBF\xBD" "A" && text("\"\\uD800\\uD83D\\uDE00\"") == "\xEF\xBF\xBD\xF0\x9F\x98\x80" &&
+                text("\"\\uD800A\"") == "\xEF\xBF\xBD" "A", "JSON: half a character doesn't swallow the next one");
+        r.Check(text("\"\\uD800\\u00\"") == "(rejected)", "JSON: a cut-off escape is refused");
     }
 
     // Status lines and scheduling

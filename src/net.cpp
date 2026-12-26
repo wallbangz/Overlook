@@ -127,10 +127,11 @@ private:
                 if (cp >= 0xD800 && cp <= 0xDBFF) {
                     unsigned lo = 0;
                     if (end_ - p_ >= 6 && p_[0] == '\\' && p_[1] == 'u') {
+                        const char* second = p_;
                         p_ += 2;
                         if (!Hex4(lo)) return false;
                         if (lo >= 0xDC00 && lo <= 0xDFFF) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        else cp = 0xFFFD;
+                        else { cp = 0xFFFD; p_ = second; }   // not the other half: a character of its own
                     } else cp = 0xFFFD;
                 } else if (cp >= 0xDC00 && cp <= 0xDFFF) cp = 0xFFFD;
                 AppendUtf8(out, cp);
@@ -230,6 +231,11 @@ bool HttpGet(const wchar_t* host, const std::wstring& pathAndQuery, std::string&
                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!ses.h) { err = L"WinHttpOpen failed: " + std::to_wstring(GetLastError()); return false; }
     WinHttpSetTimeouts(ses.h, 10000, 10000, 10000, 10000);
+    // Those are for each step. A server that sends a few bytes at a time stays within them for hours, so the whole
+    // reply has a limit too: its headers (Windows' own limit is 90 s) and its body.
+    DWORD headersMs = 20000;
+    WinHttpSetOption(ses.h, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &headersMs, sizeof headersMs);
+    const ULONGLONG giveUpAt = GetTickCount64() + 60000;
 
     WinHttpHandle con(WinHttpConnect(ses.h, host, INTERNET_DEFAULT_HTTPS_PORT, 0));
     if (!con.h) { err = L"WinHttpConnect failed: " + std::to_wstring(GetLastError()); return false; }
@@ -259,6 +265,7 @@ bool HttpGet(const wchar_t* host, const std::wstring& pathAndQuery, std::string&
     }
     const size_t kMaxBody = 1u << 20;   // real responses are under 150 KB (GitHub's list of 30 releases)
     for (;;) {
+        if (GetTickCount64() >= giveUpAt) { err = L"response from " + std::wstring(host) + L" too slow"; return false; }
         DWORD avail = 0;
         if (!WinHttpQueryDataAvailable(req.h, &avail)) {
             err = L"WinHttpQueryDataAvailable failed: " + std::to_wstring(GetLastError());

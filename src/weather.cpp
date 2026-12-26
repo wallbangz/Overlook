@@ -624,5 +624,13 @@ bool WeatherCheckReplies(std::wstring& report) {
     check(forecast(with("3600", "1e308")) && r.utcOffset == 18 * 3600, L"forecast: a time zone of 1e308 is limited");
     check(forecast(with("[20,80]", "[1e308,\"x\"]")) && r.rainChance == 100, L"forecast: a rain chance of 1e308 is limited");
     check(forecast(with("2026-12-22T07:51", "2026-99-99T99:99")) && !r.sunUtc[0] && r.sunUtc[2], L"forecast: an impossible sunrise is left out");
+    size_t read = 0, wrong = 0;
+    for (uint32_t n = 0; n < 20000; ++n) {
+        if (!forecast(Broken(good, n))) continue;
+        ++read;
+        if (!std::isfinite(r.temp) || !std::isfinite(r.high) || !std::isfinite(r.low) || r.code < 0 || r.code > 99 || r.rainChance < -1 ||
+            r.rainChance > 100 || r.windDir < 0 || r.windDir > 359 || std::abs(r.utcOffset) > 18 * 3600) ++wrong;
+    }
+    check(read > 1000 && wrong == 0, L"forecast: 20,000 broken replies, none gives an impossible reading");
     return all;
 }
