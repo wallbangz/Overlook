@@ -112,7 +112,7 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
 
     const wchar_t* en = L"\u2002";   // en space (escaped: an invisible character is easily lost in editing)
     const wchar_t* em = kGroupGap;
-    const wchar_t moon = (wchar_t)(icon::MoonPhase0 + MoonPhaseIndex(nowUtc, w.latitude < 0));
+    const wchar_t moon = (wchar_t)(icon::MoonPhase0 + (w.moon >= 0 ? MoonSeen(w.moon, w.latitude < 0) : MoonPhaseIndex(nowUtc, w.latitude < 0)));
     std::wstring line = std::wstring(1, WeatherIcon(w.code, DayAt(w, nowUtc), moon)) + kIconGap + Degrees(w.temp);
     if (s.feelsLike && w.hasApparent && std::fabs(w.apparent - w.temp) >= s.feelsLikeDiff &&
         lround(w.apparent) != lround(w.temp) && use(kExtraFeels))
@@ -163,6 +163,30 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     return line;
 }
 
+WeatherReading MadeUpReading(ULONGLONG nowUtc, const Settings& s, bool fahrenheit, int code, bool day) {
+    WeatherReading w;
+    w.valid = true;
+    w.fahrenheit = fahrenheit;
+    w.fetchedUtc = { (DWORD)nowUtc, (DWORD)(nowUtc >> 32) };
+    w.code = code;
+    w.isDay = day;
+    w.temp = -12; w.high = -8; w.low = -21;
+    w.hasApparent = true;
+    w.apparent = w.temp - std::max(7.0, s.feelsLikeDiff);
+    w.hasWind = true;
+    w.windSpeed = std::max(48.0, s.windThreshold);
+    w.windDir = 315;
+    w.rainChance = 100;
+    w.uvIndex = std::max(11.0, s.uvThreshold);
+    w.euAqi = 100;   // the longest names
+    w.usAqi = 201;
+    // On the hour and the quarter, not so long from now: the line stays the same from one minute to the next.
+    constexpr ULONGLONG kQuarter = kTicksPerHour / 4;
+    w.rainAtUtc = (nowUtc / kTicksPerHour + 1) * kTicksPerHour;
+    w.sunUtc[day ? 1 : 0] = (nowUtc / kQuarter + 1) * kQuarter;
+    return w;
+}
+
 bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
                    const WeatherReading* w, ULONGLONG nowUtc, bool fahrenheit, FrameLayout& f,
                    std::wstring* line, unsigned* dropped, const std::wstring& media, float room) {
@@ -197,9 +221,10 @@ double MoonPhase(ULONGLONG nowUtc, bool southern) {
 }
 
 int MoonPhaseIndex(ULONGLONG nowUtc, bool southern) {
-    const int i = (int)std::floor(MoonPhase(nowUtc, false) * 8.0 + 0.5) % 8;
-    return southern ? (8 - i) % 8 : i;
+    return MoonSeen((int)std::floor(MoonPhase(nowUtc, false) * 8.0 + 0.5) % 8, southern);
 }
+
+int MoonSeen(int phase, bool southern) { return southern ? (8 - phase) % 8 : phase; }
 
 std::wstring TrackText(const std::wstring& raw) {
     constexpr size_t kMax = 200;

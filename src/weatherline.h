@@ -25,6 +25,10 @@ enum WeatherExtra : unsigned { kExtraFeels = 1, kExtraWind = 2, kExtraRain = 4, 
 std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const Settings& s, bool fahrenheit,
                                unsigned omit = 0, unsigned* shown = nullptr);
 
+// The debug menu's Full weather line: a cold, windy, wet reading at nowUtc that has every extra, however high its
+// threshold is in `s`. code: the WMO code of its icon.
+WeatherReading MadeUpReading(ULONGLONG nowUtc, const Settings& s, bool fahrenheit, int code, bool day);
+
 // Between an icon and the text it belongs to: clearly less than between two groups, so it isn't read with the
 // one before it.
 constexpr wchar_t kIconGap = L'\u2004';   // a third of an em
@@ -57,6 +61,7 @@ std::wstring TrackText(const std::wstring& raw);
 
 // Moon phase 0..7 (0 new, 4 full) at nowUtc, as seen from the given hemisphere.
 int MoonPhaseIndex(ULONGLONG nowUtc, bool southern);
+int MoonSeen(int phase, bool southern);   // a phase as seen from there: the south has the other side lit
 // The same, not in steps: 0 new, 0.5 full, up to 1. Worked out from the date alone, 18 hours off at most.
 double MoonPhase(ULONGLONG nowUtc, bool southern);
 

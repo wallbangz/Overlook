@@ -88,6 +88,10 @@ struct Settings {
     double debugDensity  = 100.0;            // % of the effect's amount
     bool   debugNight    = false;            // effects drawn as at night
     bool   debugIgnorePauses = false;        // effects run when covered, on battery... (not with the display off or locked)
+    bool   debugTimeOn   = false;            // the desktop clocks stand still at debugTime (the screensaver keeps the real time)
+    bool   debugWeatherLine = false;         // the desktop clocks' weather line shows a made-up reading with every extra (MadeUpReading)
+    int    debugMoonPhase = -1;              // 0 new .. 4 full .. 7, for the effects and the weather line; -1 = the real one
+    std::wstring debugTime = L"10:00";       // HH:MM, 24-hour, today; not a time = the real one
 
     // OLED care (per monitor)
     bool   pixelShift    = false;    // move the clock along a slow loop, 1 px at a time
@@ -168,6 +172,7 @@ std::wstring DefaultText(const KeyDef& k);         // Settings{}'s value as ini 
 // An ini value (already trimmed) as the clock reads it; `def` when empty or not understood.
 bool ParseBool(const std::wstring& s, bool def);   // 1/true/yes/on, 0/false/no/off (by first letter)
 double ParseNum(std::wstring s, double def);       // a number, an optional trailing %; no nan or inf
+int ParseHm(const std::wstring& v);                // "HH:MM" -> minutes after midnight, or -1
 
 std::wstring DataDir();   // where Overlook.ini, .log and .weather.ini live: the exe's folder, or %APPDATA%\Overlook if it can't be written
 bool SettingsMovedToAppData();   // DataDir() isn't the exe's folder: an Overlook.ini beside the exe is ignored after the first copy

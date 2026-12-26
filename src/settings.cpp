@@ -596,6 +596,12 @@ double ParseNum(std::wstring s, double def) {
     return end == s.c_str() || !std::isfinite(v) ? def : v;
 }
 
+int ParseHm(const std::wstring& v) {
+    int h = 0, m = 0;
+    if (swscanf_s(v.c_str(), L"%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return -1;
+    return h * 60 + m;
+}
+
 bool ParseBool(const std::wstring& s, bool def) {
     if (s.empty()) return def;
     const wchar_t c = (wchar_t)towlower(s[0]);
@@ -764,6 +770,11 @@ const KeyDef kKeys[] = {
     N(L"DebugDensity", &St::debugDensity, 25, 200, kApp, kUnlisted),
     B(L"DebugNight", &St::debugNight, kApp, kUnlisted),
     B(L"DebugIgnorePauses", &St::debugIgnorePauses, kApp, kUnlisted),
+    B(L"DebugWeatherLine", &St::debugWeatherLine, kApp, kUnlisted),
+    [] { KeyDef d{ L"DebugMoonPhase", KeyType::Special, kApp, kUnlisted };   // 0-7, "" = -1
+         d.i = &St::debugMoonPhase; return d; }(),
+    B(L"DebugTimeOn", &St::debugTimeOn, kApp, kUnlisted),
+    [] { KeyDef d = S(L"DebugTime", &St::debugTime, kApp); d.inDefaultIni = kUnlisted; return d; }(),   // HH:MM
 };
 }   // namespace
 
@@ -884,12 +895,14 @@ Settings LoadSettingsFrom(const std::wstring& path, bool* unread) {
         s.weatherFahrenheit = !u.empty() && towupper(u[0]) == L'F';
     }
     s.updateBeta       = _wcsicmp(ReadStr(ini, L"UpdateChannel", L"stable").c_str(), L"beta") == 0;
-    {
-        const std::wstring code = ReadStr(ini, L"DebugWeatherCode", L"");
+    auto whole = [&](const wchar_t* key, long hi) {   // 0 to hi, else -1
+        const std::wstring t = ReadStr(ini, key, L"");
         wchar_t* end = nullptr;
-        const long v = code.empty() ? -1 : wcstol(code.c_str(), &end, 10);
-        s.debugWeatherCode = !code.empty() && end != code.c_str() && v >= 0 && v <= 99 ? (int)v : d.debugWeatherCode;
-    }
+        const long v = t.empty() ? -1 : wcstol(t.c_str(), &end, 10);
+        return !t.empty() && end != t.c_str() && v >= 0 && v <= hi ? (int)v : -1;
+    };
+    s.debugWeatherCode = whole(L"DebugWeatherCode", 99);
+    s.debugMoonPhase = whole(L"DebugMoonPhase", 7);
     if (s.debugMode && s.debugEffectsEverywhere) s.weatherEffects = true;   // so the pause watch follows too
     return s;
 }

@@ -448,6 +448,56 @@ bool CheckEffects(std::wstring& report) {
         ok = ok && good;
         report += Fmt(L"    %s  %s: %s\r\n", good ? L"ok  " : L"FAIL", t.what, p.isDay ? L"day" : L"night");
     }
+    // The debug menu's fixed time: the sky of that hour, with the sun up from 07:00 to 19:00 here.
+    struct Fixed { const wchar_t* time; bool on; int shown; bool asDay; };   // shown: minutes after midnight, -1 = the real time
+    static const Fixed kFixed[] = { { L"03:00", true, 180, false }, { L"12:30", true, 750, true }, { L"23:59", true, 1439, false },
+                                    { L"25:00", true, -1, false }, { L"12:30", false, -1, false } };
+    {
+        const Settings kept = app::g_s;
+        auto fix = [](const wchar_t* time, bool on) {
+            app::g_s.debugMode = on;
+            app::g_s.debugTimeOn = true;
+            app::g_s.debugTime = time;
+        };
+        WeatherReading wr;
+        wr.valid = true; wr.code = 0;
+        fix(L"07:00", true);
+        wr.sunUtc[0] = app::ClockNow();
+        fix(L"19:00", true);
+        wr.sunUtc[1] = app::ClockNow();
+        for (const Fixed& f : kFixed) {
+            fix(f.time, f.on);
+            Settings s;
+            s.weatherEffects = s.weatherEffectsSun = true;
+            weatherfx::Params p;
+            app::FxKindFor(s, &wr, p);
+            SYSTEMTIME t;
+            const ULONGLONG before = NowUtc(), now = app::ClockNow(&t);
+            const bool good = f.shown >= 0 ? t.wHour * 60 + t.wMinute == f.shown && p.isDay == f.asDay
+                                           : now >= before && now - before < 600000000;   // (the real time: just now)
+            ok = ok && good;
+            report += Fmt(L"    %s  fixed time %s%s: %02d:%02d, %s\r\n", good ? L"ok  " : L"FAIL", f.time, f.on ? L"" : L", debug mode off",
+                          t.wHour, t.wMinute, p.isDay ? L"day" : L"night");
+        }
+        app::g_s = kept;
+    }
+    // The debug menu's full weather line: every extra, also with every threshold at its highest, and the moon asked for.
+    for (const bool fahrenheit : { false, true })
+        for (const bool strict : { false, true })
+            for (const bool day : { false, true }) {
+                Settings s;
+                if (strict) { s.feelsLikeDiff = 50; s.windThreshold = 500; s.rainThreshold = 100; s.rainHours = 1; s.uvThreshold = 20; s.sunHours = 0.5; }
+                const ULONGLONG now = NowUtc();
+                WeatherReading wr = MadeUpReading(now, s, fahrenheit, 0, day);
+                wr.moon = 2;
+                unsigned shown = 0;
+                const std::wstring line = FormatWeatherLine(wr, now, s, fahrenheit, 0, &shown);
+                const bool good = shown == (kExtraFeels | kExtraWind | kExtraRain | kExtraSun | kExtraAir | kExtraUv) && !line.empty() &&
+                                  line[0] == (day ? icon::Clear : (wchar_t)(icon::MoonPhase0 + 2));
+                ok = ok && good;
+                report += Fmt(L"    %s  full weather line, %s, %s%s: extras %02X\r\n", good ? L"ok  " : L"FAIL", fahrenheit ? L"F" : L"C",
+                              day ? L"day" : L"night", strict ? L", highest thresholds" : L"", shown);
+            }
     // The moon on days of a known phase, UTC.
     struct Moon { WORD year, month, day, hour; double phase; };
     static const Moon kMoons[] = { { 2024, 4, 8, 18, 0 }, { 2025, 3, 14, 7, 0.5 }, { 2025, 9, 7, 18, 0.5 }, { 2026, 8, 12, 18, 0 } };   // (eclipses)
@@ -683,7 +733,8 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
 // The same for the other places (Position). In a corner:
 //  - the lines' ink ends at the margin, and that of the two weather lines, together, at one distance from the time's:
 //    within kTol px, and for the distance as much again;
-//  - the two weather lines share two columns: number under number, and the arrows under the icons' middles;
+//  - the two weather lines share two columns: number under number, and the arrows under the icons' middles. A
+//    temperature alone on its line is in the column beside the time;
 //  - the time and the weather stay where they are whatever comes and goes, also at another minute; a digit whose ink
 //    is not as wide as a 0's may then end a little off the margin or the distance, on the right of the time;
 //  - the lines keep their places at every scaling: kRows px, as above;
@@ -780,8 +831,8 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                     if (gap > 2 * kTol + (side ? 0 : in * k) || gap < -2 * kTol - (side ? 0 : out * k)) fail(name + Fmt(L": the weather is %+.2f px off its distance from the time", gap));
                     for (int col = 0; col < (look.sun ? 2 : 1); ++col) {
                         float icon[2]{}, number[2]{};
-                        if (!column(f.weather.Get(), f.weatherText, f.weatherOrigin.x, col, icon[0], number[0]) ||
-                            !column(f.highLow.Get(), f.highLowText, f.highLowOrigin.x, col, icon[1], number[1])) { fail(name + Fmt(L": no column %d", col + 1)); continue; }
+                        if (!column(f.weather.Get(), f.weatherText, f.weatherOrigin.x, col, icon[0], number[0]) ||   // (its first is the second if it is alone on the right)
+                            !column(f.highLow.Get(), f.highLowText, f.highLowOrigin.x, side && !look.sun ? 1 : col, icon[1], number[1])) { fail(name + Fmt(L": no column %d", col + 1)); continue; }
                         if (std::fabs(number[1] - number[0]) * k > 0.1f || std::fabs(icon[1] - icon[0]) * k > kTol)
                             fail(name + Fmt(L": column %d is out of line, %+.2f px (arrow %+.2f)", col + 1, (number[1] - number[0]) * k, (icon[1] - icon[0]) * k));
                     }
