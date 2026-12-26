@@ -49,7 +49,7 @@ struct FrameLayout {
     float hhmmWidth = 0;         // width of "00:00", DIPs, whatever the time
     float weatherBudget = 0;     // the most the weather line may take: WeatherMaxWidth % of that, and what the screen has room for
     float weatherGap = 0;        // in a corner, between the time and the weather beside it, DIPs
-    float weatherEdge = 0;       // the same: where the weather lines' ink ends on that side, DIPs inside the bitmap
+    float weatherEdge = 0;       // the same: where the weather's ink ends on that side, DIPs inside the bitmap
     // Style the frame was laid out with (each monitor can have its own settings).
     double opacity = 80, shadowOpacity = 0, shadowBlur = 0, shadowOffsetY = 0;
     bool shadow = false;
@@ -210,8 +210,8 @@ public:
                        float* widthDip = nullptr);
     // Step 1b, after Prepare: moves the date, weather and now-playing lines so their ink, not
     // their advance box, is centred (a leading icon or a trailing "°" otherwise pulls a line
-    // aside). The time is trued up too, by its colon. In a corner the lines' ink ends at the outer edge instead, and the
-    // two weather lines at the same distance from the time's.
+    // aside). The time is trued up too, by its colon. In a corner the lines' ink ends at the outer edge instead, and that
+    // of the two weather lines, moved as one, at a fixed distance from the time's.
     void CentreLines(FrameLayout& f);
 
     // Notification-area icon: the app icon's clock and hill, white or black,
@@ -228,6 +228,9 @@ private:
                                                 std::vector<FrameLayout::Icon>& icons);
     // A time's ink (MeasureInk), kept for the last few times.
     bool TimeInk(IDWriteTextLayout* layout, const std::wstring& text, const Settings& s, Ink& ink);
+    // The two weather lines of a corner as a grid: widens their gaps so that they share their first two columns.
+    // inset: where each line then starts, DIPs from the grid's left edge.
+    void AlignWeather(FrameLayout& f, float (&inset)[2]);
     // Prepare's second half for a corner.
     void PlaceInCorner(const Settings& s, double mediaSize, FrameLayout& f);
     // LineInkOffset, once per text and style. originX: the line's.

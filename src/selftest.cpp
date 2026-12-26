@@ -681,8 +681,9 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
 }
 
 // The same for the other places (Position). In a corner:
-//  - the lines' ink ends at the margin, and that of the two weather lines at one distance from the time's: within
-//    kTol px, and for the distance as much again;
+//  - the lines' ink ends at the margin, and that of the two weather lines, together, at one distance from the time's:
+//    within kTol px, and for the distance as much again;
+//  - the two weather lines share two columns: number under number, and the arrows under the icons' middles;
 //  - the time and the weather stay where they are whatever comes and goes, also at another minute; a digit whose ink
 //    is not as wide as a 0's may then end a little off the margin or the distance, on the right of the time;
 //  - the lines keep their places at every scaling: kRows px, as above;
@@ -693,10 +694,10 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
 bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
     constexpr float kTol = 0.6f, kRows = 2.f, kInside = 3.f, kOutside = 1.2f;   // (the last two: DIPs, a 1's and a 4's ink against a 0's)
     using CR = ClockRenderer;
-    // other: a time with the same first digit; moon: a clear night with a half moon, its dark half in front
-    struct Look { const wchar_t *date, *time, *other; bool moon = false; };
+    // other: a time with the same first digit; moon: a clear night with a half moon, its dark half in front; sun: a sunset is due
+    struct Look { const wchar_t *date, *time, *other; bool moon = false, sun = false; };
     static constexpr Look kLooks[] = {
-        { L"Wednesday, December 23", L"14:20", L"11:11" },
+        { L"Wednesday, December 23", L"14:20", L"11:11", false, true },
         { L"Friday, May 1", L"11:11 PM", L"12:48 PM" },
         { L"Tuesday, July 7", L"7:01", L"7:48", true },
     };
@@ -713,6 +714,8 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
     WeatherReading w;
     w.valid = true; w.code = 3; w.isDay = true; w.temp = 8; w.high = 11; w.low = -3;
     w.fetchedUtc = ToFileTime(now);
+    WeatherReading evening = w;
+    evening.sunUtc[1] = now + kHour;
     WeatherReading night = w;
     night.code = 0; night.isDay = false;
     ULONGLONG moonAt = now;
@@ -721,6 +724,23 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
     WeatherReading busy = w;
     busy.hasApparent = busy.hasWind = true; busy.apparent = 3; busy.windSpeed = 60; busy.rainChance = 90; busy.rainAtUtc = now;
     const std::wstring track = std::wstring(1, icon::Music) + L" Bonobo \u2014 Kerala";
+    // Where the icon (its middle) and the number of a weather line's column are, DIPs in the bitmap.
+    auto column = [](IDWriteTextLayout* layout, const std::wstring& text, float originX, int col, float& icon, float& number) {
+        size_t at = 0;
+        for (; col > 0; --col) {
+            at = text.find(kGroupGap, at);
+            if (at == std::wstring::npos) return false;
+            at += std::size(kGroupGap) - 1;
+        }
+        if (at + 2 >= text.size() || text[at + 1] != kIconGap) return false;
+        FLOAT x = 0, y = 0;
+        DWRITE_HIT_TEST_METRICS a{}, b{};
+        if (FAILED(layout->HitTestTextPosition((UINT32)at, FALSE, &x, &y, &a)) ||
+            FAILED(layout->HitTestTextPosition((UINT32)at + 2, FALSE, &x, &y, &b))) return false;
+        icon = originX + a.left + a.width / 2;
+        number = originX + b.left;
+        return true;
+    };
     float rows[std::size(kCorners)][std::size(kLooks)][kN][2]{};   // each line's top and bottom from the anchor at 500%, DIPs
     for (size_t at = std::size(kScales); at-- > 0;) {              // (from the finest)
         const int scale = kScales[at];
@@ -728,7 +748,7 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
         const float k = scale / 100.f;
         for (size_t i = 0; i < std::size(kLooks); ++i) {
             const Look& look = kLooks[i];
-            const WeatherReading& sky = look.moon ? night : w;
+            const WeatherReading& sky = look.moon ? night : look.sun ? evening : w;
             const ULONGLONG when = look.moon ? moonAt : now;
             const wchar_t last = look.time[wcslen(look.time) - 1];
             const float in = last == L'0' || last == L'M' ? 0 : kInside, out = in > 0 ? kOutside : 0;   // the time's right end
@@ -756,9 +776,14 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                         if (!loose && std::fabs(outer[l]) > std::fabs(worst)) worst = outer[l];
                         if (outer[l] > kTol + (loose ? out * k : 0) || outer[l] < -kTol - (loose ? in * k : 0)) fail(name + Fmt(L": the %s is %+.2f px off the margin", kLines[l].name, outer[l]));
                     }
-                    for (size_t l = kBeside; l < kN; ++l) {
-                        const float gap = std::fabs(outer[l] - inner[kTime]) - f.weatherGap * k;
-                        if (gap > 2 * kTol + (side ? 0 : in * k) || gap < -2 * kTol - (side ? 0 : out * k)) fail(name + Fmt(L": the %s is %+.2f px off its distance from the time", kLines[l].name, gap));
+                    const float gap = std::min(std::fabs(outer[kBeside] - inner[kTime]), std::fabs(outer[kBeside + 1] - inner[kTime])) - f.weatherGap * k;
+                    if (gap > 2 * kTol + (side ? 0 : in * k) || gap < -2 * kTol - (side ? 0 : out * k)) fail(name + Fmt(L": the weather is %+.2f px off its distance from the time", gap));
+                    for (int col = 0; col < (look.sun ? 2 : 1); ++col) {
+                        float icon[2]{}, number[2]{};
+                        if (!column(f.weather.Get(), f.weatherText, f.weatherOrigin.x, col, icon[0], number[0]) ||
+                            !column(f.highLow.Get(), f.highLowText, f.highLowOrigin.x, col, icon[1], number[1])) { fail(name + Fmt(L": no column %d", col + 1)); continue; }
+                        if (std::fabs(number[1] - number[0]) * k > 0.1f || std::fabs(icon[1] - icon[0]) * k > kTol)
+                            fail(name + Fmt(L": column %d is out of line, %+.2f px (arrow %+.2f)", col + 1, (number[1] - number[0]) * k, (icon[1] - icon[0]) * k));
                     }
                     if (ink[side][kBeside].bottom >= ink[side][kBeside + 1].top) fail(name + L": the weather lines touch");
                 } else if (f.g.width != top[side].g.width || f.g.height != top[side].g.height || f.timeOrigin.x != top[side].timeOrigin.x) {

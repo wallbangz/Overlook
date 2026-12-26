@@ -111,15 +111,14 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     if (nowUtc > thenU && (nowUtc - thenU) / kTicksPerSecond > kWeatherStaleSeconds) return L"";
 
     const wchar_t* en = L"\u2002";   // en space (escaped: an invisible character is easily lost in editing)
-    const wchar_t* em = L"\u2002\u2004";   // between groups: en + a third (~0.8 em; a full em left holes)
+    const wchar_t* em = kGroupGap;
     const wchar_t moon = (wchar_t)(icon::MoonPhase0 + MoonPhaseIndex(nowUtc, w.latitude < 0));
     std::wstring line = std::wstring(1, WeatherIcon(w.code, DayAt(w, nowUtc), moon)) + kIconGap + Degrees(w.temp);
     if (s.feelsLike && w.hasApparent && std::fabs(w.apparent - w.temp) >= s.feelsLikeDiff &&
         lround(w.apparent) != lround(w.temp) && use(kExtraFeels))
         line += std::wstring(em) + L"feels " + Degrees(w.apparent);
-    const std::wstring highLow = s.highLow ? L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low) : std::wstring();   // ↑ high  ↓ low
-    const bool corner = PlaceOf(s).corner;   // there it is a line of its own
-    if (!corner && s.highLow) line += em + highLow;
+    const bool corner = PlaceOf(s).corner;   // there the high and low are a line of their own
+    if (!corner && s.highLow) line += std::wstring(em) + L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low);   // ↑ high  ↓ low
     if (s.wind && w.hasWind && w.windSpeed >= s.windThreshold && use(kExtraWind)) {
         static const wchar_t* kCompass[] = { L"N", L"NE", L"E", L"SE", L"S", L"SW", L"W", L"NW" };
         wchar_t b[48];
@@ -160,7 +159,7 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
         (s.sunHours <= 0 || at - nowUtc <= (ULONGLONG)(s.sunHours * (double)kTicksPerHour)) && LocalMinutes(at) >= 0 &&
         use(kExtraSun))
         line += std::wstring(em) + (sunrise ? kSunriseIcon : kSunsetIcon) + kIconGap + ClockText(LocalMinutes(at), s);
-    if (corner && s.highLow) line += L"\n" + highLow;
+    if (corner && s.highLow) line += std::wstring(L"\n↑") + kIconGap + Degrees(w.high) + em + L"↓" + kIconGap + Degrees(w.low);
     return line;
 }
 
