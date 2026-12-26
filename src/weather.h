@@ -34,6 +34,7 @@ struct WeatherReading {
     double latitude = 0;      // of the location (the moon's lit side flips south of the equator)
     double uvIndex = -1;      // current UV index, -1 if unknown
     int euAqi = -1, usAqi = -1;   // current European / US air-quality index, -1 if unknown
+    int moon = -1;            // the debug menu's moon phase, 0-7 as MoonPhaseIndex (north); -1 = by the date
     bool fahrenheit = false;  // units the reading is in
     ULONGLONG fetchedAt = 0;  // GetTickCount64() when this reading was received (0 = loaded from cache)
     FILETIME fetchedUtc{};    // wall-clock time of the fetch (survives restarts, for staleness)

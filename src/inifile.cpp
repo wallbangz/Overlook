@@ -595,7 +595,7 @@ std::wstring AltText(const KeyDef& k) {
     if (k.b) return d.*k.b ? L"0" : L"1";
     if (k.s) return L"zz test";
     if (k.c) return L"#123456";
-    if (k.i) return L"61";
+    if (k.i) return L"6";
     for (double f : { 0.37, 0.61 }) {
         const double v = std::round((k.lo + (k.hi - k.lo) * f) * 10) / 10;
         if (v != d.*k.n) return Fmt(v);

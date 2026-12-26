@@ -914,6 +914,7 @@ void ShowDebugBadge(const Clock& c) {
     const bool note = ForcedNoteShows(c, forced);
     std::wstring text = g_s.debugMode ? L"DEBUG MODE" : L"";
     if (DebugFixedTime() >= 0) text += L"  ·  FAKE TIME";
+    if (g_s.debugMode && g_s.debugWeatherLine && c.s.showWeather) text += L"  ·  FAKE WEATHER";
     if (forced && (g_s.debugMode || note)) {
         std::wstring name = forced;
         for (auto& ch : name) ch = towupper(ch);
@@ -939,11 +940,17 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     if (g_playShown >= 0) { t.wHour = (WORD)(g_playShown / 60); t.wMinute = (WORD)(g_playShown % 60); }
     tx.time = FormatTime(t, s);
     WeatherReading wr;
-    const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
-    if (haveWeather && DebugFixedTime() >= 0) {   // as old as it really is, not as the fixed time makes it
+    bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
+    if (g_s.debugMode && g_s.debugWeatherLine) {
+        const double latitude = wr.latitude;
+        wr = MadeUpReading(now, s, g_s.weatherFahrenheit, g_s.debugWeatherCode >= 0 ? g_s.debugWeatherCode : 63, !haveWeather || DayAt(wr, now));
+        wr.latitude = latitude;   // (the moon's lit side)
+        haveWeather = true;
+    } else if (haveWeather && DebugFixedTime() >= 0) {   // as old as it really is, not as the fixed time makes it
         const ULONGLONG at = ((ULONGLONG(wr.fetchedUtc.dwHighDateTime) << 32) | wr.fetchedUtc.dwLowDateTime) + (now - NowUtc());
         wr.fetchedUtc = { (DWORD)at, (DWORD)(at >> 32) };
     }
+    if (g_s.debugMode) wr.moon = g_s.debugMoonPhase;
     tx.media = MediaText(s, &tx.mediaPaused);
     if (!PrepareFitted(g_r, s, mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, now, g_s.weatherFahrenheit,
                        f.lay, &tx.weather, nullptr, tx.media, RoomFor(mon, s, s.horizontalOffset))) {

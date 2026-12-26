@@ -799,6 +799,8 @@ void Window::BuildControls() {
             it.icon = 0xE768;
             place(d, it);
         }
+        toggle(L"DebugWeatherLine", L"Full weather line",
+               L"Made-up weather with every extra you have on, as many as fit. The icon follows Simulate weather", 0xE753);
         header(d, L"Effects");
         toggle(L"DebugEffectsEverywhere", L"Effects on every monitor", L"Treats Weather effects as on for every clock", 0xE7F4);
         const int w = add(Kind::Combo, d, L"DebugWeatherCode", L"Simulate weather",
@@ -836,6 +838,14 @@ void Window::BuildControls() {
         }
         endExp();
         toggle(L"DebugNight", L"Pretend it's night", L"Draws the effects as they look at night", 0xE708);
+        {
+            const int m = add(Kind::Combo, d, L"DebugMoonPhase", L"Moon phase",
+                              L"Seen with the Moon effect, or with a clear sky at night");
+            ctls[m].options = { { L"", L"The real one" }, { L"0", L"New moon" }, { L"1", L"Waxing crescent" }, { L"2", L"First quarter" },
+                                { L"3", L"Waxing gibbous" }, { L"4", L"Full moon" }, { L"5", L"Waning gibbous" },
+                                { L"6", L"Last quarter" }, { L"7", L"Waning crescent" } };
+            row({ m }, 0xE708);
+        }
         toggle(L"DebugIgnorePauses", L"Ignore pauses",
                L"Keep running when covered, on battery or with animations off", 0xE7BA);
         header(d, L"Feedback");

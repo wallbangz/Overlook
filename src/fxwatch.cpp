@@ -172,7 +172,8 @@ weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
         // The moon as it is now, in steps of about a day.
         if (!p.isDay) {
             p.south = have && wr.latitude < 0;
-            p.moon = (float)(std::lround(MoonPhase(ClockNow(), p.south) * 30) % 30 / 30.0);
+            if (dbg && g_s.debugMoonPhase >= 0) p.moon = MoonSeen(g_s.debugMoonPhase, p.south) / 8.f;
+            else p.moon = (float)(std::lround(MoonPhase(ClockNow(), p.south) * 30) % 30 / 30.0);
         }
     }
     return p;
@@ -252,9 +253,12 @@ std::wstring EffectsReport() {
         wchar_t time[16] = L"real";
         if (const int m = DebugFixedTime(); m >= 0) swprintf_s(time, L"%02d:%02d", m / 60, m % 60);
         swprintf_s(line, L"  effects on every monitor: %s\r\n  simulated weather: %s\r\n  wind: %s\r\n  amount: %s\r\n"
-                         L"  night: %s\r\n  ignore pauses: %s\r\n  time: %s\r\n",
+                         L"  night: %s\r\n  ignore pauses: %s\r\n  time: %s\r\n"
+                         L"  full weather line: %s\r\n  moon phase: %s\r\n",
                    g_s.debugEffectsEverywhere ? L"on" : L"off", code, wind, amount, g_s.debugNight ? L"on" : L"off",
-                   g_s.debugIgnorePauses ? L"on" : L"off", time);
+                   g_s.debugIgnorePauses ? L"on" : L"off", time,
+                   g_s.debugWeatherLine ? L"on" : L"off",
+                   g_s.debugMoonPhase >= 0 ? std::to_wstring(g_s.debugMoonPhase).c_str() : L"real");
         out += line;
     }
     swprintf_s(line, L"Effects on battery: %s\r\n", g_s.weatherEffectsOnBattery ? L"on" : L"off");

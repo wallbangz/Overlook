@@ -481,6 +481,23 @@ bool CheckEffects(std::wstring& report) {
         }
         app::g_s = kept;
     }
+    // The debug menu's full weather line: every extra, also with every threshold at its highest, and the moon asked for.
+    for (const bool fahrenheit : { false, true })
+        for (const bool strict : { false, true })
+            for (const bool day : { false, true }) {
+                Settings s;
+                if (strict) { s.feelsLikeDiff = 50; s.windThreshold = 500; s.rainThreshold = 100; s.rainHours = 1; s.uvThreshold = 20; s.sunHours = 0.5; }
+                const ULONGLONG now = NowUtc();
+                WeatherReading wr = MadeUpReading(now, s, fahrenheit, 0, day);
+                wr.moon = 2;
+                unsigned shown = 0;
+                const std::wstring line = FormatWeatherLine(wr, now, s, fahrenheit, 0, &shown);
+                const bool good = shown == (kExtraFeels | kExtraWind | kExtraRain | kExtraSun | kExtraAir | kExtraUv) && !line.empty() &&
+                                  line[0] == (day ? icon::Clear : (wchar_t)(icon::MoonPhase0 + 2));
+                ok = ok && good;
+                report += Fmt(L"    %s  full weather line, %s, %s%s: extras %02X\r\n", good ? L"ok  " : L"FAIL", fahrenheit ? L"F" : L"C",
+                              day ? L"day" : L"night", strict ? L", highest thresholds" : L"", shown);
+            }
     // The moon on days of a known phase, UTC.
     struct Moon { WORD year, month, day, hour; double phase; };
     static const Moon kMoons[] = { { 2024, 4, 8, 18, 0 }, { 2025, 3, 14, 7, 0.5 }, { 2025, 9, 7, 18, 0.5 }, { 2026, 8, 12, 18, 0 } };   // (eclipses)

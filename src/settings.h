@@ -89,6 +89,8 @@ struct Settings {
     bool   debugNight    = false;            // effects drawn as at night
     bool   debugIgnorePauses = false;        // effects run when covered, on battery... (not with the display off or locked)
     bool   debugTimeOn   = false;            // the desktop clocks stand still at debugTime (the screensaver keeps the real time)
+    bool   debugWeatherLine = false;         // the desktop clocks' weather line shows a made-up reading with every extra (MadeUpReading)
+    int    debugMoonPhase = -1;              // 0 new .. 4 full .. 7, for the effects and the weather line; -1 = the real one
     std::wstring debugTime = L"10:00";       // HH:MM, 24-hour, today; not a time = the real one
 
     // OLED care (per monitor)
