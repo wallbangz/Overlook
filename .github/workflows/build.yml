@@ -23,6 +23,8 @@ jobs:
 
       - name: Build
         shell: cmd
+        env:
+          _CL_: /WX   # here a compiler warning fails the build
         run: build.cmd
 
       # A GUI-subsystem exe: Start-Process -Wait is what makes PowerShell wait for it and see its exit code.
@@ -54,6 +56,13 @@ jobs:
         with:
           name: Overlook
           path: Overlook.zip
+
+      # Not in the zip: only for reading a crash report about this very build.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: Overlook-symbols
+          path: bin/Overlook.pdb
+          retention-days: 90
 
   release:
     needs: build
