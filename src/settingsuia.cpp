@@ -170,7 +170,7 @@ public:
         if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE;
         const Ctl& c = link_->w->ctls[i];
         if (!c.enabled) return UIA_E_ELEMENTNOTENABLED;
-        if (v < link_->w->SliderMin(i) || v > link_->w->SliderMax(i)) return E_INVALIDARG;
+        if (!(v >= link_->w->SliderMin(i) && v <= link_->w->SliderMax(i))) return E_INVALIDARG;   // (so written, it refuses NaN too)
         link_->w->UiaSetRange(i, v);
         return S_OK;
     }
@@ -218,8 +218,15 @@ public:
     }
 
     // IExpandCollapseProvider (a drop-down list)
-    IFACEMETHODIMP Expand() override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; link_->w->UiaExpand(i, true); return S_OK; }
-    IFACEMETHODIMP Collapse() override { const int i = Index(); if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE; link_->w->UiaExpand(i, false); return S_OK; }
+    HRESULT SetOpen(bool open) {
+        const int i = Index();
+        if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (!link_->w->ctls[i].enabled) return UIA_E_ELEMENTNOTENABLED;
+        link_->w->UiaExpand(i, open);
+        return S_OK;
+    }
+    IFACEMETHODIMP Expand() override { return SetOpen(true); }
+    IFACEMETHODIMP Collapse() override { return SetOpen(false); }
     IFACEMETHODIMP get_ExpandCollapseState(ExpandCollapseState* r) override {
         const int i = Index();
         if (i < 0) return UIA_E_ELEMENTNOTAVAILABLE;
@@ -464,7 +471,7 @@ private:
 
 // The element for control i, created once and reused (one reference returned to the caller).
 static Element* ElementFor(UiaLink* link, int i) {
-    if (!link->w || i < 0) return nullptr;
+    if (!link->w || i < 0 || i >= (int)link->w->ctls.size()) return nullptr;
     const int id = link->w->ctls[i].id;
     for (auto& e : link->cache) if (e.first == id) { e.second->AddRef(); return e.second; }
     Element* e = new Element(link, id);
@@ -627,6 +634,7 @@ IFACEMETHODIMP Node::GetPropertyValue(PROPERTYID p, VARIANT* v) {
     case UIA_AutomationIdPropertyId: {
         static const wchar_t* const kNames[] = { L"Root", L"Ctl", L"Pages", L"Page", L"Breadcrumb", L"Title", L"Heading", L"Note",
                                                  L"Preview", L"Expander", L"Options", L"Option" };
+        static_assert(ARRAYSIZE(kNames) == UiaNode::PopupItem + 1, "a name for each UiaNode::Type");
         str(std::wstring(kNames[n.type]) + (n.type == UiaNode::Pane || n.type == UiaNode::Tab ? L"" : L":" + std::to_wstring(n.a) +
             (n.type == UiaNode::PopupItem ? L"." + std::to_wstring(n.b) : L"")));
         break;
