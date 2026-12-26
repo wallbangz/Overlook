@@ -19,7 +19,8 @@ constexpr ULONGLONG kWeatherStaleSeconds = 3 * 60 * 60;
 // 12/24-hour format. Sunrise/sunset icons are the kSunriseIcon / kSunsetIcon placeholders
 // from render.h. nowUtc: FILETIME ticks, UTC.
 // omit: extras to leave out (WeatherExtra flags); shown (optional): the extras the line has.
-// In a corner (Position) it is two lines, with a line break between them: the second is the high and low (HighLow=0: only the first).
+// In a corner (Position) it is two lines, with a line break between them: the second is the high and low (HighLow=0: only the first),
+// each arrow with kIconGap after it, so that the renderer can line both up in columns.
 enum WeatherExtra : unsigned { kExtraFeels = 1, kExtraWind = 2, kExtraRain = 4, kExtraSun = 8, kExtraAir = 16, kExtraUv = 32 };
 std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const Settings& s, bool fahrenheit,
                                unsigned omit = 0, unsigned* shown = nullptr);
@@ -31,6 +32,8 @@ WeatherReading MadeUpReading(ULONGLONG nowUtc, const Settings& s, bool fahrenhei
 // Between an icon and the text it belongs to: clearly less than between two groups, so it isn't read with the
 // one before it.
 constexpr wchar_t kIconGap = L'\u2004';   // a third of an em
+// Between two groups: en + a third (~0.8 em; a full em left holes).
+constexpr wchar_t kGroupGap[] = L"\u2002\u2004";
 
 // Prepare() a frame (see render.h) whose weather line is no wider than WeatherMaxWidth % of the time, nor
 // than the screen (room): on a busy day extras are left out, least important first (sunrise/sunset, wind,
