@@ -1167,8 +1167,8 @@ bool ApplySettings() {   // false: the file can't be read now, and nothing chang
     if (g_s.startWithWindows != IsAutostartEnabled()) SetAutostart(g_s.startWithWindows);
     if (g_s.trayIcon != old.trayIcon) UpdateTray();   // (its look follows DPI and theme, handled where they change)
     UpdateMediaWatch();
-    // (No InvalidateWallpaperCache: no setting changes how the wallpaper is decoded, and decoding
-    // it again cost 40-100 ms per monitor on every settings change.)
+    // (The decoded wallpapers are kept: no setting changes how they are decoded, and decoding them
+    // again cost 40-100 ms per monitor on every settings change.)
     for (auto& c : g_clocks) c->darkState = -1;   // BrightThreshold etc. may have changed: decide afresh
     // AirQuality newly on (anywhere): fetch now rather than at the next half hour.
     const bool airNow = !g_airWanted && AnyClockWants(&Settings::airQuality);
@@ -1497,38 +1497,53 @@ LRESULT CALLBACK CtlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 }  // namespace app
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
+// What Overlook was started with. Switches are whole arguments: a folder called "my--exit" isn't one.
+struct CommandLine {
+    std::vector<std::wstring> args;
+    CommandLine() {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 1; argv && i < argc; ++i) args.push_back(argv[i]);
+        if (argv) LocalFree(argv);
+    }
+    bool Has(const wchar_t* name) const { return std::find(args.begin(), args.end(), name) != args.end(); }
+    // The path after a switch, up to the next one. (One with spaces works without quotes too.)
+    std::wstring After(const wchar_t* name) const {
+        std::wstring out;
+        auto it = std::find(args.begin(), args.end(), name);
+        while (it != args.end() && ++it != args.end()) {
+            if (*it == L"--light") continue;   // (it takes no path)
+            if (it->rfind(L"--", 0) == 0) break;
+            out += L" " + *it;
+        }
+        return TrimArg(out);
+    }
+};
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_inst = inst;
     // DLLs loaded by name from here on (by Windows' components too) come from System32 only, as the imported ones
     // do (build.cmd): never from the exe's own folder, often Downloads. A full path still works.
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
-    const bool exitCmd = wcsstr(cmdLine, L"--exit") != nullptr;
-    const bool settingsCmd = wcsstr(cmdLine, L"--settings") != nullptr;
+    const CommandLine cmd;
+    const bool exitCmd = cmd.Has(L"--exit"), settingsCmd = cmd.Has(L"--settings");
     HWND saverParent = nullptr;
     if (const wchar_t mode = SaverMode(saverParent)) {   // a screensaver run: its own process, no mutex
         // ExitProcess, not return: as with the clock, a media watcher left running must not see its globals destroyed.
         ExitProcess((UINT)(mode == L'c' ? SaverConfigure() : RunScreensaver(mode, saverParent)));
     }
-    if (const wchar_t* t = wcsstr(cmdLine, L"--ini-test")) {   // --ini-test <folder>: Overlook.ini round trips
-        const std::wstring dir = TrimArg(t + wcslen(L"--ini-test"));
+    if (cmd.Has(L"--ini-test")) {   // --ini-test <folder>: Overlook.ini round trips
+        const std::wstring dir = cmd.After(L"--ini-test");
         return RunIniTest(dir.empty() ? DataDir() : dir);
     }
-    if (const wchar_t* t = wcsstr(cmdLine, L"--update-test")) {   // --update-test <folder>: version and JSON checks
-        const std::wstring dir = TrimArg(t + wcslen(L"--update-test"));
+    if (cmd.Has(L"--update-test")) {   // --update-test <folder>: version and JSON checks
+        const std::wstring dir = cmd.After(L"--update-test");
         return RunUpdateTest(dir.empty() ? DataDir() : dir);
     }
-    if (const wchar_t* t = wcsstr(cmdLine, L"--settings-shot")) {   // --settings-shot <folder> [--light]: the settings window's pages as PNGs
-        std::wstring dir = t + wcslen(L"--settings-shot");
-        bool light = false;
-        std::wstring wall;
-        if (const size_t w = dir.find(L"--wallpaper"); w != std::wstring::npos) {   // the preview's backdrop: this image
-            wall = dir.substr(w + wcslen(L"--wallpaper"));
-            dir.erase(w);
-            if (const size_t l = wall.find(L"--light"); l != std::wstring::npos) { light = true; wall.erase(l, wcslen(L"--light")); }
-            wall = TrimArg(wall);
-        }
-        if (const size_t l = dir.find(L"--light"); l != std::wstring::npos) { light = true; dir.erase(l, wcslen(L"--light")); }
-        dir = TrimArg(dir);
+    if (cmd.Has(L"--settings-shot")) {   // --settings-shot <folder> [--light] [--wallpaper <image>]: the settings window's pages as PNGs
+        std::wstring dir = cmd.After(L"--settings-shot");
+        const std::wstring wall = cmd.After(L"--wallpaper");   // the preview's backdrop: this image
+        const bool light = cmd.Has(L"--light");
         if (dir.empty()) dir = DataDir();
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         int rc;
@@ -1542,33 +1557,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         CoUninitialize();
         return rc;
     }
-    if (const wchar_t* t = wcsstr(cmdLine, L"--weather-test")) {
-        const std::wstring dir = TrimArg(t + wcslen(L"--weather-test"));
+    if (cmd.Has(L"--weather-test")) {
+        const std::wstring dir = cmd.After(L"--weather-test");
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         const int rc = RunWeatherTest(dir);
         CoUninitialize();
         return rc;
     }
-    if (wcsstr(cmdLine, L"--demo")) {   // --demo <folder> <dark image> <light image>
-        int argc = 0;
-        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-        int rc = 1;
-        for (int i = 1; argv && i + 3 < argc; ++i)
-            if (wcscmp(argv[i], L"--demo") == 0) {
-                CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-                rc = RunDemo(argv[i + 1], argv[i + 2], argv[i + 3]);   // (COM stays up: g_r is released at exit)
-                break;
-            }
-        if (argv) LocalFree(argv);
-        return rc;
+    if (const auto demo = std::find(cmd.args.begin(), cmd.args.end(), L"--demo"); demo != cmd.args.end()) {   // --demo <folder> <dark image> <light image>
+        if (cmd.args.end() - demo < 4) return 1;
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        return RunDemo(demo[1], demo[2], demo[3]);   // (COM stays up: g_r is released at exit)
     }
-    if (const wchar_t* t = wcsstr(cmdLine, L"--preview")) {
-        std::wstring dir = t + wcslen(L"--preview"), wall;
-        if (const size_t w = dir.find(L"--wallpaper"); w != std::wstring::npos) {   // draw over this image instead
-            wall = TrimArg(dir.substr(w + wcslen(L"--wallpaper")));
-            dir.erase(w);
-        }
-        dir = TrimArg(dir);
+    if (cmd.Has(L"--preview")) {   // --preview <folder> [--wallpaper <image>]: draw over this image instead
+        std::wstring dir = cmd.After(L"--preview");
+        const std::wstring wall = cmd.After(L"--wallpaper");
         if (dir.empty()) dir = DataDir();
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         const int rc = RunPreview(dir, wall);

@@ -23,8 +23,8 @@ namespace {
 std::mutex g_mu;
 NowPlaying g_snap;
 
-HWND g_notify = nullptr;
-UINT g_msg = 0;
+std::atomic<HWND> g_notify{ nullptr };   // (atomic: a worker that MediaWatchStop left behind may still read them)
+std::atomic<UINT> g_msg{ 0 };
 HANDLE g_stopEvt = nullptr;
 HANDLE g_refreshEvt = nullptr; // set by WinRT event handlers; the worker does the actual work
 HANDLE g_answeredEvt = nullptr; // a request to the media service or to an app was answered (see Answered)
@@ -189,7 +189,7 @@ void Refresh() {
                 Private(n.artist).c_str(), Private(n.title).c_str());
         else
             Log(L"media: nothing active (from the allowed apps)");
-        if (g_notify) PostMessageW(g_notify, g_msg, 0, 0);
+        if (const HWND notify = g_notify) PostMessageW(notify, g_msg, 0, 0);
     }
 }
 

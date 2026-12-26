@@ -593,7 +593,7 @@ void ClockRenderer::ResetDevices() {
 
 void ClockRenderer::ReleaseTarget(HWND hwnd) {
     const size_t n = targets_.size();
-    std::erase_if(targets_, [hwnd](const Target& t) { return !hwnd || t.hwnd == hwnd; });
+    std::erase_if(targets_, [hwnd](const auto& t) { return !hwnd || t->hwnd == hwnd; });
     if (dcomp_ && targets_.size() != n) dcomp_->Commit();
 }
 
@@ -617,9 +617,9 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     const UINT32 all = len >= 32 ? ~0u : (1u << len) - 1;
     const bool masked = (timeMask & all) != all;
     ComPtr<ID2D1SolidColorBrush> brush, clear;
-    offDc_->CreateSolidColorBrush(ToColor(color, (float)(f.opacity / 100.0)), &brush);
+    if (FAILED(offDc_->CreateSolidColorBrush(ToColor(color, (float)(f.opacity / 100.0)), &brush))) return nullptr;
     if (masked) {
-        offDc_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0), &clear);
+        if (FAILED(offDc_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0), &clear))) return nullptr;
         for (UINT32 i = 0; i < len && i < 32; ++i)
             if (!(timeMask & (1u << i))) f.time->SetDrawingEffect(clear.Get(), { i, 1 });
     }
@@ -630,17 +630,18 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     offDc_->Clear(D2D1::ColorF(0, 0, 0, 0));
     if (drawDate) offDc_->DrawTextLayout(f.dateOrigin, f.date.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
     if (timeMask) offDc_->DrawTextLayout(f.timeOrigin, f.time.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
+    bool drawn = true;   // false: a line is missing, so the frame isn't used
     // A line in the date's font with drawn icons (the weather and now-playing lines).
     auto drawLine = [&](IDWriteTextLayout* layout, D2D1_POINT_2F origin, float baseline, float cap,
                         const std::vector<FrameLayout::Icon>& icons, float alpha) {
         ComPtr<ID2D1SolidColorBrush> lineBrush = brush;
-        if (alpha < 1.f) offDc_->CreateSolidColorBrush(ToColor(color, (float)(f.opacity / 100.0) * alpha), &lineBrush);
+        if (alpha < 1.f && FAILED(offDc_->CreateSolidColorBrush(ToColor(color, (float)(f.opacity / 100.0) * alpha), &lineBrush))) { drawn = false; return; }
         offDc_->DrawTextLayout(origin, layout, lineBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
         if (icons.empty()) return;
         // Strokes overlap where they join, so they are drawn opaque into a layer that carries
         // the text's opacity (a translucent brush would darken every joint).
         ComPtr<ID2D1SolidColorBrush> solid;
-        offDc_->CreateSolidColorBrush(ToColor(color, 1.f), &solid);
+        if (FAILED(offDc_->CreateSolidColorBrush(ToColor(color, 1.f), &solid))) { drawn = false; return; }
         offDc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                  D2D1::IdentityMatrix(), (float)(f.opacity / 100.0) * alpha), nullptr);
         for (const auto& icon : icons) {
@@ -663,11 +664,11 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
         drawLine(f.media.Get(), f.mediaOrigin, f.mediaBaseline, f.mediaCap, f.mediaIcons, f.mediaAlpha * f.secondaryAlpha);
     if (f.guide) {   // self-test: the centre line
         ComPtr<ID2D1SolidColorBrush> red;
-        offDc_->CreateSolidColorBrush(D2D1::ColorF(1.f, 0.25f, 0.25f, 0.9f), &red);
         const float x = f.g.anchorX * 96.f / f.dpi;   // the boundary between the two middle pixel columns
-        offDc_->DrawLine({ x, 0 }, { x, H * 96.f / f.dpi }, red.Get(), 2.f * 96.f / f.dpi);
+        if (SUCCEEDED(offDc_->CreateSolidColorBrush(D2D1::ColorF(1.f, 0.25f, 0.25f, 0.9f), &red))) offDc_->DrawLine({ x, 0 }, { x, H * 96.f / f.dpi }, red.Get(), 2.f * 96.f / f.dpi);
     }
     HRESULT hr = offDc_->EndDraw();
+    if (SUCCEEDED(hr) && !drawn) hr = E_OUTOFMEMORY;
     if (masked) f.time->SetDrawingEffect(nullptr, { 0, len });
 
     // 2) Shadow + text = the finished frame.
@@ -736,9 +737,9 @@ bool ClockRenderer::SaveGallery(const std::wstring& path, const std::vector<Gall
     offDc_->SetTransform(D2D1::Matrix3x2F::Identity());
     offDc_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     ComPtr<ID2D1SolidColorBrush> bgA, bgB, text;
-    offDc_->CreateSolidColorBrush(D2D1::ColorF(0x2B3A55), &bgA);
-    offDc_->CreateSolidColorBrush(D2D1::ColorF(0x34466A), &bgB);
-    offDc_->CreateSolidColorBrush(D2D1::ColorF(0xD0D5DE), &text);
+    if (FAILED(offDc_->CreateSolidColorBrush(D2D1::ColorF(0x2B3A55), &bgA)) || FAILED(offDc_->CreateSolidColorBrush(D2D1::ColorF(0x34466A), &bgB)) ||
+        FAILED(offDc_->CreateSolidColorBrush(D2D1::ColorF(0xD0D5DE), &text)))
+        return false;
 
     offDc_->SetTarget(target.Get());
     offDc_->BeginDraw();
@@ -1020,10 +1021,11 @@ void ClockRenderer::DrawWeatherIcon(ID2D1SolidColorBrush* brush, float x, float 
 
 ClockRenderer::Target* ClockRenderer::EnsureTarget(HWND hwnd) {
     if (!dcomp_ && !CreateDevices()) return nullptr;
-    for (auto& t : targets_) if (t.hwnd == hwnd) return &t;
+    for (auto& t : targets_) if (t->hwnd == hwnd) return t.get();
     // Targets of windows that no longer exist (Explorer took them down) are dropped here.
-    std::erase_if(targets_, [](const Target& t) { return !IsWindow(t.hwnd); });
-    Target t;
+    std::erase_if(targets_, [](const auto& t) { return !IsWindow(t->hwnd); });
+    auto made = std::make_unique<Target>();
+    Target& t = *made;
     t.hwnd = hwnd;
     HRESULT hr = dcomp_->CreateTargetForHwnd(hwnd, TRUE, &t.target);
     if (FAILED(hr)) { Log(L"CreateTargetForHwnd failed 0x%08X", hr); return nullptr; }
@@ -1034,8 +1036,8 @@ ClockRenderer::Target* ClockRenderer::EnsureTarget(HWND hwnd) {
     t.root->AddVisual(t.visual.Get(), TRUE, t.fx.Get());   // the text above the effects
     t.root->AddVisual(t.badge.Get(), TRUE, t.visual.Get());   // and the badge above the text
     t.target->SetRoot(t.root.Get());
-    targets_.push_back(std::move(t));
-    return &targets_.back();
+    targets_.push_back(std::move(made));
+    return targets_.back().get();
 }
 
 IDCompositionVisual* ClockRenderer::FxLayer(HWND hwnd, std::vector<ComPtr<IUnknown>>** keep) {
@@ -1076,7 +1078,8 @@ bool ClockRenderer::Conceal(HWND hwnd) {
 }
 
 bool ClockRenderer::Reveal(HWND hwnd, double seconds) {
-    for (Target& t : targets_) {
+    for (auto& each : targets_) {
+        Target& t = *each;
         if (t.hwnd != hwnd || !t.rootGroup) continue;   // (a target made since, after a lost device, is solid)
         ComPtr<IDCompositionAnimation> fade = seconds > 0 ? Ease(seconds, 0.f, 1.f) : nullptr;
         if (fade && SUCCEEDED(t.rootGroup->SetOpacity(fade.Get()))) {
@@ -1382,6 +1385,9 @@ bool ClockRenderer::Animate(HWND hwnd, const AnimLayer* layers, int count, doubl
     t->visual->RemoveAllVisuals();
     t->anim.clear();
 
+    // Nothing half-built stays for a later commit to show.
+    auto failed = [&] { t->visual->RemoveAllVisuals(); t->anim.clear(); return false; };
+
     // Fade-outs first (bottom), then fade-ins, then solid layers on top.
     IDCompositionVisual* below = nullptr;
     for (AnimLayer::Kind pass : { AnimLayer::FadeOut, AnimLayer::FadeIn, AnimLayer::Solid }) {
@@ -1394,13 +1400,13 @@ bool ClockRenderer::Animate(HWND hwnd, const AnimLayer* layers, int count, doubl
             if (FAILED(dcomp_->CreateSurface(sz.width, sz.height, DXGI_FORMAT_B8G8R8A8_UNORM,
                                              DXGI_ALPHA_MODE_PREMULTIPLIED, &surface)) ||
                 !CopyToSurface(surface.Get(), L.bmp) || FAILED(dcomp_->CreateVisual(&v)))
-                return false;
+                return failed();
             v->SetContent(surface.Get());
             if (L.x0 == L.x1) v->SetOffsetX(L.x0); else { auto a = Ease(seconds, L.x0, L.x1); v->SetOffsetX(a.Get()); t->anim.push_back(a); }
             if (L.y0 == L.y1) v->SetOffsetY(L.y0); else { auto a = Ease(seconds, L.y0, L.y1); v->SetOffsetY(a.Get()); t->anim.push_back(a); }
             if (L.kind != AnimLayer::Solid) {
                 ComPtr<IDCompositionEffectGroup> fx;
-                if (FAILED(dcomp_->CreateEffectGroup(&fx))) return false;
+                if (FAILED(dcomp_->CreateEffectGroup(&fx))) return failed();
                 auto curve = L.kind == AnimLayer::FadeIn ? Ease(seconds, 0.f, 1.f) : FadeOutCurve(seconds, textAlpha);
                 fx->SetOpacity(curve.Get());
                 v->SetEffect(fx.Get());
@@ -1543,7 +1549,7 @@ bool ClockRenderer::MeasureInk(IDWriteTextLayout* layout, Ink& ink) {
         96.f * kScale, 96.f * kScale);
     if (FAILED(d2d_->CreateWicBitmapRenderTarget(wbmp.Get(), props, &rt))) return false;
     ComPtr<ID2D1SolidColorBrush> brush;
-    rt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush);
+    if (FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush))) return false;
     rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt->BeginDraw();
     rt->Clear(D2D1::ColorF(0, 0, 0, 0));

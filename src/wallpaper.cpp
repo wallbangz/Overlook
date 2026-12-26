@@ -566,11 +566,6 @@ DWORD WINAPI WorkerMain(void*) {
 
 } // namespace
 
-void InvalidateWallpaperCache() {
-    Exclusive l;
-    g_images.clear();
-}
-
 void InvalidateWallpaperInfo() {
     if (!g_async) {
         Exclusive l;
@@ -590,8 +585,8 @@ void StartWallpaperWorker(HWND notify, UINT msg) {
     if (g_thread) return;
     g_notify = notify;
     g_msg = msg;
-    g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    g_passDone = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_wake) g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_passDone) g_passDone = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_async = true;
     g_thread = CreateThread(nullptr, 0, WorkerMain, nullptr, 0, nullptr);
     if (!g_thread) { g_async = false; Log(L"wallpaper: no worker thread (%lu); sampling on the clock's thread", GetLastError()); }
@@ -604,7 +599,11 @@ void StopWallpaperWorker() {
     ReleaseSRWLockExclusive(&g_jobLock);
     SetEvent(g_wake);
     // A call into a hung Explorer can't be cut short: wait a moment, then leave it (the process is ending).
-    if (WaitForSingleObject(g_thread, 1000) != WAIT_OBJECT_0) Log(L"wallpaper: the worker is still busy; not waiting");
+    if (WaitForSingleObject(g_thread, 1000) != WAIT_OBJECT_0) {
+        Log(L"wallpaper: the worker is still busy; not waiting");
+    } else {
+        g_stop = false;   // it has ended: StartWallpaperWorker can start another
+    }
     CloseHandle(g_thread);
     g_thread = nullptr;
 }

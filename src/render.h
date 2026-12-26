@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 #include <wrl/client.h>
@@ -268,7 +269,7 @@ private:
     ComPtr<ID2D1Device> d2dDevice_;
     ComPtr<ID2D1DeviceContext> offDc_;          // draws the text layer
     ComPtr<IDCompositionDevice> dcomp_;
-    std::vector<Target> targets_;
+    std::vector<std::unique_ptr<Target>> targets_;   // (each stays where it is: FxLayer hands out pointers into them)
     ComPtr<IDWriteFactory5> dw_;
     ComPtr<IWICImagingFactory> wic_;
     ComPtr<IDWriteInMemoryFontFileLoader> loader_;

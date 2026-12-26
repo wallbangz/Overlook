@@ -47,9 +47,6 @@ bool WallpaperKnown(const RECT& monitorRect);
 // first time each is asked for: later calls don't wait. False if one is still unknown.
 bool WaitForWallpaper(const std::vector<RECT>& monitors, DWORD timeoutMs);
 
-// Drops the decoded images. Not needed for a new wallpaper: each sample compares the file and its
-// stamp with what was decoded.
-void InvalidateWallpaperCache();
 // Forgets what Explorer said each monitor shows (file, position, colour), so it is asked again. With
 // the worker, the old answers stay in use until the new ones come. Call on every sign the wallpaper
 // may have changed (SPI_SETDESKWALLPAPER, a new wallpaper layer, the Themes folder, a display or

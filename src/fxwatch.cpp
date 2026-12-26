@@ -490,7 +490,7 @@ bool FxPowerChanged(const POWERBROADCAST_SETTING& p) {
     const DWORD v = *reinterpret_cast<const DWORD*>(p.Data);
     if (p.PowerSetting == kPowerSavingStatus) g_saverLegacy = v != 0;
     else if (p.PowerSetting == kEnergySaverStatus) g_saverNew = v != 0;   // ENERGY_SAVER_STANDARD or _HIGH_SAVINGS
-    else if (p.PowerSetting == kAcDcPowerSource) { ReadPowerStatus(); g_onBattery = v != 0; }   // 1 battery, 2 UPS
+    else if (p.PowerSetting == kAcDcPowerSource) { ReadPowerStatus(); g_onBattery = v != 0; }   // 1 battery, 2 a UPS during a power cut (on mains power it is 0)
     else return false;
     return true;
 }

@@ -566,7 +566,7 @@ COLORREF StormColor(COLORREF c) {
 constexpr double kFallScale = 0.5;   // swap chain px per screen px; the compositor enlarges it (linear)
 constexpr double kFallHz = 60;
 constexpr DWORD kFallStopMs = 100;     // the most the UI thread waits for the drawing thread to end
-constexpr int kAtlasW = 1024;          // (the widest picture is far narrower)
+constexpr int kAtlasW = 1024;          // (the widest picture is far narrower; the atlas would grow with it)
 constexpr double kPlaceSeconds = 60;   // how often the pieces' places are written afresh
 
 std::vector<class FallEngine*> g_fallEngines;   // UI thread only: SetPaused finds them by window
@@ -713,19 +713,20 @@ private:
         scene_ = MakeFall(p_, bw_, bh_, kFallScale, light_);
         // Shelf packing: pictures left to right, a new row when one is full.
         std::vector<POINT> cells;
-        int cx = 0, cy = 0, rowH = 0;
+        int atlasW = kAtlasW, cx = 0, cy = 0, rowH = 0;
+        for (const CloudPicture& pic : scene_.pics) atlasW = std::max(atlasW, pic.w);
         for (const CloudPicture& pic : scene_.pics) {
-            if (cx + pic.w > kAtlasW) { cx = 0; cy += rowH; rowH = 0; }
+            if (cx + pic.w > atlasW) { cx = 0; cy += rowH; rowH = 0; }
             cells.push_back({ cx, cy });
             cx += pic.w; rowH = std::max(rowH, pic.h);
         }
         const int atlasH = std::max(1, cy + rowH);
-        std::vector<uint32_t> px(size_t(kAtlasW) * atlasH);
+        std::vector<uint32_t> px(size_t(atlasW) * atlasH);
         for (size_t i = 0; i < cells.size(); ++i)
             for (int y = 0; y < scene_.pics[i].h; ++y)
-                std::copy_n(&scene_.pics[i].px[size_t(y) * scene_.pics[i].w], scene_.pics[i].w, &px[(size_t(cells[i].y) + y) * kAtlasW + cells[i].x]);
-        const CD3D11_TEXTURE2D_DESC td(DXGI_FORMAT_B8G8R8A8_UNORM, kAtlasW, atlasH, 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
-        const D3D11_SUBRESOURCE_DATA data{ px.data(), kAtlasW * 4, 0 };
+                std::copy_n(&scene_.pics[i].px[size_t(y) * scene_.pics[i].w], scene_.pics[i].w, &px[(size_t(cells[i].y) + y) * atlasW + cells[i].x]);
+        const CD3D11_TEXTURE2D_DESC td(DXGI_FORMAT_B8G8R8A8_UNORM, atlasW, atlasH, 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+        const D3D11_SUBRESOURCE_DATA data{ px.data(), (UINT)atlasW * 4, 0 };
         ComPtr<ID3D11Texture2D> atlas;
         ComPtr<ID3D11ShaderResourceView> view;
         HRESULT hr = d3d_->CreateTexture2D(&td, &data, &atlas);
@@ -738,8 +739,8 @@ private:
                 const int nx = std::max(1, (int)std::ceil((bw_ + pic.w) / l.tileW)), ny = std::max(1, (int)std::ceil((bh_ + pic.h) / l.tileH));
                 Sprite s{};
                 s.vx = (float)o.vx; s.vy = (float)o.vy; s.tileW = (float)l.tileW; s.tileH = (float)l.tileH;
-                s.w = (float)pic.w; s.h = (float)pic.h; s.du = (float)pic.w / kAtlasW; s.dv = (float)pic.h / atlasH;
-                s.u = (float)cells[o.pic].x / kAtlasW; s.v = (float)cells[o.pic].y / atlasH;
+                s.w = (float)pic.w; s.h = (float)pic.h; s.du = (float)pic.w / atlasW; s.dv = (float)pic.h / atlasH;
+                s.u = (float)cells[o.pic].x / atlasW; s.v = (float)cells[o.pic].y / atlasH;
                 s.amp0 = (float)o.sway[0].amp; s.rate0 = (float)o.sway[0].rate; s.amp1 = (float)o.sway[1].amp; s.rate1 = (float)o.sway[1].rate;
                 for (int c = 0; c < nx * ny; ++c) {
                     s.copyX = (float)(c % nx * l.tileW); s.copyY = (float)(c / nx * l.tileH);
