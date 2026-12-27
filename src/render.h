@@ -122,7 +122,7 @@ public:
     bool LineBox(const FrameLayout& f, Line line, UINT32 from, UINT32 to, bool digits, RECT& box);
     // Pixels from the frame's left edge to the leading edge of the weather line's character `index`, or to its end.
     float WeatherCharX(const FrameLayout& f, UINT32 index);
-    // That box with room around it for the ink that stands out and for the shadow: what RenderFrame's `part` needs.
+    // That box with room around it for the ink that stands out and for the shadow, from a whole DIP on: what RenderFrame's `part` needs.
     RECT WithShadow(const FrameLayout& f, RECT box) const;
 
     // Step 3: show it through DirectComposition (per-pixel alpha).

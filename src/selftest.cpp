@@ -765,7 +765,7 @@ constexpr int kScales[] = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 45
 // it: else the text would jump as the transition ends.
 bool CheckRoll(ClockRenderer& r, std::wstring& report) {
     bool all = true;
-    auto check = [&](bool ok, const std::wstring& what) { all = all && ok; report += Fmt(L"    %s  %s\r\n", ok ? L"ok  " : L"FAIL", what.c_str()); };
+    auto check = [&](bool ok, const std::wstring& what) { all = all && ok; report += (ok ? L"    ok    " : L"    FAIL  ") + what + L"\r\n"; };
     static const struct { const wchar_t *was, *now, *out, *in; } kChanges[] = {
         { L"8\u00B0  H 13\u00B0", L"9\u00B0  H 13\u00B0", L"8", L"9" },                     // one number
         { L"8\u00B0  H 13\u00B0", L"\u221210\u00B0  H 13\u00B0", L"8", L"\u221210" },
@@ -791,7 +791,7 @@ bool CheckRoll(ClockRenderer& r, std::wstring& report) {
     s.shadow = false;
     std::wstring wrong;
     double worstX = 0, worstY = 0;   // px; a fraction of one is only a rounding of where a glyph is drawn, and is not seen
-    for (const UINT dpi : { 96u, 120u, 144u, 192u }) {
+    for (const UINT dpi : { 96u, 106u, 120u, 144u, 168u, 192u, 216u, 240u }) {
         FrameLayout f;
         const std::wstring weather = std::wstring(1, icon::Clear) + kIconGap + L"8\u00B0  H 13\u00B0  L 3\u00B0";
         if (!r.Prepare(s, dpi, L"Wednesday, December 23", L"14:20", weather, f, L"Low Tide \u2014 Field Notes")) { check(false, L"roll: a frame"); return false; }

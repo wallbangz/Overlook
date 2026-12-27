@@ -10,6 +10,7 @@
 #include <d3d11.h>
 #include <cmath>
 #include <algorithm>
+#include <numeric>
 #include <vector>
 
 // The embedded font data lives in the image's resource section for the life of the process, so
@@ -638,6 +639,11 @@ RECT ClockRenderer::WithShadow(const FrameLayout& f, RECT box) const {
     InflateRect(&box, m, m);
     const RECT all{ 0, 0, f.g.width, f.g.height };
     IntersectRect(&box, &box, &all);
+    // From a whole DIP on, both ways (every 5 px at 125%): Direct2D rounds the text's place in DIPs, so from any other
+    // pixel the part would stand up to half a pixel off its place in the whole frame, and jump there as it stops rolling.
+    const LONG step = (LONG)(f.dpi / std::gcd((UINT)f.dpi, 96u));
+    box.left -= box.left % step;
+    box.top -= box.top % step;
     return box;
 }
 
