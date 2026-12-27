@@ -79,6 +79,11 @@ const GUID kPowerSavingStatus = { 0xe00958c0, 0xc213, 0x4ace, { 0xac, 0x77, 0xfe
 const GUID kEnergySaverStatus = { 0x550e8400, 0xe29b, 0x41d4, { 0xa7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00 } };
 const GUID kAcDcPowerSource   = { 0x5d3e9a59, 0xe9d5, 0x4b00, { 0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48 } };
 
+bool WindowsAnimates() {   // its Animation effects switch
+    BOOL anim = TRUE;
+    return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || anim;
+}
+
 // nullptr when c's effect may run, else a short reason for the log. The one place that decides.
 const wchar_t* const kCovered = L"covered";   // FxBlockedReason's answer for a covered monitor (compared by address)
 // ignoreCover: as if no window covered the monitor (UpdateEffects keeps a covered effect, hidden).
@@ -87,8 +92,7 @@ const wchar_t* FxBlockedReason(const Clock& c, bool ignoreCover = false) {
     if (g_s.debugMode && g_s.debugIgnorePauses) return nullptr;   // debug menu: watch them behind a maximised window
     if (GetSystemMetrics(SM_REMOTESESSION) && !g_s.weatherEffectsOverRemote)
         return L"remote session";   // every frame would cross the network
-    BOOL anim = TRUE;
-    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) && !anim) return L"animations off";
+    if (!WindowsAnimates()) return L"animations off";
     if (g_saverLegacy || g_saverNew) return L"energy saver";
     if (g_onBattery && g_hasBattery && !g_s.weatherEffectsOnBattery) return L"on battery";
     if (!ignoreCover &&
@@ -135,9 +139,10 @@ bool FxWouldShow(const Settings& s) {
 
 // How opaque the clouds of the effect are, on average, over `rc` (screen px on mon), 0..1: 0 without clouds. From how
 // clouds.cpp lays them out, not from the picture: they drift, and the text must read whatever is behind it. An
-// effect that is only paused counts too, so the text doesn't change each time a window covers the desktop.
+// effect that is only paused counts too, so the text doesn't change each time a window covers the desktop. With Windows'
+// animations off there is none to wait for.
 double FxCloudsOver(const Settings& s, const MonitorInfo& mon, const RECT& rc) {
-    if (!s.weatherEffects) return 0;
+    if (!s.weatherEffects || (!WindowsAnimates() && !(g_s.debugMode && g_s.debugIgnorePauses))) return 0;
     WeatherReading wr;
     const bool have = FxReading(wr);
     weatherfx::Params p;

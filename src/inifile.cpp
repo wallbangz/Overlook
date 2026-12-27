@@ -420,10 +420,23 @@ bool WriteFileReplace(const std::wstring& path, const std::vector<char>& bytes) 
     return ok;
 }
 
+// CopyFileW copies the attributes too, and refuses to write over a read-only or hidden file: the copy of a read-only
+// Overlook.ini would be the last one ever made.
+static bool BackupIni(const std::wstring& path) {
+    const std::wstring bak = path + L".bak";
+    const DWORD old = GetFileAttributesW(bak.c_str());
+    if (old != INVALID_FILE_ATTRIBUTES && (old & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN)))
+        SetFileAttributesW(bak.c_str(), FILE_ATTRIBUTE_NORMAL);
+    if (!CopyFileW(path.c_str(), bak.c_str(), FALSE)) return false;
+    const DWORD now = GetFileAttributesW(bak.c_str());
+    if (now != INVALID_FILE_ATTRIBUTES && (now & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(bak.c_str(), now & ~FILE_ATTRIBUTE_READONLY);
+    return true;
+}
+
 bool BackupIniOnce(const std::wstring& path) {
     static bool done = false;
     if (done) return true;
-    const bool ok = CopyFileW(path.c_str(), (path + L".bak").c_str(), FALSE) != FALSE;
+    const bool ok = BackupIni(path);
     done = ok || GetLastError() == ERROR_FILE_NOT_FOUND;
     return ok;
 }
@@ -1345,6 +1358,29 @@ int RunIniTest(const std::wstring& dir) {
         r.Check(d.Load(path, &raw) && !d.Unread() && raw == after, "locked file: then Load works again and hands over its bytes (Undo changes)");
         IniDoc m;
         r.Check(!m.Load(dir + L"\\does-not-exist.ini") && !m.Unread(), "missing file: not taken for a locked one");
+    }
+
+    // The backup of a read-only file isn't read-only itself, and one left so by an earlier version is replaced.
+    {
+        const std::wstring path = dir + L"\\d-backup.ini", bak = path + L".bak";
+        auto kept = [&] { std::vector<char> a, b; return ReadFileBytes(path, a) && ReadFileBytes(bak, b) && !a.empty() && a == b; };
+        auto write = [&](const wchar_t* text, DWORD attributes) {
+            SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+            WriteText(path, text);
+            SetFileAttributesW(path.c_str(), attributes); };
+        SetFileAttributesW(bak.c_str(), FILE_ATTRIBUTE_NORMAL);   // (left by a run that was stopped)
+        DeleteFileW(bak.c_str());
+        write(L"[Clock]\r\nGap=1\r\n", FILE_ATTRIBUTE_READONLY);
+        r.Check(BackupIni(path) && kept() && !(GetFileAttributesW(bak.c_str()) & FILE_ATTRIBUTE_READONLY), "backup: a read-only file's copy can be written");
+        write(L"[Clock]\r\nGap=2\r\n", FILE_ATTRIBUTE_NORMAL);
+        r.Check(BackupIni(path) && kept(), "backup: the next one replaces it");
+        SetFileAttributesW(bak.c_str(), FILE_ATTRIBUTE_READONLY);
+        write(L"[Clock]\r\nGap=3\r\n", FILE_ATTRIBUTE_NORMAL);
+        r.Check(BackupIni(path) && kept(), "backup: a read-only copy from before is replaced too");
+        DeleteFileW(path.c_str());
+        r.Check(!BackupIni(path) && GetLastError() == ERROR_FILE_NOT_FOUND, "backup: nothing to copy without a file");
+        SetFileAttributesW(bak.c_str(), FILE_ATTRIBUTE_NORMAL);
+        DeleteFileW(bak.c_str());
     }
 
     // A file another program can be reading for a moment, as a virus scanner does: the write waits for it, but not for ever.

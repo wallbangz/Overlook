@@ -854,7 +854,9 @@ void JudgeOpacity(const Settings& s, const MonitorInfo& mon, const Shown& f, Set
     const Legibility leg = LegibleChoice(keep, ws, color, dark, FxCloudsOver(s, mon, rc));
     const double text = GreyOf(color), solid = ContrastRatio(text, leg.back);
     // Faint, and because of the opacity: where solid text would hardly read better, the wallpaper is what clashes.
+    // At 0 the text is hidden on purpose.
     auto faint = [&](double a) {
+        if (a <= 0) return false;
         const double r = ContrastRatio(leg.back + (text - leg.back) * a, leg.back);
         return r < kFaintRatio && solid > r * 1.2;
     };
