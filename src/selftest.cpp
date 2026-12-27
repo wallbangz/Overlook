@@ -925,10 +925,20 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
             s.position = L"centre";
             if (!laid || !PrepareFitted(r, s, dpi, kLooks[0].date, kLooks[0].time, &w, now, false, f, nullptr, nullptr, track)) { fail(name + L": no layout"); continue; }
             if (f.g.width != t.g.width || f.g.height != t.g.height || f.g.anchorY != t.g.anchorY || f.timeOrigin.x != t.timeOrigin.x) fail(name + L": not laid out as at the top");
-            for (const SIZE& size : kScreens) {
-                const RECT mon{ 0, 0, size.cx, size.cy };
-                const POINT pos = app::DesktopPos(mon, mon, dpi, s, f.g);
-                if (std::abs(2 * (pos.x + f.g.anchorX) - size.cx) > 1 || std::abs(2 * (pos.y + f.g.anchorY) - size.cy) > 1) fail(name + Fmt(L" on %ldx%ld: off the middle", size.cx, size.cy));
+            // With and without the weather and a track: as much room over the date's capitals as under the last line.
+            for (int lines = 0; lines < 4; ++lines) {
+                const bool weather = lines & 1, media = lines & 2;
+                if (!PrepareFitted(r, s, dpi, kLooks[0].date, kLooks[0].time, weather ? &w : nullptr, now, false, f, nullptr, nullptr, media ? track : L"") ||
+                    !f.weather != !weather || !f.media != !media) { fail(name + L": no layout"); continue; }
+                const float last = media ? (f.mediaOrigin.y + f.mediaBaseline) * k : weather ? (f.weatherOrigin.y + f.weatherBaseline) * k : (float)f.g.ink.bottom;
+                if (lines == 0 && f.g.middleY != f.g.anchorY) fail(name + L": the date and time alone have another middle");
+                for (const SIZE& size : kScreens) {
+                    const RECT mon{ 0, 0, size.cx, size.cy };
+                    const POINT pos = app::DesktopPos(mon, mon, dpi, s, f.g);
+                    const float over = (float)pos.y + f.g.ink.top, under = size.cy - (pos.y + last);
+                    if (std::abs(2 * (pos.x + f.g.anchorX) - size.cx) > 1 || std::fabs(over - under) > 3)
+                        fail(name + Fmt(L" on %ldx%ld%s%s: off the middle, %.0f px over it and %.0f under", size.cx, size.cy, weather ? L", weather" : L"", media ? L", a track" : L"", over, under));
+                }
             }
         }
     }

@@ -176,14 +176,15 @@ inline float RoomFor(const MonitorInfo& mon, const Settings& s, double offset) {
 
 // Where the desktop clock's bitmap goes on a monitor, screen px. Its anchor's place there, moved sideways by
 // HorizontalOffset: the lines' centre on the monitor's, with the middle of the date and time at VerticalPosition or
-// (Position=centre) at the monitor's middle; in a corner, the lines' outer edge and their top or bottom at the insets.
+// (Position=centre) the middle of all lines at the monitor's; in a corner, the lines' outer edge and their top or bottom at the insets.
 inline POINT DesktopPos(const RECT& mon, const RECT& work, double dpi, const Settings& s, const ClockGeometry& g) {
     const int monW = mon.right - mon.left, monH = mon.bottom - mon.top;
     const Place place = PlaceOf(s);
     const double nudge = s.horizontalOffset * dpi / 96.0;
     if (!place.corner)
         return { mon.left + (LONG)std::lround(monW / 2.0 + nudge) - g.anchorX,
-                 mon.top + (LONG)std::lround(place.centre ? monH / 2.0 : PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY };
+                 mon.top + (place.centre ? (LONG)std::lround(monH / 2.0) - g.middleY
+                                         : (LONG)std::lround(PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY) };
     const RECT in = CornerInsets(mon, work, dpi);
     const LONG x = (place.right ? mon.right - in.right : mon.left + in.left) + (LONG)std::lround(nudge) - g.anchorX;
     const LONG lo = mon.left - g.lines.left, hi = mon.right - g.lines.right;   // (a nudge made for the centre stays on the screen)

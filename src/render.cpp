@@ -362,8 +362,8 @@ bool ClockRenderer::Prepare(const Settings& given, UINT dpi, const std::wstring&
     }
 
     // Block geometry in DIPs, y = 0 at the top of the date's capitals. The weather line hangs
-    // below the time and doesn't count toward the block's centre, so turning it on or off
-    // doesn't move the date and time.
+    // below the time and doesn't count toward the block's centre (anchorY), so turning it on or off
+    // doesn't move the date and time. Position=centre goes by the middle of what is there (middleY).
     const float capRatio = (float)dateMetrics_.capHeight / dateMetrics_.designUnitsPerEm;
     const float dateCap = (float)s.dateSize * capRatio;
     const float timeCap = (float)s.timeSize * timeMetrics_.capHeight / timeMetrics_.designUnitsPerEm;
@@ -425,7 +425,10 @@ bool ClockRenderer::Prepare(const Settings& given, UINT dpi, const std::wstring&
     // Baselines on whole pixels for consistent stems.
     const float dateBasePx = pad + std::round((dateBase - contentTop) * k);
     const float timeBasePx = pad + std::round((timeBase - contentTop) * k);
+    const float lastBasePx = f.media ? pad + std::round((mediaBase - contentTop) * k)
+                           : f.weather ? pad + std::round((weatherBase - contentTop) * k) : timeBasePx;
     g.anchorY = (int)std::lround(((dateBasePx - dateCap * k) + timeBasePx) / 2.f);
+    g.middleY = (int)std::lround(((dateBasePx - dateCap * k) + lastBasePx) / 2.f);
     // The wallpaper is sampled over the date+time block at a width that doesn't depend on the
     // digits (the time with every digit as "0"), so "6:38" vs "06:38" or a narrow "11:11" can't
     // tip a wallpaper sitting near BrightThreshold from light to dark text.
@@ -521,7 +524,7 @@ void ClockRenderer::PlaceInCorner(const Settings& s, double mediaSize, FrameLayo
     auto row = [&](float base) { return pad + std::round((base - top) * k); };   // a baseline, on a whole pixel
     const float timePx = row(timeBase), datePx = row(dateBase), weatherPx = row(weatherBase), mediaPx = row(mediaBase);
     const float digitsPx = timePx - std::round(timeCap * k);
-    g.anchorY = (int)(!f.place.bottom ? digitsPx : row(lastBase));
+    g.anchorY = g.middleY = (int)(!f.place.bottom ? digitsPx : row(lastBase));
     // With the room kept for a line that isn't there: else the screensaver's drift would turn back elsewhere as it goes.
     if (f.place.bottom) g.lines.bottom = g.anchorY + (LONG)std::ceil((date.height - date.baseline) * k);
     // The wallpaper is sampled behind the time and the date, whatever the digits (as in the centred layout).

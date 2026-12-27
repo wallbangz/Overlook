@@ -25,6 +25,7 @@ struct ClockGeometry {
     int anchorX = 0;             // horizontal centre of the text, inside the bitmap; in a corner (Position) its outer edge
     int anchorY = 0;             // vertical centre of the date+time block (date cap top .. time baseline); in a corner the
                                  // digits' top, or at the bottom the last line's baseline
+    int middleY = 0;             // the middle of all lines (date cap top .. the last line's baseline); in a corner as anchorY
     RECT ink{};                  // approximate text area inside the bitmap (for wallpaper sampling)
     RECT lines{};                // every line's box (date to now playing), inside the bitmap; in a bottom corner also the room kept for one that is missing
 };
