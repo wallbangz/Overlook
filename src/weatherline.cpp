@@ -117,8 +117,8 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
     if (s.feelsLike && w.hasApparent && std::fabs(w.apparent - w.temp) >= s.feelsLikeDiff &&
         lround(w.apparent) != lround(w.temp) && use(kExtraFeels))
         line += std::wstring(em) + L"feels " + Degrees(w.apparent);
-    const bool corner = PlaceOf(s).corner;   // there the high and low are a line of their own
-    if (!corner && s.highLow) line += std::wstring(em) + L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low);   // ↑ high  ↓ low
+    if (s.highLow && !PlaceOf(s).corner)   // (a corner clock is narrower: there they are left out)
+        line += std::wstring(em) + L"↑" + Degrees(w.high) + en + L"↓" + Degrees(w.low);   // ↑ high  ↓ low
     if (s.wind && w.hasWind && w.windSpeed >= s.windThreshold && use(kExtraWind)) {
         static const wchar_t* kCompass[] = { L"N", L"NE", L"E", L"SE", L"S", L"SW", L"W", L"NW" };
         wchar_t b[48];
@@ -159,7 +159,6 @@ std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const 
         (s.sunHours <= 0 || at - nowUtc <= (ULONGLONG)(s.sunHours * (double)kTicksPerHour)) && LocalMinutes(at) >= 0 &&
         use(kExtraSun))
         line += std::wstring(em) + (sunrise ? kSunriseIcon : kSunsetIcon) + kIconGap + ClockText(LocalMinutes(at), s);
-    if (corner && s.highLow) line += std::wstring(L"\n↑") + kIconGap + Degrees(w.high) + em + L"↓" + kIconGap + Degrees(w.low);
     return line;
 }
 
@@ -202,10 +201,7 @@ bool PrepareFitted(ClockRenderer& r, const Settings& s, UINT dpi, const std::wst
         if (!r.Prepare(s, dpi, date, time, text, f, media, room)) return false;
     }
     r.CentreLines(f);
-    if (line) {
-        *line = text;
-        std::replace(line->begin(), line->end(), L'\n', L'\u2002');   // (an en space, as between groups)
-    }
+    if (line) *line = text;
     if (dropped) *dropped = omit;
     return true;
 }

@@ -172,7 +172,7 @@ private:
     float ascent_, descent_, width_ = 0, dx_ = 0, dy_ = 0;
     ULONG refs_ = 1;
 };
-// An empty inline box that reserves room, for an icon the renderer draws itself afterwards or as a wider gap.
+// An empty inline box that reserves room, for an icon the renderer draws itself afterwards.
 class Spacer final : public IDWriteInlineObject {
 public:
     Spacer(float width, float ascent, float descent) : width_(width), ascent_(ascent), descent_(descent) {}
@@ -254,14 +254,14 @@ ComPtr<IDWriteTextLayout> ClockRenderer::MakeWeatherLayout(const std::wstring& t
     return layout;
 }
 
-// The sizes in a corner: a small clock whose two weather lines are as tall as its digits. The ratios are those of
-// the default sizes to 80 (time), 27 (date), 24 (gap), 29 (weather) and 27 (now playing).
+// The sizes in a corner: a smaller clock, about as wide as the date under it. The ratios are those of the default sizes
+// to 96 (time), 27 (date), 32 (gap), 29 (weather) and 27 (now playing).
 static Settings CornerSizes(const Settings& s, double& mediaSize) {
     Settings c = s;
-    c.timeSize = s.timeSize * 80 / 145;
+    c.timeSize = s.timeSize * 96 / 145;
     c.dateSize = s.dateSize * 27 / 32;
-    c.gap = s.gap * 24 / 25;
-    c.weatherSize = std::min(s.weatherSize * 29 / 28, c.timeSize * 0.42);   // (two lines, and air between them)
+    c.gap = s.gap * 32 / 25;
+    c.weatherSize = s.weatherSize * 29 / 28;
     mediaSize = s.weatherSize * 27 / 28;
     return c;
 }
@@ -310,17 +310,6 @@ bool ClockRenderer::Prepare(const Settings& given, UINT dpi, const std::wstring&
         if (const auto hhmm = MakeTimeLayout(L"00:00", s); hhmm && SUCCEEDED(hhmm->GetMetrics(&zm))) f.hhmmWidth = zm.width;
     f.weatherBudget = f.hhmmWidth * (float)(s.weatherMaxWidth / 100.0);
     if (room > 0) f.weatherBudget = std::min(f.weatherBudget, room);
-    if (f.place.corner) {
-        f.weatherGap = 0.62f * (float)s.timeSize * timeMetrics_.capHeight / timeMetrics_.designUnitsPerEm;
-        if (room > 0) f.weatherBudget = std::min(f.weatherBudget, std::max(room - f.timeRefWidth - f.weatherGap, 0.f));
-        const size_t lf = weather.find(L'\n');
-        if (lf != std::wstring::npos) {
-            f.weatherText = weather.substr(0, lf);
-            f.highLowText = weather.substr(lf + 1);
-            std::vector<FrameLayout::Icon> none;   // (it has no drawn icons)
-            f.highLow = MakeWeatherLayout(f.highLowText, s, s.weatherSize, none);
-        }
-    }
     if (!f.weatherText.empty()) f.weather = MakeWeatherLayout(f.weatherText, s, s.weatherSize, f.weatherIcons);
     // Long titles end in "...". (Never narrower than the time: with no room for that either, nothing fits.) In a corner
     // the time is smaller but the title is not, so there it may be as long as under the large time.
@@ -475,74 +464,8 @@ bool ClockRenderer::TimeInk(IDWriteTextLayout* layout, const std::wstring& text,
     return true;
 }
 
-void ClockRenderer::AlignWeather(FrameLayout& f, float (&inset)[2]) {
-    inset[0] = inset[1] = 0;
-    if (!f.weather || !f.highLow) return;
-    const float k = f.dpi / 96.f;
-    // A column: an icon or an arrow and, after a gap, its number; or only text ("feels 9°"), from the column's left edge.
-    struct Cell { UINT32 first = 0; float icon = 0, gap = 0, text = 0, after = 0; };   // widths, DIPs; after: the gap to the next column
-    struct Row { IDWriteTextLayout* layout; const std::wstring& text; Cell cell[2]; int cells = 0, column = 0; };   // column: the first one it has something in
-    Row rows[2] = { { f.weather.Get(), f.weatherText }, { f.highLow.Get(), f.highLowText } };
-    auto xOf = [](IDWriteTextLayout* layout, size_t pos) {
-        FLOAT x = 0, y = 0;
-        DWRITE_HIT_TEST_METRICS m{};
-        layout->HitTestTextPosition((UINT32)pos, FALSE, &x, &y, &m);
-        return x;
-    };
-    constexpr size_t kGap = std::size(kGroupGap) - 1;
-    for (Row& r : rows) {
-        DWRITE_TEXT_METRICS tm{};
-        r.layout->GetMetrics(&tm);
-        for (size_t at = 0; r.cells < 2 && at < r.text.size();) {
-            Cell& c = r.cell[r.cells++];
-            const size_t end = r.text.find(kGroupGap, at);
-            const bool last = end == std::wstring::npos, icon = at + 2 < r.text.size() && r.text[at + 1] == kIconGap;
-            const float x = xOf(r.layout, at), textX = icon ? xOf(r.layout, at + 2) : x, endX = last ? tm.width : xOf(r.layout, end);
-            c.first = (UINT32)at;
-            c.icon = icon ? xOf(r.layout, at + 1) - x : 0;
-            c.gap = textX - x - c.icon;
-            c.text = endX - textX;
-            if (last) break;
-            c.after = xOf(r.layout, end + kGap) - endX;
-            at = end + kGap;
-        }
-    }
-    // With nothing due after it, the temperature stands over the low when that is the one beside the time.
-    if (f.place.right && rows[0].cells == 1 && rows[1].cells == 2) rows[0].column = 1;
-    // Widens a gap: an empty box takes the place of its last space.
-    auto widen = [&](const Row& r, UINT32 pos, float by) {
-        if (by <= 0) return;
-        ComPtr<IDWriteInlineObject> box;
-        box.Attach(new Spacer(xOf(r.layout, pos + 1) - xOf(r.layout, pos) + by, 0, 0));
-        ComPtr<IDWriteTextLayout1> l1;
-        if (SUCCEEDED(r.layout->QueryInterface(IID_PPV_ARGS(&l1)))) l1->SetCharacterSpacing(0, 0, 0, { pos, 1 });   // (its width has the tracking)
-        r.layout->SetInlineObject(box.Get(), { pos, 1 });
-    };
-    float left = 0, ends[2]{};   // this column's left edge, and where each line has got to
-    for (int col = 0; col < 2; ++col) {
-        float icons = 0, next = 0;
-        auto cellOf = [col](const Row& r) { return col >= r.column && col - r.column < r.cells ? &r.cell[col - r.column] : nullptr; };
-        for (const Row& r : rows) if (const Cell* c = cellOf(r)) icons = std::max(icons, c->icon);
-        for (int i = 0; i < 2; ++i) {
-            const Row& r = rows[i];
-            if (!cellOf(r)) continue;
-            const Cell& c = *cellOf(r);
-            // An arrow is narrower than an icon: it stands under the icon's middle, on a whole pixel.
-            const float in = c.icon > 0 ? std::round((icons - c.icon) / 2.f * k) / k : 0.f;
-            if (col == r.column) inset[i] = left + in;
-            else widen(r, c.first - 1, left + in - ends[i]);
-            if (c.icon > 0) widen(r, c.first + 1, icons - c.icon - in);
-            ends[i] = left + (c.icon > 0 ? icons + c.gap : 0.f) + c.text + c.after;
-            next = std::max(next, ends[i]);
-        }
-        left = next;
-    }
-}
-
-// The time, with the weather beside it on the side away from the screen's edge: the temperature's capitals level with
-// the digits' top, the high and low on their baseline (alone, without those, the temperature is), both in the same columns.
-// The date under it, then what is playing. The time's place
-// depends on nothing that comes and goes: at the bottom, now playing keeps its line while it is switched on.
+// The time, then under it the date, the weather and what is playing, all from the same edge. The time's place depends on
+// nothing that comes and goes: at the bottom, a line keeps its room while it is switched on.
 void ClockRenderer::PlaceInCorner(const Settings& s, double mediaSize, FrameLayout& f) {
     ClockGeometry& g = f.g;
     const float k = f.dpi / 96.f;
@@ -558,22 +481,22 @@ void ClockRenderer::PlaceInCorner(const Settings& s, double mediaSize, FrameLayo
         layout->GetLineMetrics(&lm, 1, &n);
         return Metrics{ tm.width, tm.height, lm.baseline };
     };
-    float inset[2];
-    AlignWeather(f, inset);
     const Metrics time = measure(f.time.Get()), date = measure(f.date.Get()), weather = measure(f.weather.Get()),
-                  highLow = measure(f.highLow.Get()), media = measure(f.media.Get());
+                  media = measure(f.media.Get());
     const float capRatio = (float)dateMetrics_.capHeight / dateMetrics_.designUnitsPerEm;
     const float timeCap = (float)s.timeSize * timeMetrics_.capHeight / timeMetrics_.designUnitsPerEm;
-    f.weatherWidth = std::max(inset[0] + weather.width, inset[1] + highLow.width);
+    f.weatherWidth = weather.width;
     f.weatherBaseline = weather.baseline;
     f.weatherCap = (float)s.weatherSize * capRatio;
     f.mediaBaseline = media.baseline;
     f.mediaCap = (float)mediaSize * capRatio;
 
     // Baselines in DIPs, y = 0 at the digits' top.
-    const float timeBase = timeCap, weatherBase = f.weather && !f.highLow ? timeBase : f.weatherCap;
-    const float dateBase = timeBase + (float)s.gap + (float)s.dateSize * capRatio;
-    const float mediaBase = dateBase + (float)mediaSize * kMediaPitch;
+    const float weatherPitch = (float)s.weatherSize * kMediaPitch, mediaPitch = (float)mediaSize * kMediaPitch;
+    const float timeBase = timeCap, dateBase = timeBase + (float)s.gap + (float)s.dateSize * capRatio;
+    const float weatherBase = dateBase + weatherPitch, mediaBase = (f.weather ? weatherBase : dateBase) + mediaPitch;
+    const bool weatherRoom = f.weather || (s.showWeather && !s.weatherCity.empty());
+    const float lastBase = dateBase + (weatherRoom ? weatherPitch : 0.f) + (s.nowPlaying ? mediaPitch : 0.f);
     float top = timeBase - time.baseline, bottom = top + time.height;
     auto include = [&](const Metrics& m, float base) {
         if (m.height <= 0) return;
@@ -582,10 +505,8 @@ void ClockRenderer::PlaceInCorner(const Settings& s, double mediaSize, FrameLayo
     };
     include(date, dateBase);
     include(weather, weatherBase);
-    include(highLow, timeBase);
     include(media, mediaBase);
-    const float rowW = time.width + (f.weather ? f.weatherGap + f.weatherWidth : 0.f);
-    const float contentW = std::max({ rowW, date.width, media.width });
+    const float contentW = std::max({ time.width, date.width, weather.width, media.width });
 
     const int pad = ShadowPad(s, k), slack = (int)std::ceil(kLineSlackDip * k);
     g.width = (int)std::ceil(contentW * k) + 2 * (slack + pad);
@@ -593,28 +514,25 @@ void ClockRenderer::PlaceInCorner(const Settings& s, double mediaSize, FrameLayo
     g.anchorX = right ? g.width - pad - slack : pad + slack;
     g.lines = { pad, pad, g.width - pad, g.height - pad };
     auto row = [&](float base) { return pad + std::round((base - top) * k); };   // a baseline, on a whole pixel
-    const float timePx = row(timeBase), datePx = row(dateBase), mediaPx = row(mediaBase);
-    const float digitsPx = timePx - std::round(timeCap * k), weatherPx = f.highLow ? digitsPx + std::round(weatherBase * k) : timePx;
-    g.anchorY = (int)(!f.place.bottom ? digitsPx : s.nowPlaying ? mediaPx : datePx);
+    const float timePx = row(timeBase), datePx = row(dateBase), weatherPx = row(weatherBase), mediaPx = row(mediaBase);
+    const float digitsPx = timePx - std::round(timeCap * k);
+    g.anchorY = (int)(!f.place.bottom ? digitsPx : row(lastBase));
     // The wallpaper is sampled behind the time and the date, whatever the digits (as in the centred layout).
     const LONG wide = (LONG)(std::max(date.width, f.timeRefWidth > 0 ? f.timeRefWidth : time.width) * k);
     g.ink = { right ? g.anchorX - wide : g.anchorX, (LONG)digitsPx, right ? g.anchorX : g.anchorX + wide, (LONG)datePx };
 
     // Every line starts on a whole pixel, as in the centred layout. The digits are equally wide but not their ink, so the
-    // time is placed by one that has its first digit and then zeros: nothing moves from minute to minute, the weather
-    // neither, and on the left a 1 in front still stands on the edge. On the right a time can end up to 3 DIP before it.
+    // time is placed by one that has its first digit and then zeros: nothing moves from minute to minute,
+    // and on the left a 1 in front still stands on the edge. On the right a time can end up to 3 DIP before it.
     auto snap = [k](float dip) { return std::round(dip * k) / k; };
     const float edge = g.anchorX / k;
     Ink ink;
     if (!TimeInk(f.timeStill.Get(), f.timeStillText, s, ink)) ink = { 0, time.width };
     f.timeOrigin = { snap(edge - (right ? ink.right : ink.left)), timePx / k - time.baseline };
-    f.weatherEdge = snap(f.timeOrigin.x + (right ? ink.left - f.weatherGap : ink.right + f.weatherGap));
-    auto start = [&](float at, float width) { return snap(right ? at - width : at); };
-    f.dateOrigin = { start(edge, date.width), datePx / k - date.baseline };
-    f.mediaOrigin = { start(edge, media.width), mediaPx / k - media.baseline };
-    const float grid = start(f.weatherEdge, f.weatherWidth);
-    f.weatherOrigin = { grid + inset[0], weatherPx / k - weather.baseline };
-    f.highLowOrigin = { grid + inset[1], timePx / k - highLow.baseline };
+    auto start = [&](float width) { return snap(right ? edge - width : edge); };
+    f.dateOrigin = { start(date.width), datePx / k - date.baseline };
+    f.weatherOrigin = { start(weather.width), weatherPx / k - weather.baseline };
+    f.mediaOrigin = { start(media.width), mediaPx / k - media.baseline };
 }
 
 float ClockRenderer::TimeCharX(const FrameLayout& f, UINT32 index) {
@@ -757,7 +675,6 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     };
     if (drawWeather && f.weather)
         drawLine(f.weather.Get(), f.weatherOrigin, f.weatherBaseline, f.weatherCap, f.weatherIcons, f.secondaryAlpha);
-    if (drawWeather && f.highLow) drawLine(f.highLow.Get(), f.highLowOrigin, 0, 0, {}, f.secondaryAlpha);
     if (drawMedia && f.media)
         drawLine(f.media.Get(), f.mediaOrigin, f.mediaBaseline, f.mediaCap, f.mediaIcons, f.mediaAlpha * f.secondaryAlpha);
     if (f.guide) {   // self-test: the centre line
@@ -1618,10 +1535,8 @@ bool ClockRenderer::Animate(HWND hwnd, const AnimLayer* layers, int count, doubl
 bool ClockRenderer::LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask, RECT* box, float* widthDip) {
     FrameLayout t = f;   // the line alone, opaque, without shadow
     t.shadow = false; t.guide = false; t.opacity = 100; t.mediaAlpha = 1; t.secondaryAlpha = 1;
-    if (line == kWeatherLine) t.highLow.Reset();
-    if (line == kHighLowLine) t.weather.Reset();
     auto bmp = RenderFrame(t, RGB(255, 255, 255), false, line == kDateLine, line == kTimeLine ? timeMask : 0u,
-                           line == kWeatherLine || line == kHighLowLine, line == kMediaLine);
+                           line == kWeatherLine, line == kMediaLine);
     if (!bmp) return false;
     const D2D1_SIZE_U sz = bmp->GetPixelSize();
     const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
@@ -1660,11 +1575,8 @@ bool ClockRenderer::LineInkOffset(const FrameLayout& f, Line line, float& offset
 bool ClockRenderer::LineInk(const FrameLayout& f, Line line, float originX, UINT32 timeMask, float& offsetDip, float& widthDip) {
     const float axis = f.g.anchorX * 96.f / f.dpi;
     const std::wstring& text = line == kDateLine ? f.dateText : line == kTimeLine ? f.timeText
-                             : line == kWeatherLine ? f.weatherText : line == kHighLowLine ? f.highLowText : f.mediaText;
+                             : line == kWeatherLine ? f.weatherText : f.mediaText;
     std::wstring key = std::to_wstring((int)line) + L"|" + std::to_wstring(timeMask) + L"|" + f.styleKey + L"|" + text;
-    if (line == kWeatherLine) key += L"\n" + f.highLowText;   // (in a corner the two share their columns, which the side decides too)
-    if (line == kHighLowLine) key += L"\n" + f.weatherText;
-    if (!f.highLowText.empty()) key += f.place.right ? L"\nright" : L"\nleft";
     auto it = std::find_if(lineCache_.begin(), lineCache_.end(), [&](const LineSpan& e) { return e.key == key; });
     if (it == lineCache_.end()) {
         float off = 0, width = 0;
@@ -1683,39 +1595,19 @@ void ClockRenderer::CentreLines(FrameLayout& f) {
     const float k = f.dpi / 96.f;
     auto snap = [k](float dip) { return std::round(dip * k) / k; };
     if (f.place.corner) {
-        // Moves the line so that its ink ends `edge` DIPs from the anchor; inner: where its other end is then.
-        auto align = [&](const FrameLayout& of, Line line, D2D1_POINT_2F& origin, float edge, float* inner = nullptr) {
+        // Moves the line so that its ink ends at the anchor.
+        auto align = [&](const FrameLayout& of, Line line, D2D1_POINT_2F& origin) {
             float off = 0, width = 0;
-            if (!LineInk(of, line, origin.x, ~0u, off, width)) return false;
-            const float side = f.place.right ? width / 2.f : -width / 2.f, from = origin.x;
-            origin.x = snap(from - (off + side - edge));
-            if (inner) *inner = off + origin.x - from - side;
-            return true;
+            if (LineInk(of, line, origin.x, ~0u, off, width))
+                origin.x = snap(origin.x - (off + (f.place.right ? width / 2.f : -width / 2.f)));
         };
-        float inner = 0;
         FrameLayout still = f;   // (see PlaceInCorner)
         still.time = f.timeStill;
         still.timeText = f.timeStillText;
-        if (align(still, kTimeLine, f.timeOrigin, 0, &inner))
-            f.weatherEdge = snap(f.g.anchorX / k + inner + (f.place.right ? -f.weatherGap : f.weatherGap));
-        align(f, kDateLine, f.dateOrigin, 0);
-        // The two weather lines move as one, so that their columns stay in line: the one nearer the time decides.
-        float off = 0, width = 0, nearest = 0;
-        bool found = false;
-        auto reach = [&](Line line, const D2D1_POINT_2F& origin) {
-            if (!LineInk(f, line, origin.x, ~0u, off, width)) return;
-            const float end = f.place.right ? off + width / 2.f : off - width / 2.f;
-            nearest = !found ? end : f.place.right ? std::max(nearest, end) : std::min(nearest, end);
-            found = true;
-        };
-        if (f.weather) reach(kWeatherLine, f.weatherOrigin);
-        if (f.highLow) reach(kHighLowLine, f.highLowOrigin);
-        if (found) {
-            const float by = snap(f.weatherEdge - f.g.anchorX / k - nearest);
-            f.weatherOrigin.x += by;
-            f.highLowOrigin.x += by;
-        }
-        if (f.media) align(f, kMediaLine, f.mediaOrigin, 0);
+        align(still, kTimeLine, f.timeOrigin);
+        align(f, kDateLine, f.dateOrigin);
+        if (f.weather) align(f, kWeatherLine, f.weatherOrigin);
+        if (f.media) align(f, kMediaLine, f.mediaOrigin);
         return;
     }
     auto centre = [&](Line line, D2D1_POINT_2F& origin, UINT32 timeMask = ~0u, float at = 0) {   // at: DIPs right of the centre line

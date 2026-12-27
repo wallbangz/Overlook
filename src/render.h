@@ -34,9 +34,9 @@ struct ClockGeometry {
 // Everything needed to draw one frame; kept alive so the previous minute can be re-drawn
 // piecewise during a transition.
 struct FrameLayout {
-    ComPtr<IDWriteTextLayout> time, date, weather, highLow, media;   // all but time and date may be null (no line)
-    D2D1_POINT_2F timeOrigin{}, dateOrigin{}, weatherOrigin{}, highLowOrigin{}, mediaOrigin{};   // DIPs inside the bitmap
-    Place place;                 // where on the screen it is laid out for; highLow: only in a corner
+    ComPtr<IDWriteTextLayout> time, date, weather, media;   // all but time and date may be null (no line)
+    D2D1_POINT_2F timeOrigin{}, dateOrigin{}, weatherOrigin{}, mediaOrigin{};   // DIPs inside the bitmap
+    Place place;                 // where on the screen it is laid out for
     ClockGeometry g;
     float dpi = 96;
     std::wstring timeText;
@@ -48,12 +48,10 @@ struct FrameLayout {
     float secondaryAlpha = 1;    // extra opacity of the weather and now-playing lines (SecondaryOpacity)
     float weatherBaseline = 0;   // DIPs from the weather layout's top to its baseline
     float weatherCap = 0, mediaCap = 0;   // cap heights of the weather and now-playing lines, DIPs
-    float weatherWidth = 0;      // width of the weather line (the wider of two), DIPs (0 = none)
+    float weatherWidth = 0;      // width of the weather line, DIPs (0 = none)
     float timeRefWidth = 0;      // width of the time with every digit as "0", DIPs: the now-playing line's width budget
     float hhmmWidth = 0;         // width of "00:00", DIPs, whatever the time
     float weatherBudget = 0;     // the most the weather line may take: WeatherMaxWidth % of that, and what the screen has room for
-    float weatherGap = 0;        // in a corner, between the time and the weather beside it, DIPs
-    float weatherEdge = 0;       // the same: where the weather's ink ends on that side, DIPs inside the bitmap
     // Style the frame was laid out with (each monitor can have its own settings).
     double opacity = 90, shadowOpacity = 0, shadowBlur = 0, shadowOffsetY = 0;
     bool shadow = false;
@@ -63,7 +61,7 @@ struct FrameLayout {
     float colonAt = 0;           // that place, DIPs from the centre line: 0, unless the hour has one digit or AM/PM follows
     ComPtr<IDWriteTextLayout> timeStill;   // in a corner: the time that decides the time's place, with every digit but the first as "0"
     std::wstring timeStillText;            // its text
-    std::wstring dateText, weatherText, highLowText, mediaText;   // what the lines say (CentreLines' cache key)
+    std::wstring dateText, weatherText, mediaText;   // what the lines say (CentreLines' cache key)
     std::wstring styleKey;       // fonts, sizes, widths and DPI the lines were laid out with (same)
 };
 
@@ -87,8 +85,6 @@ public:
     // other symbol (U+2600 and up) falls back to Segoe UI Symbol, monochrome.
     // media: the now-playing line under the weather ("" = none), cut with an ellipsis at
     // NowPlayingMaxWidth % of the time's width, and at room: the width there is on the screen, DIPs (0 = plenty).
-    // In a corner (Position) the weather is two lines, separated by a line break, and stands beside the time;
-    // room is then the width for all of it.
     bool Prepare(const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
                  const std::wstring& weather, FrameLayout& f, const std::wstring& media = std::wstring(), float room = 0);
     // Step 2: draw text + shadow into a finished, premultiplied frame bitmap.
@@ -207,15 +203,14 @@ public:
     // How far one line's ink box, as drawn in the frame (icons included, at the frame's DPI),
     // sits from the centre line, in DIPs (+ = right). Edges are estimated to a fraction of a
     // pixel from the coverage of the outermost columns.
-    enum Line { kDateLine, kTimeLine, kWeatherLine, kMediaLine, kHighLowLine };
+    enum Line { kDateLine, kTimeLine, kWeatherLine, kMediaLine };
     // timeMask (kTimeLine): which time characters count, e.g. only the colon. box (optional): the ink's box, px
     // in the bitmap; widthDip (optional): its width.
     bool LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask = ~0u, RECT* box = nullptr,
                        float* widthDip = nullptr);
     // Step 1b, after Prepare: moves the date, weather and now-playing lines so their ink, not
     // their advance box, is centred (a leading icon or a trailing "°" otherwise pulls a line
-    // aside). The time is trued up too, by its colon. In a corner the lines' ink ends at the outer edge instead, and that
-    // of the two weather lines, moved as one, at a fixed distance from the time's.
+    // aside). The time is trued up too, by its colon. In a corner the lines' ink ends at the outer edge instead.
     void CentreLines(FrameLayout& f);
 
     // Notification-area icon: the app icon's clock and hill, white or black,
@@ -232,9 +227,6 @@ private:
                                                 std::vector<FrameLayout::Icon>& icons);
     // A time's ink (MeasureInk), kept for the last few times.
     bool TimeInk(IDWriteTextLayout* layout, const std::wstring& text, const Settings& s, Ink& ink);
-    // The two weather lines of a corner as a grid: widens their gaps so that they share their first two columns.
-    // inset: where each line then starts, DIPs from the grid's left edge.
-    void AlignWeather(FrameLayout& f, float (&inset)[2]);
     // Prepare's second half for a corner.
     void PlaceInCorner(const Settings& s, double mediaSize, FrameLayout& f);
     // LineInkOffset, once per text and style. originX: the line's.

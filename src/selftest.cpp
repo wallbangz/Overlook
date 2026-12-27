@@ -772,19 +772,17 @@ bool CheckAlignment(ClockRenderer& r, const Settings& base, ULONGLONG now, std::
 }
 
 // The same for the other places (Position). In a corner:
-//  - the lines' ink ends at the margin, and that of the two weather lines, together, at one distance from the time's:
-//    within kTol px, and for the distance as much again;
-//  - the two weather lines share two columns: number under number, and the arrows under the icons' middles. A
-//    temperature alone on its line is in the column beside the time;
+//  - the lines' ink ends at the margin, within kTol px;
+//  - the date, the weather and now playing are under the time, in that order, and don't touch;
 //  - the time and the weather stay where they are whatever comes and goes, also at another minute; a digit whose ink
-//    is not as wide as a 0's may then end a little off the margin or the distance, on the right of the time;
+//    is not as wide as a 0's may then end a little off the margin, on the right of the time;
 //  - the lines keep their places at every scaling: kRows px, as above;
 //  - everything is on the screen and clear of the taskbar, on any side, on every screen;
 //  - on the narrowest screen a scaling allows, a long weather line and title give way, and on one a little
 //    wider that title still ends at the margin.
 // In the centre it is today's layout, with the date and time in the middle of the screen.
 bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wstring& report) {
-    constexpr float kTol = 0.6f, kRows = 2.f, kInside = 3.f, kOutside = 1.2f;   // (the last two: DIPs, a 1's and a 4's ink against a 0's)
+    constexpr float kTol = 0.6f, kRows = 2.f, kInside = 3.6f, kOutside = 1.5f;   // (the last two: DIPs, a 1's and a 4's ink against a 0's)
     using CR = ClockRenderer;
     // other: a time with the same first digit; moon: a clear night with a half moon, its dark half in front; sun: a sunset is due
     struct Look { const wchar_t *date, *time, *other; bool moon = false, sun = false; };
@@ -794,10 +792,9 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
         { L"Tuesday, July 7", L"7:01", L"7:48", true },
     };
     static constexpr struct { CR::Line line; const wchar_t* name; } kLines[] = {
-        { CR::kDateLine, L"date" }, { CR::kTimeLine, L"time" }, { CR::kMediaLine, L"now playing" },
-        { CR::kWeatherLine, L"temperature" }, { CR::kHighLowLine, L"high and low" },
+        { CR::kTimeLine, L"time" }, { CR::kDateLine, L"date" }, { CR::kWeatherLine, L"weather" }, { CR::kMediaLine, L"now playing" },   // from the top
     };
-    constexpr size_t kTime = 1, kBeside = 3, kN = std::size(kLines);   // kBeside: from here on, beside the time
+    constexpr size_t kTime = 0, kN = std::size(kLines);
     static constexpr const wchar_t* kCorners[] = { L"top-left", L"top-right", L"bottom-left", L"bottom-right" };
     std::wstring bad;
     int n = 0, screens = 0, nBad = 0;
@@ -816,23 +813,6 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
     WeatherReading busy = w;
     busy.hasApparent = busy.hasWind = true; busy.apparent = 3; busy.windSpeed = 60; busy.rainChance = 90; busy.rainAtUtc = now;
     const std::wstring track = std::wstring(1, icon::Music) + L" Bonobo \u2014 Kerala";
-    // Where the icon (its middle) and the number of a weather line's column are, DIPs in the bitmap.
-    auto column = [](IDWriteTextLayout* layout, const std::wstring& text, float originX, int col, float& icon, float& number) {
-        size_t at = 0;
-        for (; col > 0; --col) {
-            at = text.find(kGroupGap, at);
-            if (at == std::wstring::npos) return false;
-            at += std::size(kGroupGap) - 1;
-        }
-        if (at + 2 >= text.size() || text[at + 1] != kIconGap) return false;
-        FLOAT x = 0, y = 0;
-        DWRITE_HIT_TEST_METRICS a{}, b{};
-        if (FAILED(layout->HitTestTextPosition((UINT32)at, FALSE, &x, &y, &a)) ||
-            FAILED(layout->HitTestTextPosition((UINT32)at + 2, FALSE, &x, &y, &b))) return false;
-        icon = originX + a.left + a.width / 2;
-        number = originX + b.left;
-        return true;
-    };
     float rows[std::size(kCorners)][std::size(kLooks)][kN][2]{};   // each line's top and bottom from the anchor at 500%, DIPs
     for (size_t at = std::size(kScales); at-- > 0;) {              // (from the finest)
         const int scale = kScales[at];
@@ -856,28 +836,16 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                 if (!PrepareFitted(r, s, dpi, look.date, look.time, &sky, when, false, f, nullptr, nullptr, track)) { fail(name + L": no layout"); continue; }
                 if (c == side) {
                     top[side] = f;
-                    float outer[kN]{}, inner[kN]{};   // px from the anchor
                     for (size_t l = 0; l < kN; ++l) {
                         float off = 0, width = 0;
                         if (!r.LineInkOffset(f, kLines[l].line, off, ~0u, &ink[side][l], &width)) { fail(name + L": no " + kLines[l].name); continue; }
-                        outer[l] = (off + (side ? width : -width) / 2) * k;
-                        inner[l] = (off - (side ? width : -width) / 2) * k;
+                        const float outer = (off + (side ? width : -width) / 2) * k;   // px from the anchor
                         ++n;
-                        if (l >= kBeside) continue;
                         const bool loose = l == kTime && side && in > 0;
-                        if (!loose && std::fabs(outer[l]) > std::fabs(worst)) worst = outer[l];
-                        if (outer[l] > kTol + (loose ? out * k : 0) || outer[l] < -kTol - (loose ? in * k : 0)) fail(name + Fmt(L": the %s is %+.2f px off the margin", kLines[l].name, outer[l]));
+                        if (!loose && std::fabs(outer) > std::fabs(worst)) worst = outer;
+                        if (outer > kTol + (loose ? out * k : 0) || outer < -kTol - (loose ? in * k : 0)) fail(name + Fmt(L": the %s is %+.2f px off the margin", kLines[l].name, outer));
+                        if (l > 0 && ink[side][l - 1].bottom >= ink[side][l].top) fail(name + Fmt(L": the %s touches the line above", kLines[l].name));
                     }
-                    const float gap = std::min(std::fabs(outer[kBeside] - inner[kTime]), std::fabs(outer[kBeside + 1] - inner[kTime])) - f.weatherGap * k;
-                    if (gap > 2 * kTol + (side ? 0 : in * k) || gap < -2 * kTol - (side ? 0 : out * k)) fail(name + Fmt(L": the weather is %+.2f px off its distance from the time", gap));
-                    for (int col = 0; col < (look.sun ? 2 : 1); ++col) {
-                        float icon[2]{}, number[2]{};
-                        if (!column(f.weather.Get(), f.weatherText, f.weatherOrigin.x, col, icon[0], number[0]) ||   // (its first is the second if it is alone on the right)
-                            !column(f.highLow.Get(), f.highLowText, f.highLowOrigin.x, side && !look.sun ? 1 : col, icon[1], number[1])) { fail(name + Fmt(L": no column %d", col + 1)); continue; }
-                        if (std::fabs(number[1] - number[0]) * k > 0.1f || std::fabs(icon[1] - icon[0]) * k > kTol)
-                            fail(name + Fmt(L": column %d is out of line, %+.2f px (arrow %+.2f)", col + 1, (number[1] - number[0]) * k, (icon[1] - icon[0]) * k));
-                    }
-                    if (ink[side][kBeside].bottom >= ink[side][kBeside + 1].top) fail(name + L": the weather lines touch");
                 } else if (f.g.width != top[side].g.width || f.g.height != top[side].g.height || f.timeOrigin.x != top[side].timeOrigin.x) {
                     fail(name + L": not laid out as at the top");
                 }
@@ -894,17 +862,15 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                     }
                 }
                 if (all.left <= 0 || all.top <= 0 || all.right >= f.g.width || all.bottom >= f.g.height) fail(name + L": a line reaches the bitmap's edge");
-                // Without the weather, without a track, at another time, and without the high and low.
-                for (int v = 0; v < 4; ++v) {
-                    Settings t = s;
-                    t.highLow = v != 3;
-                    if (!PrepareFitted(r, t, dpi, look.date, v == 2 ? look.other : look.time, v == 0 ? nullptr : &sky, when, false, g, nullptr, nullptr,
+                // Without the weather, without a track, and at another time.
+                for (int v = 0; v < 3; ++v) {
+                    if (!PrepareFitted(r, s, dpi, look.date, v == 2 ? look.other : look.time, v == 0 ? nullptr : &sky, when, false, g, nullptr, nullptr,
                                        v == 1 ? std::wstring() : track)) { fail(name + L": no layout"); continue; }
                     const float dx = (g.timeOrigin.x - f.timeOrigin.x) * k - (float)(g.g.anchorX - f.g.anchorX),
                                 dy = (g.timeOrigin.y - f.timeOrigin.y) * k - (float)(g.g.anchorY - f.g.anchorY),
-                                beside = v == 0 ? 0 : (g.weatherEdge - f.weatherEdge) * k - (float)(g.g.anchorX - f.g.anchorX);
-                    if (std::max({ std::fabs(dx), std::fabs(dy), std::fabs(beside) }) > 0.01f)
-                        fail(name + Fmt(L": %s moves the clock", v == 0 ? L"the weather" : v == 1 ? L"now playing" : v == 2 ? L"another time" : L"no high and low"));
+                                line = v == 0 ? 0 : (g.weatherOrigin.x - f.weatherOrigin.x) * k - (float)(g.g.anchorX - f.g.anchorX);   // the weather's
+                    if (std::max({ std::fabs(dx), std::fabs(dy), std::fabs(line) }) > 0.01f)
+                        fail(name + Fmt(L": %s moves the clock", v == 0 ? L"the weather" : v == 1 ? L"now playing" : L"another time"));
                 }
                 for (const SIZE& size : kScreens) {
                     if (std::min(size.cx, size.cy) < 600 * k) continue;
@@ -951,7 +917,7 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                 ++n;
                 if (pos.x + b.left < m - 2 || pos.x + b.right > mon.right - m + 2) fail(name + Fmt(L": the %s goes over the margin", l.name));
                 const float outer = (off + (v % 2 ? width : -width) / 2) * k;
-                if (l.line == CR::kMediaLine && std::fabs(outer) > kTol) fail(name + Fmt(L": the title is %+.2f px off the margin", outer));
+                if (l.line != CR::kTimeLine && std::fabs(outer) > kTol) fail(name + Fmt(L": the %s is %+.2f px off the margin", l.name, outer));
             }
         }
         {

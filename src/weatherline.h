@@ -19,8 +19,7 @@ constexpr ULONGLONG kWeatherStaleSeconds = 3 * 60 * 60;
 // 12/24-hour format. Sunrise/sunset icons are the kSunriseIcon / kSunsetIcon placeholders
 // from render.h. nowUtc: FILETIME ticks, UTC.
 // omit: extras to leave out (WeatherExtra flags); shown (optional): the extras the line has.
-// In a corner (Position) it is two lines, with a line break between them: the second is the high and low (HighLow=0: only the first),
-// each arrow with kIconGap after it, so that the renderer can line both up in columns.
+// In a corner (Position) the high and low are left out.
 enum WeatherExtra : unsigned { kExtraFeels = 1, kExtraWind = 2, kExtraRain = 4, kExtraSun = 8, kExtraAir = 16, kExtraUv = 32 };
 std::wstring FormatWeatherLine(const WeatherReading& w, ULONGLONG nowUtc, const Settings& s, bool fahrenheit,
                                unsigned omit = 0, unsigned* shown = nullptr);

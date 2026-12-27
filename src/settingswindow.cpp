@@ -413,7 +413,7 @@ void Window::BuildControls() {
     { Item it; it.noteKind = kPreview; PG(kLookPage).items.push_back(it); }
     header(kLookPage, L"Position and size");
     {
-        const int p = add(Kind::Combo, kLookPage, L"Position", L"Position", L"In a corner the clock is smaller, with the weather beside the time");
+        const int p = add(Kind::Combo, kLookPage, L"Position", L"Position", L"In a corner the clock is smaller");
         ctls[p].options.assign(std::begin(kPlaces), std::end(kPlaces));
         expander(kLookPage, { p }, kIcoPosition, L"");
         const int v = slider(kLookPage, L"VerticalPosition", L"Vertical position", L"% of the screen height (width on a portrait screen), from the top",
@@ -539,7 +539,7 @@ void Window::BuildControls() {
     {
         const int P = kSubBase + kSubWeatherLine;
         row({ add(Kind::Toggle, P, L"ShowWeather", L"Show the weather line", L"The temperature now, under the clock") }, kIcoCloud);
-        const int hl = add(Kind::Toggle, P, L"HighLow", L"High and low", L"Today's highest and lowest temperature");
+        const int hl = add(Kind::Toggle, P, L"HighLow", L"High and low", L"Today's highest and lowest; not in a corner");
         ctls[hl].dependsOn = L"ShowWeather";
         row({ hl }, 0xE8CB);
         const int r = slider(P, L"RainThreshold", L"Chance of rain", L"Shown when it reaches this within the next hours",
