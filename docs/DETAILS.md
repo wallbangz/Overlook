@@ -162,7 +162,14 @@ The [README](../README.md) covers installing and the main settings. This page ha
 
 ## What it costs
 
-This version next to the last one, 0.5.1 → 0.6.0. Both are measured in one go by the same script, on a 2560 × 1440 screen at 240 Hz with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="cost-dark.png">
+<img src="cost-light.png" width="800" alt="Bar chart of Overlook's CPU use, 0.5.1 against 0.6.0, on a 1440p screen at 240 Hz and a 4K screen at 60 Hz. Rain and thunderstorms use 80 to 90% less, snow goes from 0 to about 1% of one core. The numbers are in the tables below.">
+</picture>
+
+This version next to the last one, 0.5.1 → 0.6.0. Both are measured in one go by the same script, on one PC with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
+
+On a 2560 × 1440 screen at 240 Hz:
 
 | | Overlook's CPU | The desktop's CPU | Overlook's memory |
 | --- | --- | --- | --- |
@@ -175,4 +182,17 @@ This version next to the last one, 0.5.1 → 0.6.0. Both are measured in one go 
 | Sun (new) | 0.09 | 2.6 | 33 MB |
 | Moon (new) | 0.07 | 1.6 | 34 MB |
 
-Each number is the middle one of three runs of 20 seconds to 2 minutes, so small differences mean nothing.
+On a 3840 × 2160 (4K) screen at 60 Hz:
+
+| | Overlook's CPU | The desktop's CPU | Overlook's memory |
+| --- | --- | --- | --- |
+| No effect | 0.21 → 0.12 | 0.1 → 0.0 | 46 → 33 MB |
+| Clouds | 0.00 → 0.00 | 2.9 → 2.3 | 37 → 41 MB |
+| Fog | 0.00 → 0.00 | 4.2 → 4.8 | 51 → 31 MB |
+| Rain | 7.13 → 0.93 | 5.0 → 4.6 | 115 → 90 MB |
+| Thunderstorm | 7.68 → 0.79 | 5.0 → 5.1 | 118 → 93 MB |
+| Snow | 0.00 → 0.89 | 5.3 → 5.3 | 62 → 90 MB |
+| Sun (new) | 0.09 | 0.2 | 29 MB |
+| Moon (new) | 0.08 | 0.1 | 33 MB |
+
+Each number is the middle one of three runs of 20 seconds to 2 minutes, so small differences mean nothing. The two screens were measured at different times, the 4K one with the other off, so compare the versions within a table rather than one table with the other.
