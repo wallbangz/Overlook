@@ -1,24 +1,24 @@
-<img src="docs/icon.png" width="96" alt="The Overlook icon: a clock rising behind a green hill">
+<p align="center"><img src="docs/icon.png" width="96" alt="The Overlook icon: a clock rising behind a green hill"></p>
 
-# Overlook
+<h1 align="center">Overlook</h1>
 
-**A living clock for your Windows 11 desktop.**
+<p align="center"><b>A living clock for your Windows 11 desktop.</b></p>
 
-It sits on your wallpaper, below the icons and every window, takes its colour from the wallpaper, and keeps the weather and what's playing in view. It can also bring the real weather onto the wallpaper, and double as your screensaver.
+<p align="center">It sits on your wallpaper, below the icons and every window, takes its colour from the wallpaper, and keeps the weather and what's playing in view. It can also bring the real weather onto the wallpaper, and double as your screensaver.</p>
 
-<p><a href="../../releases/latest/download/Overlook.zip"><img src="docs/download.svg" width="269" alt="Download for Windows 11"></a></p>
+<p align="center"><a href="../../releases/latest/download/Overlook.zip"><img src="docs/download.svg" width="269" alt="Download for Windows 11"></a></p>
 
-Free and open source, one small exe with no installer.
+<p align="center">Free and open source, one small exe with no installer.</p>
 
-[Features](#features) · [Install](#install) · [Settings](#settings) · [Feedback](#feedback) · [What's new](CHANGELOG.md) · [Coming in 0.6.0](#coming-in-060)
+<p align="center"><a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#settings">Settings</a> · <a href="#feedback">Feedback</a> · <a href="CHANGELOG.md">What's new</a></p>
 
-![The clock on a dark gradient wallpaper: date, time, a weather line and a now-playing line](docs/screenshot.png)
+![The clock over green hills at dusk in the rain: date, time, a weather line and a now-playing line, with clouds drifting behind them](docs/screenshot.png)
 
 **Weather effects**, such as rain, snow and thunderstorms: they follow the real forecast. Turn them on under Settings › Weather.
 
 <p align="center">
 <img src="docs/demo-rain.gif" width="274" alt="Rain streaks slanting with the wind under darker clouds, behind the clock">
-<img src="docs/demo-snow.gif" width="274" alt="Soft snowflakes in three layers swaying down behind the clock">
+<img src="docs/demo-snow.gif" width="274" alt="Snowflakes, near and far, wandering down behind the clock">
 <img src="docs/demo-thunder.gif" width="274" alt="Storm clouds over a light wallpaper, lit up by a lightning glow">
 </p>
 
@@ -38,23 +38,22 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 - **A settings window that fits Windows 11**: light and dark, with a live preview of the clock over your wallpaper.
 - **Light**: one small exe with no installer. It sleeps between minute changes and pauses while the screen is off or locked.
 
-<table>
-<tr><th width="50%">The minute changes</th><th width="50%">The wallpaper changes</th></tr>
-<tr>
-<td><img src="docs/demo-minute.gif" width="480" alt="14:19 turns into 14:20: the 14: slides into place while 19 fades into 20"></td>
-<td><img src="docs/demo-wallpaper.gif" width="480" alt="The wallpaper fades from dark to light and the clock fades from light to dark text with it"></td>
-</tr>
-</table>
+**The minute changes, and the wallpaper changes**: the time rolls like on a counter, and the text takes a new colour with the wallpaper.
+
+<p align="center">
+<img src="docs/demo-minute.gif" width="400" alt="14:19 turns into 14:20: the 14: stays, and 19 rolls up out of sight as 20 comes in from below">
+<img src="docs/demo-wallpaper.gif" width="400" alt="The wallpaper fades from dark to light and the clock fades from light to dark text with it">
+</p>
 
 **The weather through a day**: extras appear only when they matter (UV and air quality on a hot day, the hour rain is likely, wind and feels-like, the coming sunset, the moon's phase at night).
 
 <p><img src="docs/demo-weather.gif" width="1012" alt="The weather line changing through a day: clear; hot with UV 9 and poor air; 70% rain at 16:00; windy with feels-like; sunset at 21:05; a clear night with the moon"></p>
 
-## Coming in 0.6.0
+## See it in motion
 
-New weather effects, a Paper style and corner positions. Most of it is in the [beta](https://github.com/wallbangz/Overlook/releases/tag/v0.6.0-beta.2) already. The sound and the gliding clock are only in the video.
+The weather effects in both styles, and the clock in its corners. The sound and the gliding clock are only in the video.
 
-https://github.com/user-attachments/assets/695ec91f-ec39-442c-8f87-3d1e9282b682
+https://github.com/user-attachments/assets/13ab841b-f154-4513-b5a0-dabc228a8605
 
 ## Install
 
@@ -74,11 +73,11 @@ Needs Windows 11 (x64). Overlook runs on the desktop only, not on the Windows lo
 
 Right-click the tray icon and choose **Settings…**. Every change shows on the clock straight away.
 
-![The settings window on its Look page: a live preview of the clock on a wallpaper, then vertical position, time and date size, and text colour](docs/settings.png)
+![The settings window on its Look page: a live preview of the clock on a wallpaper, then its position, text size and text colour](docs/settings.png)
 
 | Page | What you can change |
 |---|---|
-| **Clock** | 24-hour or 12-hour time, leading zero, date format and language, the minute transition |
+| **Clock** | 24-hour or 12-hour time, leading zero, date format and language, rolling or fading changes |
 | **Look** | Position, time and date size, text colour, tint, opacity, shadow, night dimming, pixel shift |
 | **Weather** | Your city, °C or °F, which extras the weather line shows, and the weather effects and their style |
 | **Now playing** | On or off, song, artist or both, how wide a long title may get, which apps it listens to, how long it stays after you pause |
