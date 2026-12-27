@@ -256,7 +256,7 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
         for (int i = 0; i < kFps; ++i) save(L"wallpaper", n, { { lightBg, 1.f } }, { { b.bmp.Get(), at(b), 1.f } });
     }
     {   // 3. The weather line through a day: each extra appears only when it matters, and each new
-        // reading crossfades in (the time glides when it changes too).
+        // reading rolls in where it differs (the time does too).
         struct Step { int h, m; WeatherReading w; };
         std::vector<Step> steps;
         auto base = [](int code, double temp, double high, double low, bool day = true) {

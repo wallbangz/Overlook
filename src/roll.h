@@ -1,10 +1,11 @@
 #pragma once
-// The minute transition's Roll style (TransitionStyle=roll): a character that changes moves up and out of a window
-// as high as the digits, and the new one comes in from below. The window's top and bottom edges are soft. The
+// The transition's Roll style (TransitionStyle=roll): what changes, a digit of the time or (part of) another line, moves
+// up and out of a window as high as itself, and the new one comes in from below. The window's top and bottom edges are soft. The
 // compositor has no soft clip, so each edge is a few bands one above the other, and what passes a band is drawn at the
 // band's own opacity. ClockRenderer::Animate and --demo both take the shape and the motion from here.
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,27 @@ inline double SeenComing(double seen, double u) { return seen + (1 - seen) * Smo
 inline std::pair<double, double> Turn(int k, int n) {
     const double step = std::min(kStagger, n > 1 ? 0.4 / (n - 1) : 0.0);
     return { step * k, 1 - step * (n - 1) };
+}
+
+// What differs between two texts: characters [from, oldTo) of the old one became [from, newTo) of the new one. What
+// stands before and after them is the same in both. One of the two can be empty. Where more than one word changed, no
+// word is cut: "13°  L 3°" to "25°  L 4°" is all of it, not all but the last "°", which would wander about by itself.
+struct Change { size_t from, oldTo, newTo; };
+inline Change Changed(const std::wstring& was, const std::wstring& now) {
+    const size_t least = std::min(was.size(), now.size());
+    size_t head = 0, tail = 0;
+    while (head < least && was[head] == now[head]) ++head;
+    while (tail < least - head && was[was.size() - 1 - tail] == now[now.size() - 1 - tail]) ++tail;
+    auto half = [](wchar_t c, wchar_t first) { return c >= first && c < first + 0x400; };   // of a surrogate pair: never cut one
+    if (head && half(was[head - 1], (wchar_t)0xD800)) --head;
+    if (tail && half(was[was.size() - tail], (wchar_t)0xDC00)) --tail;
+    auto inWord = [](const std::wstring& t, size_t i) { return i > 0 && i < t.size() && t[i - 1] != L' ' && t[i] != L' '; };
+    auto spaced = [&](const std::wstring& t) { return t.find(L' ', head) < t.size() - tail; };
+    if (spaced(was) || spaced(now)) {
+        while (inWord(was, head) || inWord(now, head)) --head;
+        while (inWord(was, was.size() - tail) || inWord(now, now.size() - tail)) --tail;
+    }
+    return { head, was.size() - tail, now.size() - tail };
 }
 
 }  // namespace roll

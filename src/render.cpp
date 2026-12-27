@@ -598,6 +598,34 @@ bool ClockRenderer::TimeBox(const FrameLayout& f, UINT32 from, UINT32 to, RECT& 
     return box.right > box.left && box.bottom > box.top;
 }
 
+float ClockRenderer::WeatherCharX(const FrameLayout& f, UINT32 index) {
+    FLOAT x = 0, y = 0;
+    DWRITE_HIT_TEST_METRICS m{};
+    const UINT32 len = (UINT32)f.weatherText.size();
+    if (index < len) f.weather->HitTestTextPosition(index, FALSE, &x, &y, &m);
+    else if (len) f.weather->HitTestTextPosition(len - 1, TRUE, &x, &y, &m);
+    return (f.weatherOrigin.x + x) * f.dpi / 96.f;
+}
+
+bool ClockRenderer::LineBox(const FrameLayout& f, Line line, UINT32 from, UINT32 to, bool digits, RECT& box) {
+    IDWriteTextLayout* const layout = line == kDateLine ? f.date.Get() : line == kWeatherLine ? f.weather.Get() : f.media.Get();
+    const D2D1_POINT_2F origin = line == kDateLine ? f.dateOrigin : line == kWeatherLine ? f.weatherOrigin : f.mediaOrigin;
+    DWRITE_LINE_METRICS lm{};
+    UINT32 lines = 0;
+    DWRITE_TEXT_METRICS tm{};
+    FLOAT size = 0;
+    if (!layout || FAILED(layout->GetLineMetrics(&lm, 1, &lines)) || !lines || FAILED(layout->GetMetrics(&tm)) || FAILED(layout->GetFontSize(0, &size)))
+        return false;
+    const float k = f.dpi / 96.f, base = origin.y + lm.baseline, cap = size * dateMetrics_.capHeight / dateMetrics_.designUnitsPerEm;
+    // (over the capitals: b, d, f, and the icons; under the baseline: g, y, the comma)
+    const float over = digits ? cap : cap * 1.12f, under = digits ? 0.f : cap * 0.32f;
+    float left = (origin.x + tm.left) * k, right = (origin.x + tm.left + tm.width) * k;
+    if (line == kWeatherLine) { left = WeatherCharX(f, from); right = WeatherCharX(f, to); }
+    box = { (LONG)std::floor(left), std::lround((base - over) * k), std::max((LONG)std::ceil(right), (LONG)std::floor(left) + 1),
+            std::lround((base + under) * k) };
+    return box.bottom > box.top;
+}
+
 RECT ClockRenderer::WithShadow(const FrameLayout& f, RECT box) const {
     const bool shadow = f.shadow && f.shadowOpacity > 0;
     const LONG ink = (box.bottom - box.top) / 10 + 2;
@@ -657,7 +685,7 @@ void ClockRenderer::ReleaseTarget(HWND hwnd) {
 
 ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF color, bool darkText,
                                                bool drawDate, UINT32 timeMask, bool drawWeather, bool drawMedia,
-                                               const RECT* part) {
+                                               const RECT* part, UINT32 weatherFrom, UINT32 weatherTo) {
     const int W = part ? part->right - part->left : f.g.width, H = part ? part->bottom - part->top : f.g.height;
     if (W <= 0 || H <= 0) return nullptr;
     if (!dcomp_ && !CreateDevices()) return nullptr;
@@ -680,12 +708,18 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     const UINT32 len = (UINT32)f.timeText.size();
     const UINT32 all = len >= 32 ? ~0u : (1u << len) - 1;
     const bool masked = (timeMask & all) != all;
+    const UINT32 weatherLen = (UINT32)f.weatherText.size();
+    weatherTo = std::min(weatherTo, weatherLen);
+    const bool cut = drawWeather && f.weather && (weatherFrom > 0 || weatherTo < weatherLen);
     ComPtr<ID2D1SolidColorBrush> brush, clear;
     if (FAILED(offDc_->CreateSolidColorBrush(ToColor(color, (float)(f.opacity / 100.0)), &brush))) return nullptr;
-    if (masked) {
-        if (FAILED(offDc_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0), &clear))) return nullptr;
+    if ((masked || cut) && FAILED(offDc_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0), &clear))) return nullptr;
+    if (masked)
         for (UINT32 i = 0; i < len && i < 32; ++i)
             if (!(timeMask & (1u << i))) f.time->SetDrawingEffect(clear.Get(), { i, 1 });
+    if (cut) {
+        if (weatherFrom > 0) f.weather->SetDrawingEffect(clear.Get(), { 0, weatherFrom });
+        if (weatherTo < weatherLen) f.weather->SetDrawingEffect(clear.Get(), { weatherTo, weatherLen - weatherTo });
     }
 
     // 1) Text on its own layer (the shadow effect's input).
@@ -702,7 +736,7 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     bool drawn = true;   // false: a line is missing, so the frame isn't used
     // A line in the date's font with drawn icons (the weather and now-playing lines).
     auto drawLine = [&](IDWriteTextLayout* layout, D2D1_POINT_2F origin, float baseline, float cap,
-                        const std::vector<FrameLayout::Icon>& icons, float alpha) {
+                        const std::vector<FrameLayout::Icon>& icons, float alpha, UINT32 first, UINT32 last) {
         ComPtr<ID2D1SolidColorBrush> lineBrush = brush;
         if (alpha < 1.f && FAILED(offDc_->CreateSolidColorBrush(ToColor(color, (float)(f.opacity / 100.0) * alpha), &lineBrush))) { drawn = false; return; }
         offDc_->DrawTextLayout(origin, layout, lineBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
@@ -714,6 +748,7 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
         offDc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                  D2D1::IdentityMatrix(), (float)(f.opacity / 100.0) * alpha), nullptr);
         for (const auto& icon : icons) {
+            if (icon.pos < first || icon.pos >= last) continue;
             FLOAT x = 0, y = 0;
             DWRITE_HIT_TEST_METRICS m{};
             layout->HitTestTextPosition(icon.pos, FALSE, &x, &y, &m);
@@ -727,9 +762,9 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
         offDc_->PopLayer();
     };
     if (drawWeather && f.weather)
-        drawLine(f.weather.Get(), f.weatherOrigin, f.weatherBaseline, f.weatherCap, f.weatherIcons, f.secondaryAlpha);
+        drawLine(f.weather.Get(), f.weatherOrigin, f.weatherBaseline, f.weatherCap, f.weatherIcons, f.secondaryAlpha, weatherFrom, weatherTo);
     if (drawMedia && f.media)
-        drawLine(f.media.Get(), f.mediaOrigin, f.mediaBaseline, f.mediaCap, f.mediaIcons, f.mediaAlpha * f.secondaryAlpha);
+        drawLine(f.media.Get(), f.mediaOrigin, f.mediaBaseline, f.mediaCap, f.mediaIcons, f.mediaAlpha * f.secondaryAlpha, 0, ~0u);
     if (f.guide) {   // self-test: the centre line
         ComPtr<ID2D1SolidColorBrush> red;
         const float x = f.g.anchorX * 96.f / f.dpi;   // the boundary between the two middle pixel columns
@@ -738,6 +773,7 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     HRESULT hr = offDc_->EndDraw();
     if (SUCCEEDED(hr) && !drawn) hr = E_OUTOFMEMORY;
     if (masked) f.time->SetDrawingEffect(nullptr, { 0, len });
+    if (cut) f.weather->SetDrawingEffect(nullptr, { 0, weatherLen });
     offDc_->SetTransform(D2D1::Matrix3x2F::Identity());
 
     // 2) Shadow + text = the finished frame.

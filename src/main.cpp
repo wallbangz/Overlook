@@ -599,11 +599,12 @@ void FinishAnimation(Clock& c) {
 //     to their new centred position at full opacity;
 //   - the changed characters of the old and new time crossfade, or (TransitionStyle=roll, the default) each rolls
 //     up out of its place as the new one comes in from below;
-//   - the date stays put, unless it (or the colour) changed, in which case it crossfades too.
+//   - the date and what is playing stay put, or change in the same way, as a whole; of the weather line only the part
+//     that changed does, and what is beside it slides. A line that comes or goes, or changes its colour, crossfades.
 Capture* g_capture;
 
-// TransitionStyle: the digits roll, unless it says fade or Windows' Animation effects are off.
-bool DigitsRoll(const Settings& s) {
+// TransitionStyle: what changes rolls, unless it says fade or Windows' Animation effects are off.
+bool ChangesRoll(const Settings& s) {
     if (_wcsicmp(s.transitionStyle.c_str(), L"fade") == 0) return false;
     if (g_capture) return true;   // --demo: the same pictures on every PC
     BOOL on = TRUE;
@@ -616,7 +617,7 @@ bool StartTransition(Clock& c, const Shown& from) {
     const POINT o = InWindow(c, from.rc), n = InWindow(c, to.rc);
 
     // Characters at the same index that didn't change glide; the rest crossfade or roll.
-    // (Different lengths, e.g. 9:59 -> 10:00 in 12-hour mode, a colour change or another corner: all crossfade.)
+    // (Different lengths, e.g. 9:59 -> 10:00 in 12-hour mode: all of them. A colour change or another corner: all crossfade.)
     const std::wstring& t0 = from.lay.timeText;
     const std::wstring& t1 = to.lay.timeText;
     UINT32 stable = 0;
@@ -637,8 +638,28 @@ bool StartTransition(Clock& c, const Shown& from) {
         return true;
     };
 
+    // was, now: what leaves and what comes, inside their frames; wasPart, nowPart: the same with room for the shadow, as
+    // the bitmaps have it. dx: how far its place moves.
+    auto addRoll = [&](ComPtr<ID2D1Bitmap1> out, ComPtr<ID2D1Bitmap1> in, const RECT& was, const RECT& now, const RECT& wasPart,
+                       const RECT& nowPart, float dx, double begin, double length) {
+        keep.push_back(out);
+        keep.push_back(in);
+        AL L{ AL::Roll, in.Get(), 0, 0, (float)(n.x + nowPart.left), (float)(n.y + nowPart.top) };
+        L.x0 = L.x1 - dx;
+        L.y0 = L.y1 - (float)((to.rc.top + now.top) - (from.rc.top + was.top));
+        L.old = out.Get();
+        L.oldX = (float)(o.x + wasPart.left);
+        L.oldY = (float)(o.y + wasPart.top);
+        L.top = (float)(n.y + now.top);
+        L.bottom = (float)(n.y + now.bottom);
+        L.begin = begin;
+        L.length = length;
+        layers.push_back(L);
+    };
+
     // Rolling: each changed character by itself, one shortly after the other; 9:59 -> 10:00 (no zero in front) as one.
-    const bool rolls = sameLook && t0 != t1 && t0.size() <= 32 && t1.size() <= 32 && DigitsRoll(c.s);
+    const bool canRoll = sameLook && ChangesRoll(c.s);
+    const bool rolls = canRoll && t0 != t1 && t0.size() <= 32 && t1.size() <= 32;
     if (rolls) {
         const bool whole = t0.size() != t1.size();
         std::vector<UINT32> changed;
@@ -654,33 +675,86 @@ bool StartTransition(Clock& c, const Shown& from) {
             auto out = g_r.RenderFrame(from.lay, from.color, from.dark, false, mask, false, false, &wasPart);
             auto in = g_r.RenderFrame(to.lay, to.color, to.dark, false, mask, false, false, &nowPart);
             if (!out || !in) return false;
-            keep.push_back(out);
-            keep.push_back(in);
             // How far the character's place moves, as for the unchanged ones below; a time of another length has another width.
             float dx = whole ? 0.f : (to.rc.left + g_r.TimeCharX(to.lay, i)) - (from.rc.left + g_r.TimeCharX(from.lay, i));
             if (std::fabs(dx - std::round(dx)) < 0.01f) dx = std::round(dx);
-            const float dy = (float)((to.rc.top + now.top) - (from.rc.top + was.top));
             const auto [begin, length] = roll::Turn((int)j, (int)changed.size());
-            AL L{ AL::Roll, in.Get(), 0, 0, (float)(n.x + nowPart.left), (float)(n.y + nowPart.top) };
-            L.x0 = L.x1 - dx;
-            L.y0 = L.y1 - dy;
-            L.old = out.Get();
-            L.oldX = (float)(o.x + wasPart.left);
-            L.oldY = (float)(o.y + wasPart.top);
-            L.top = (float)(n.y + now.top);
-            L.bottom = (float)(n.y + now.bottom);
-            L.begin = begin;
-            L.length = length;
-            layers.push_back(L);
+            addRoll(out, in, was, now, wasPart, nowPart, dx, begin, length);
         }
     }
-    if (!stable && !dateSame && !rolls) {
+
+    // The other lines, where their text changed: the date and the track as a whole, of the weather line the part that did.
+    using R = ClockRenderer;
+    const bool dateRolls = canRoll && from.lay.dateText != to.lay.dateText;
+    const bool weatherRolls = canRoll && from.lay.weather && to.lay.weather && from.lay.weatherText != to.lay.weatherText;
+    const bool mediaRolls = canRoll && from.lay.media && to.lay.media && from.lay.mediaText != to.lay.mediaText;
+    for (const R::Line line : { R::kDateLine, R::kMediaLine }) {
+        const bool date = line == R::kDateLine;
+        if (!(date ? dateRolls : mediaRolls)) continue;
+        RECT was{}, now{};
+        if (!g_r.LineBox(from.lay, line, 0, 0, false, was) || !g_r.LineBox(to.lay, line, 0, 0, false, now)) return false;
+        const RECT wasPart = g_r.WithShadow(from.lay, was), nowPart = g_r.WithShadow(to.lay, now);
+        auto out = g_r.RenderFrame(from.lay, from.color, from.dark, date, 0, false, !date, &wasPart);
+        auto in = g_r.RenderFrame(to.lay, to.color, to.dark, date, 0, false, !date, &nowPart);
+        if (!out || !in) return false;
+        addRoll(out, in, was, now, wasPart, nowPart, 0, 0, 1);
+    }
+    if (weatherRolls) {
+        const std::wstring &w0 = from.lay.weatherText, &w1 = to.lay.weatherText;
+        const roll::Change ch = roll::Changed(w0, w1);
+        const UINT32 a = (UINT32)ch.from;
+        UINT32 b0 = (UINT32)ch.oldTo, b1 = (UINT32)ch.newTo;
+        // How far a place in the line moves: whole px, or the sub-pixel difference is at the start of the motion.
+        auto slide = [&](UINT32 i0, UINT32 i1) {
+            const float dx = (to.rc.left + g_r.WeatherCharX(to.lay, i1)) - (from.rc.left + g_r.WeatherCharX(from.lay, i0));
+            return std::fabs(dx - std::round(dx)) < 0.01f ? std::round(dx) : dx;
+        };
+        // What stands after it slides beside it, but never into it: where the new part is wider or narrower, the rest of
+        // its word rolls too, and where the gap between two words wouldn't be enough, the rest of the line.
+        if (b1 < w1.size()) {
+            const float off = std::fabs(slide(b0, b1) - slide(a, a)) * 96.f / to.lay.dpi;
+            const UINT32 left = (UINT32)w1.size() - b1;
+            const UINT32 more = off > to.lay.weatherCap * 0.3f ? left : off > 1.f ? std::min(left, (UINT32)(std::min(w1.find(L' ', b1), w1.size()) - b1)) : 0;
+            b0 += more;
+            b1 += more;
+        }
+        auto plain = [](const std::wstring& t, UINT32 i, UINT32 end) {   // nothing in it is higher or lower than a digit
+            for (; i < end; ++i) if (!(t[i] >= L'0' && t[i] <= L'9') && t[i] != L'\u2212' && t[i] != L'\u00B0' && t[i] != L' ') return false;
+            return true;
+        };
+        const bool digits = plain(w0, a, b0) && plain(w1, a, b1);
+        RECT was{}, now{};
+        if (!g_r.LineBox(from.lay, R::kWeatherLine, a, b0, digits, was) || !g_r.LineBox(to.lay, R::kWeatherLine, a, b1, digits, now)) return false;
+        const RECT wasPart = g_r.WithShadow(from.lay, was), nowPart = g_r.WithShadow(to.lay, now);
+        auto out = g_r.RenderFrame(from.lay, from.color, from.dark, false, 0, true, false, &wasPart, a, b0);
+        auto in = g_r.RenderFrame(to.lay, to.color, to.dark, false, 0, true, false, &nowPart, a, b1);
+        if (!out || !in) return false;
+        addRoll(out, in, was, now, wasPart, nowPart, slide(a, a), 0, 1);
+        // What stands before and after it.
+        const float dy = (float)((to.rc.top + now.top) - (from.rc.top + was.top));
+        const struct { UINT32 i0, i1, end; } rest[] = { { 0, 0, a }, { b0, b1, (UINT32)w1.size() } };
+        for (const auto& r : rest) {
+            if (r.i1 >= r.end) continue;
+            RECT box{};
+            if (!g_r.LineBox(to.lay, R::kWeatherLine, r.i1, r.end, false, box)) return false;
+            box = g_r.WithShadow(to.lay, box);
+            auto bmp = g_r.RenderFrame(to.lay, to.color, to.dark, false, 0, true, false, &box, r.i1, r.end);
+            if (!bmp) return false;
+            keep.push_back(bmp);
+            const float x = (float)(n.x + box.left), y = (float)(n.y + box.top);
+            layers.push_back({ AL::Solid, bmp.Get(), x - slide(r.i0, r.i1), y - dy, x, y });
+        }
+    }
+
+    const bool dateFades = !dateSame && !dateRolls, weatherFades = !weatherSame && !weatherRolls, mediaFades = !mediaSame && !mediaRolls;
+    if (!stable && !dateSame && !rolls && !dateRolls && !weatherRolls && !mediaRolls) {
         if (!add(AL::FadeOut, from.bmp, o, o) || !add(AL::FadeIn, to.bmp, n, n)) return false;
     } else {
-        const UINT32 changing = rolls ? 0 : ~stable;
-        if ((!rolls || !dateSame || !weatherSame || !mediaSame) &&
-            (!add(AL::FadeOut, g_r.RenderFrame(from.lay, from.color, from.dark, !dateSame, changing, !weatherSame, !mediaSame), o, o) ||
-             !add(AL::FadeIn, g_r.RenderFrame(to.lay, to.color, to.dark, !dateSame, changing, !weatherSame, !mediaSame), n, n)))
+        const bool timeFades = !rolls && (t0 != t1 || !sameLook || t0.size() > 32);
+        const UINT32 changing = timeFades ? ~stable : 0;
+        if ((timeFades || dateFades || weatherFades || mediaFades) &&
+            (!add(AL::FadeOut, g_r.RenderFrame(from.lay, from.color, from.dark, dateFades, changing, weatherFades, mediaFades), o, o) ||
+             !add(AL::FadeIn, g_r.RenderFrame(to.lay, to.color, to.dark, dateFades, changing, weatherFades, mediaFades), n, n)))
             return false;
         // Whatever didn't change among the date and weather lines keeps its pixels and slides
         // from where it was to where it goes (usually nowhere; one pixel when the clock shifts).

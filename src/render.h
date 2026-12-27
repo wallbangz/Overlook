@@ -107,14 +107,21 @@ public:
     // Step 2: draw text + shadow into a finished, premultiplied frame bitmap.
     // timeMask: bit i set = time character i is drawn; the others keep their place but are invisible.
     // part: only these pixels of the frame, in a bitmap of that size.
+    // weatherFrom, weatherTo: only these characters of the weather line; the others keep their place, as in the time.
     ComPtr<ID2D1Bitmap1> RenderFrame(const FrameLayout& f, COLORREF color, bool darkText,
                                      bool drawDate = true, UINT32 timeMask = ~0u, bool drawWeather = true,
-                                     bool drawMedia = true, const RECT* part = nullptr);
+                                     bool drawMedia = true, const RECT* part = nullptr,
+                                     UINT32 weatherFrom = 0, UINT32 weatherTo = ~0u);
     // Pixels from the frame's left edge to the leading edge of time character `index`.
     float TimeCharX(const FrameLayout& f, UINT32 index);
     // Characters `from`..`to` - 1 of the time inside the frame, whole px: from their leading to their trailing edge, and
     // from the top of the digits to their baseline.
     bool TimeBox(const FrameLayout& f, UINT32 from, UINT32 to, RECT& box);
+    // The same for one of the other lines. digits: its rows are those of the digits, else also what reaches over and under them.
+    enum Line { kDateLine, kTimeLine, kWeatherLine, kMediaLine };
+    bool LineBox(const FrameLayout& f, Line line, UINT32 from, UINT32 to, bool digits, RECT& box);
+    // Pixels from the frame's left edge to the leading edge of the weather line's character `index`, or to its end.
+    float WeatherCharX(const FrameLayout& f, UINT32 index);
     // That box with room around it for the ink that stands out and for the shadow: what RenderFrame's `part` needs.
     RECT WithShadow(const FrameLayout& f, RECT box) const;
 
@@ -149,7 +156,7 @@ public:
         // they are seen through moves like any other layer, by x0,y0 -> x1,y1.
         ID2D1Bitmap1* old = nullptr;
         float oldX = 0, oldY = 0;
-        float top = 0, bottom = 0;     // the digits' rows at the end, px in the window
+        float top = 0, bottom = 0;     // the rows of the digits, or of the line, at the end, px in the window
         double begin = 0, length = 1;  // when, as parts of the transition
     };
     // textAlpha: the text's own opacity; the fade-out curve is shaped with it so that a pixel
@@ -220,7 +227,6 @@ public:
     // How far one line's ink box, as drawn in the frame (icons included, at the frame's DPI),
     // sits from the centre line, in DIPs (+ = right). Edges are estimated to a fraction of a
     // pixel from the coverage of the outermost columns.
-    enum Line { kDateLine, kTimeLine, kWeatherLine, kMediaLine };
     // timeMask (kTimeLine): which time characters count, e.g. only the colon. box (optional): the ink's box, px
     // in the bitmap; widthDip (optional): its width.
     bool LineInkOffset(const FrameLayout& f, Line line, float& offsetDip, UINT32 timeMask = ~0u, RECT* box = nullptr,

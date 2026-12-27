@@ -110,9 +110,9 @@ struct Settings {
     std::wstring screensaverPosition = L"centre";  // desktop (where the desktop clock sits), or a place of its own: centre, or Position's others (SaverPlace)
     bool   screensaverHiddenMonitors = true;       // app-wide: a monitor whose desktop clock is hidden still shows it in the screensaver
 
-    // Crossfade when the displayed text changes (0 = instant)
+    // The change when the displayed text does (0 = instant)
     double transitionMs  = 500.0;
-    std::wstring transitionStyle = L"roll";   // how changed digits change: roll | fade; anything else = roll
+    std::wstring transitionStyle = L"roll";   // how changed text changes: roll | fade; anything else = roll
 
     // Formats
     bool   hour24        = true;

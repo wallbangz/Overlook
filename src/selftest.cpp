@@ -2,6 +2,7 @@
 #include "app.h"
 #include "fall.h"
 #include "render.h"
+#include "roll.h"
 #include "color.h"
 #include "icons.h"
 #include "settings.h"
@@ -760,6 +761,71 @@ constexpr SIZE kScreens[] = {
 };
 constexpr int kScales[] = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
 
+// What rolls when a line changes (roll.h): which part, and that the part drawn by itself is what the whole
+// frame has there: else the text would jump as the transition ends.
+bool CheckRoll(ClockRenderer& r, std::wstring& report) {
+    bool all = true;
+    auto check = [&](bool ok, const std::wstring& what) { all = all && ok; report += Fmt(L"    %s  %s\r\n", ok ? L"ok  " : L"FAIL", what.c_str()); };
+    static const struct { const wchar_t *was, *now, *out, *in; } kChanges[] = {
+        { L"8\u00B0  H 13\u00B0", L"9\u00B0  H 13\u00B0", L"8", L"9" },                     // one number
+        { L"8\u00B0  H 13\u00B0", L"\u221210\u00B0  H 13\u00B0", L"8", L"\u221210" },
+        { L"H 13\u00B0  L 3\u00B0", L"H 14\u00B0  L 2\u00B0", L"13\u00B0  L 3\u00B0", L"14\u00B0  L 2\u00B0" },   // two: whole words
+        { L"8\u00B0  L 3\u00B0", L"8\u00B0  L 3\u00B0  feels 5\u00B0", L"", L"  feels 5\u00B0" },     // one comes, one goes
+        { L"8\u00B0  feels 5\u00B0  L 3\u00B0", L"8\u00B0  L 3\u00B0", L"feels 5\u00B0  ", L"" },
+        { L"same", L"same", L"", L"" }, { L"", L"new", L"", L"new" }, { L"old", L"", L"old", L"" },
+        { L"a\xD83D\xDE00z", L"a\xD83D\xDE01z", L"\xD83D\xDE00", L"\xD83D\xDE01" },         // no half characters
+        { L"a\xD83D\xDE00z", L"a\xD83C\xDE00z", L"\xD83D\xDE00", L"\xD83C\xDE00" },
+    };
+    bool parts = true;
+    for (const auto& k : kChanges) {
+        const std::wstring was = k.was, now = k.now;
+        const roll::Change c = roll::Changed(was, now);
+        parts = parts && was.substr(c.from, c.oldTo - c.from) == k.out && now.substr(c.from, c.newTo - c.from) == k.in;
+    }
+    check(parts, L"roll: the part of a line that changed");
+
+    using R = ClockRenderer;
+    static const struct { R::Line line; const wchar_t* name; } kLines[] = {
+        { R::kDateLine, L"date" }, { R::kTimeLine, L"time" }, { R::kWeatherLine, L"weather" }, { R::kMediaLine, L"now playing" } };
+    Settings s;
+    s.shadow = false;
+    std::wstring wrong;
+    for (const UINT dpi : { 96u, 120u, 144u, 192u }) {
+        FrameLayout f;
+        const std::wstring weather = std::wstring(1, icon::Clear) + kIconGap + L"8\u00B0  H 13\u00B0  L 3\u00B0";
+        if (!r.Prepare(s, dpi, L"Wednesday, December 23", L"14:20", weather, f, L"Low Tide \u2014 Field Notes")) { check(false, L"roll: a frame"); return false; }
+        r.CentreLines(f);
+        for (const auto& l : kLines) {
+            const UINT32 len = (UINT32)weather.size(), cuts[] = { 0, l.line == R::kWeatherLine ? 2u : len, l.line == R::kWeatherLine ? 3u : len, len };
+            auto draw = [&](const RECT* part, UINT32 from, UINT32 to, std::vector<BYTE>& px) {
+                auto b = r.RenderFrame(f, RGB(255, 255, 255), false, l.line == R::kDateLine, l.line == R::kTimeLine ? ~0u : 0u,
+                                       l.line == R::kWeatherLine, l.line == R::kMediaLine, part, from, to);
+                return b && r.ReadFrame(b.Get(), px);
+            };
+            const int W = f.g.width, H = f.g.height;
+            std::vector<BYTE> whole, px;
+            bool ok = draw(nullptr, 0, ~0u, whole);
+            std::vector<int> sum(ok ? (size_t)W * H : 0);   // all of its parts, each where it belongs
+            for (int i = 0; i < 3 && ok; ++i) {
+                if (cuts[i] == cuts[i + 1]) continue;
+                RECT box{};
+                ok = l.line == R::kTimeLine ? r.TimeBox(f, 0, (UINT32)f.timeText.size(), box) : r.LineBox(f, l.line, cuts[i], cuts[i + 1], false, box);
+                box = r.WithShadow(f, box);
+                ok = ok && draw(&box, cuts[i], cuts[i + 1], px);
+                const int w = box.right - box.left;
+                for (int y = box.top; ok && y < box.bottom; ++y)
+                    for (int x = box.left; x < box.right; ++x)
+                        if (x >= 0 && y >= 0 && x < W && y < H) sum[(size_t)y * W + x] += px[((size_t)(y - box.top) * w + (x - box.left)) * 4 + 3];
+            }
+            double off = 0, ink = 1;   // (a rounding error can move a glyph by a fraction of a pixel; a whole one is seen)
+            for (size_t i = 0; ok && i < sum.size(); ++i) { off += std::abs(sum[i] - (int)whole[i * 4 + 3]); ink += whole[i * 4 + 3]; }
+            if (!ok || off > ink * 0.1) wrong += Fmt(L"; %s at %u dpi: %.0f%% off", l.name, dpi, off * 100 / ink);
+        }
+    }
+    check(wrong.empty(), L"roll: a line drawn in parts is the line of the whole frame" + wrong);
+    return all;
+}
+
 // Where the clock's ink lands on a screen: on every common resolution, landscape and portrait, at every scaling
 // Windows offers there, the lines are drawn as the clock draws them and placed by the clock's own DesktopPos.
 //  - each line's ink is centred on the screen, and the time's colon in its place: within kTol px, as in the
@@ -1151,6 +1217,8 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     const bool effectsOk = CheckEffects(report);
     report += L"\r\nReadable lines on any wallpaper (AdaptiveLegibility):\r\n";
     const bool legibleOk = CheckLegibility(report) && CheckShadow(r, report);
+    report += L"\r\nLines that roll (TransitionStyle=roll):\r\n";
+    const bool rollOk = CheckRoll(r, report);
     report += L"\r\nPainted skies:\r\n";
     const bool skyOk = CheckSky(report);
     report += L"\r\n";
@@ -1207,7 +1275,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = linesOk && repliesOk && effectsOk && skyOk && legibleOk && fitOk && titlesOk && trackOk ? 0 : 1;
+    int rc = linesOk && repliesOk && effectsOk && skyOk && legibleOk && rollOk && fitOk && titlesOk && trackOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {
