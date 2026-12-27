@@ -437,9 +437,11 @@ void Window::BuildControls() {
     expander(kLookPage, { slider(kLookPage, L"Opacity", L"Opacity", L"", 0, 100, 1, 10, L" %") }, kIcoOpacity, L"-");
     row({ slider(kLookPage, L"SecondaryOpacity", L"Weather and now-playing opacity", L"% of the clock's opacity, so the time stands out",
                  0, 100, 1, 10, L" %") });
+    endExp();
+    note(kLookPage, L"", kFaint);
     expander(kLookPage, { add(Kind::Toggle, kLookPage, L"Shadow", L"Shadow", L"") }, kIcoShadow, L"-");
     row({ add(Kind::Toggle, kLookPage, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
-              L"A stronger shadow and brighter weather and now playing when the wallpaper behind is busy") });
+              L"A stronger shadow and brighter weather and now playing where the wallpaper makes them hard to read") });
     header(kLookPage, L"Night and OLED care");
     {
         const int nd = add(Kind::Toggle, kLookPage, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise");
@@ -1313,7 +1315,12 @@ void Window::UpdateSummaries() {
     auto text = [&](const wchar_t* key) { return ValueText(find(key)); };
     auto on = [&](const wchar_t* key) { return ToggleOn(find(key)); };
     ctls[find(L"Color")].desc = L"Used on dark wallpapers. Tint " + text(L"Tint") + (on(L"AutoContrast") ? L", auto-contrast on" : L", auto-contrast off");
-    ctls[find(L"Opacity")].desc = L"Weather and now playing at " + text(L"SecondaryOpacity") + L" of it";
+    // What the wallpaper made of the small lines' opacity, as the live preview found it: else the slider seems to do nothing.
+    const int raised = PreviewIsDesktop() ? prev_.linesAt : 0;
+    ctls[find(L"Opacity")].desc = L"Weather and now playing at " + text(L"SecondaryOpacity") + L" of it" +
+                                  (raised ? L", " + std::to_wstring(raised) + L" % here" : L"");
+    ctls[find(L"SecondaryOpacity")].desc = raised ? L"Raised to " + std::to_wstring(raised) + L" % here, to be readable on this wallpaper"
+                                                  : L"% of the clock's opacity, so the time stands out";
     ctls[find(L"Shadow")].desc = on(L"AdaptiveLegibility") ? L"A soft shadow for legibility, stronger on busy wallpapers" : L"A soft shadow for legibility";
     const bool still = _wcsicmp(ctls[find(L"ScreensaverDrift")].value.c_str(), L"off") == 0;
     ctls[find(L"ScreensaverDrift")].desc = still ? L"A slow drift would spare OLED screens" : L"A slow drift every " + text(L"ScreensaverDriftMinutes") + L" spares OLED screens";
@@ -2612,6 +2619,15 @@ void Window::LayoutPage(Page& p) {
                 text = L"The same switches as in the tray menu.";
                 if (!spec.empty() && _wcsicmp(spec.c_str(), L"all") != 0)
                     text += L" Monitor=" + spec + L" in Overlook.ini picks which monitors are listed.";
+            } else if (it.noteKind == kFaint) {
+                bool adapt = true;
+                for (auto& c : ctls) if (c.key == L"AdaptiveLegibility") adapt = ParseBool(c.value, true);
+                text.clear();
+                if (PreviewIsDesktop() && prev_.faintClock)
+                    text = L"The clock is hard to read on this wallpaper at this opacity. Raise Opacity to make it clearer.";
+                else if (PreviewIsDesktop() && prev_.faintLines)
+                    text = std::wstring(L"The weather and now-playing lines are hard to read on this wallpaper at this opacity. ") +
+                           (adapt ? L"Raise Opacity to make them clearer." : L"Raise them, or turn on Adapt to busy wallpapers under Shadow.");
             } else if (it.noteKind == kEffectForced || it.noteKind == kDebugForced) {
                 // A forced effect, by its name in the Effect list; and the debug menu's simulated weather.
                 std::wstring force, sim, name;
@@ -2655,7 +2671,7 @@ void Window::LayoutPage(Page& p) {
                                                 (size_t)(&it - p.items.data())));
             it.note = it.noteKind == kStatic ? it.note : text;
             if (text.empty()) continue;
-            if (it.noteKind == kEffectForced || it.noteKind == kDebugForced) {   // a caution box: glyph, then the text
+            if (IsCaution(it.noteKind)) {   // a caution box: glyph, then the text
                 const float th = TextHeight(dw_.Get(), text, caption_.Get(), x1 - x0 - kCautionText - kPad);
                 y -= kCardGap - 4;   // (tucked under the row it is about)
                 it.rc = { x0, y, x1, y + th + 20 };
@@ -3156,7 +3172,7 @@ void Window::DrawContent() {
             continue;
         }
         if (it.noteKind == kPreview) { DrawPreview(r); continue; }
-        if (it.ctls.empty() && (it.noteKind == kEffectForced || it.noteKind == kDebugForced)) {
+        if (it.ctls.empty() && IsCaution(it.noteKind)) {
             // Windows' caution colours, as the DEBUG MODE badge: a forced effect is easy to forget.
             const D2D1_COLOR_F fg = t_.contrast ? t_.text : t_.dark ? Rgb(252, 225, 0) : Rgb(157, 93, 0);
             const D2D1_COLOR_F bg = t_.contrast ? t_.bg : t_.dark ? Rgb(67, 53, 25) : Rgb(255, 244, 206);
@@ -4586,6 +4602,12 @@ int Window::PreviewKind() const {
     return page_ == kLookPage ? 1 : page_ == kSaverPage ? 2 : 0;
 }
 
+// The last picture is the desktop clock's, on the monitor these settings are for.
+bool Window::PreviewIsDesktop() const {
+    const MonitorInfo* m = PreviewMonitor();
+    return prev_.kind == 1 && m && prev_.mon == m->handle;
+}
+
 const MonitorInfo* Window::PreviewMonitor() const {
     if (scope_ >= 0 && scope_ < (int)scopes_.size()) {
         const int m = scopes_[scope_].mon;
@@ -4656,7 +4678,21 @@ void Window::UpdatePreview() {
     prev_.mon = mon->handle;
     prev_.effect = out.effect;
     prev_.bmp.Reset();
+    if (kind == 1) SetFaint(out.faintClock, out.faintLines, out.linesAt);
     Invalidate();
+}
+
+// The caution under Opacity and the lines that tell what the wallpaper made of it.
+void Window::SetFaint(bool clock, bool lines, int linesAt) {
+    const bool nothing = !clock && !lines && !linesAt && !prev_.faintClock && !prev_.faintLines && !prev_.linesAt;
+    prev_.faintClock = clock; prev_.faintLines = lines; prev_.linesAt = linesAt;
+    if (nothing) return;
+    const bool listen = UiaListening(*this);   // (a screen reader is told of a note that came or went)
+    std::vector<long long> before;
+    if (listen) before = UiaSig();
+    UpdateSummaries();
+    Layout();
+    if (listen && UiaSig() != before) UiaRaiseStructure(*this, UiaNode::Root);
 }
 
 void Window::CheckPreviewSize() {
@@ -4813,6 +4849,8 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"clock-expanded", 0, false, false, false, 1, -1, false },
         { L"look-expanded", 1, false, false, false, 1, -1, false },
         { L"look-monitor2-expanded", 1, true, false, false, 1, -1, false },
+        { L"look-faint", 1, false, false, false, 1, -1, false },    // the caution under Opacity
+        { L"look-raised", 1, false, false, false, 1, -1, false },   // the small lines made stronger for the wallpaper
         { L"general-monitor2", 5, true, false, false, -1, -1, false },   // "Settings for" is greyed
         { L"nowplaying-expanded", 3, true, false, false, 1, -1, false },
         { L"weather-effects-expanded", 2, true, false, false, 1, kSubWeatherEffects, false },
@@ -4882,12 +4920,17 @@ int Window::Shot(const std::wstring& dir, bool light) {
                     ++n;
                 }
         }
-        h_ = 720;
-        Layout();
-        h_ = std::max(720.f, kTitleH + Cur().height + (debug_ ? kFooterH : 0) + fileNoteH_);
-        Layout();
         prev_ = Preview();
+        auto fit = [&] {
+            h_ = 720;
+            Layout();
+            h_ = std::max(720.f, kTitleH + Cur().height + (debug_ ? kFooterH : 0) + fileNoteH_);
+            Layout();
+        };
+        fit();
         UpdatePreview();   // (synchronously: the picture is part of the shot)
+        if (wcsstr(job.name, L"-faint")) { SetFaint(false, true, 0); fit(); }
+        if (wcsstr(job.name, L"-raised")) SetFaint(false, false, 90);
         if (job.popup)   // the first drop-down on the page, open
             for (size_t i = 1; i < ctls.size(); ++i)
                 if ((ctls[i].kind == Kind::Combo || ctls[i].kind == Kind::EditCombo) && Shown(ctls[i]) && ctls[i].page == ActivePage()) { focus_ = (int)i; OpenPopup((int)i); break; }

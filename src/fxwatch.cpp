@@ -133,6 +133,24 @@ bool FxWouldShow(const Settings& s) {
     return p.kind != weatherfx::Kind::None;
 }
 
+// How opaque the clouds of the effect are, on average, over `rc` (screen px on mon), 0..1: 0 without clouds. From how
+// clouds.cpp lays them out, not from the picture: they drift, and the text must read whatever is behind it. An
+// effect that is only paused counts too, so the text doesn't change each time a window covers the desktop.
+double FxCloudsOver(const Settings& s, const MonitorInfo& mon, const RECT& rc) {
+    if (!s.weatherEffects) return 0;
+    WeatherReading wr;
+    const bool have = FxReading(wr);
+    weatherfx::Params p;
+    FxKindFor(s, have ? &wr : nullptr, p);
+    if (p.kind != weatherfx::Kind::Clouds && p.kind != weatherfx::Kind::Rain && p.kind != weatherfx::Kind::Snow) return 0;
+    if (g_s.debugMode && g_s.debugDensityOn) p.density *= (float)(g_s.debugDensity / 100.0);
+    const double h = std::max(1L, mon.rc.bottom - mon.rc.top), top = (rc.top - mon.rc.top) / h, bottom = (rc.bottom - mon.rc.top) / h;
+    const double reach = 0.14 + 0.14 * std::clamp((double)p.density, 0.4, 1.6);   // how far down they are thick, of the height
+    if (bottom <= top) return 0;
+    const double covered = std::clamp((reach - std::max(top, 0.0)) / (bottom - top), 0.0, 1.0);
+    return covered * 0.8 * std::min(s.weatherEffectsOpacity / 100.0 * (0.85 + 0.15 * p.density), 0.9);
+}
+
 weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover) {
     weatherfx::Params p;
     const Settings& s = c.s;

@@ -121,6 +121,7 @@ const UINT kCoverDebounceMs = 250;
 void UpdateEffects();         // builds, swaps or removes each clock's effect as needed
 void FxKindFor(const Settings& s, const WeatherReading* wr, weatherfx::Params& p);   // wr: null = no fresh reading
 weatherfx::Params FxParamsFor(const Clock& c, bool ignoreCover = false);
+double FxCloudsOver(const Settings& s, const MonitorInfo& mon, const RECT& rc);   // how opaque the effect's clouds are there, 0..1
 void UpdateFxWatch();         // starts or stops the watch as the clocks' settings want
 void StopFxWatch();
 bool UpdateCoverage();        // re-checks which monitors are covered; true if that changed
@@ -192,11 +193,18 @@ inline POINT DesktopPos(const RECT& mon, const RECT& work, double dpi, const Set
 // The text colour over the wallpaper, and the legibility boost (main.cpp has the details).
 void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark,
                   double dim = 0, const WallpaperInfo* scene = nullptr);
-void ApplyLegibility(const Settings& s, double need, FrameLayout& f);
-double LegibleChoice(const Settings& s, const WallpaperSample& ws, COLORREF& color, bool& dark);
-double LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout& lay, POINT pos, COLORREF& color, bool& dark);
-double LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc, COLORREF& color, bool& dark, double dim = 0,
-                      const WallpaperInfo* scene = nullptr);
+struct Legibility {
+    double need = 0;      // how much help the text needs, 0..1: a stronger shadow, stronger small lines
+    double back = -1;     // the tenth of the wallpaper that clashes most with the text, clouds included, as a grey (GreyOf); -1 = not known
+};
+void ApplyLegibility(const Settings& s, const Legibility& leg, COLORREF color, bool dark, FrameLayout& f);
+Legibility LegibleChoice(const Settings& s, const WallpaperSample& ws, COLORREF& color, bool& dark, double clouds = 0);
+Legibility LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout& lay, POINT pos, COLORREF& color, bool& dark);
+Legibility LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc, COLORREF& color, bool& dark, double dim = 0,
+                          const WallpaperInfo* scene = nullptr);
+// For the settings window: whether a desktop clock's frame is faint at its opacity (out.faintClock, faintLines), and how
+// strong AdaptiveLegibility made its small lines (out.linesAt).
+void JudgeOpacity(const Settings& s, const MonitorInfo& mon, const Shown& f, SettingsPreview& out);
 
 // screensaver.cpp: the settings window's live preview (the clock, or the screensaver, over the
 // monitor's wallpaper), and its --settings-shot stand-in with made-up content.

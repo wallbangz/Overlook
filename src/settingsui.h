@@ -108,7 +108,9 @@ enum DrawnIcon : wchar_t { kIcoNone, kIcoOpacity, kIcoSecondaryOpacity, kIcoShad
 
 // kEffectForced / kDebugForced: caution notes (a forced effect ignores the real weather; on the
 // Debug page, a forced effect is what shows while Simulate weather is on The real weather).
-enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity, kPreview, kEffectForced, kDebugForced };
+// kFaint: another, when Opacity leaves the text hard to read on the wallpaper the live preview shows.
+enum Note { kStatic, kCityEmpty, kMonitorSpec, kAbout, kEffectsCity, kPreview, kEffectForced, kDebugForced, kFaint };
+inline bool IsCaution(Note n) { return n == kEffectForced || n == kDebugForced || n == kFaint; }
 
 struct Item {
     std::wstring header, note;    // header text, or a note line
@@ -343,6 +345,8 @@ private:
     std::wstring PreviewName() const;                  // "Primary monitor" or its name
     bool PreviewGeo(const D2D1_RECT_F& item, PrevGeo& g) const;
     const Item* PreviewItem() const;                   // the page's preview item once laid out
+    bool PreviewIsDesktop() const;                     // the last picture is the desktop clock's on that monitor
+    void SetFaint(bool clock, bool lines, int linesAt);   // what the host said of the opacity (SettingsPreview)
     void UpdatePreview();                              // ask the host for a new picture (WM_APP_PREVIEW)
     void CheckPreviewSize();                           // after a layout: a new size wants a new picture
     void ArmPreviewTimer();                            // the minute: the time in the picture changes
@@ -463,6 +467,8 @@ private:
         std::vector<BYTE> bits; UINT w = 0, h = 0, pitch = 0;
         int kind = 0; HMONITOR mon = nullptr;    // what it shows: Window::PreviewKind and the monitor
         std::wstring effect;                     // "Rain": an effect that is on but can't be drawn in a still picture
+        bool faintClock = false, faintLines = false;   // hard to read at this opacity (SettingsPreview)
+        int linesAt = 0;                         // the small lines' opacity, % of the clock's, when raised for the wallpaper
         ComPtr<ID2D1Bitmap> bmp;                 // the picture on the current target
     } prev_;
     bool previewPosted_ = false;   // a WM_APP_PREVIEW is on its way

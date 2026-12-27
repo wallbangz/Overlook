@@ -64,7 +64,8 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
             if (wallpaperOverride.empty()) {
                 OffsetRect(&ink, mon.rc.left + pos.x, mon.rc.top + pos.y);
                 ChooseColour(s, mon, ink, darkState, color, dark);
-                ApplyLegibility(s, LegibilityAt(s, mon, lay, { mon.rc.left + pos.x, mon.rc.top + pos.y }, color, dark), lay);
+                const Legibility leg = LegibilityAt(s, mon, lay, { mon.rc.left + pos.x, mon.rc.top + pos.y }, color, dark);
+                ApplyLegibility(s, leg, color, dark, lay);
             } else {   // the image given, filling the monitor (monitor px)
                 OffsetRect(&ink, pos.x, pos.y);
                 WallpaperSample ws;
@@ -74,8 +75,10 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
                 }
                 RECT lines = g.lines;
                 OffsetRect(&lines, pos.x, pos.y);
-                if (s.adaptiveLegibility && r.SampleImage(wall, { monW, monH }, lines, spread))
-                    ApplyLegibility(s, LegibleChoice(s, spread, color, dark), lay);
+                if (s.adaptiveLegibility && r.SampleImage(wall, { monW, monH }, lines, spread)) {
+                    const Legibility leg = LegibleChoice(s, spread, color, dark);
+                    ApplyLegibility(s, leg, color, dark, lay);
+                }
             }
             auto bmp = r.RenderFrame(lay, color, dark);
             wchar_t name[64], line[512];
@@ -162,7 +165,10 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
         }
         RECT lines = g.lines;
         OffsetRect(&lines, pos.x, pos.y);
-        if (s.adaptiveLegibility && g_r.SampleImage(bgPath, monSz, lines, ws)) ApplyLegibility(s, LegibleChoice(s, ws, f.color, f.dark), f.lay);
+        if (s.adaptiveLegibility && g_r.SampleImage(bgPath, monSz, lines, ws)) {
+            const Legibility leg = LegibleChoice(s, ws, f.color, f.dark);
+            ApplyLegibility(s, leg, f.color, f.dark, f.lay);
+        }
         f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
         f.win = mon.rc;
         wchar_t col[64];

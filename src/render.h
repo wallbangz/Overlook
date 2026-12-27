@@ -16,6 +16,10 @@ using Microsoft::WRL::ComPtr;
 // AdaptiveLegibility: the most a busy wallpaper gets of shadow (opacity %, blur DIPs) and of
 // weather/now-playing opacity (% of Opacity).
 constexpr double kLegibleShadowOpacity = 90, kLegibleShadowBlur = 12, kLegibleSecondary = 100;
+// The contrast the weather and now-playing lines keep, as far as Opacity allows (3 is WCAG's least for large text), a
+// paused song's line (it still looks paused), and the one below which the settings window says the text is faint.
+constexpr double kLegibleRatio = 3, kLegiblePausedRatio = 2.2, kFaintRatio = 2.4;
+constexpr double kLegiblePausedMost = 0.8;   // the most of the weather line's strength a paused song's line gets
 
 // Result of laying out one frame, in physical pixels of the target monitor.
 struct ClockGeometry {

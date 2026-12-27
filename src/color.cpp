@@ -9,11 +9,12 @@ struct Rgb { double r, g, b; };   // linear-light sRGB
 
 double ToLinear(int v) { return SrgbToLinear(v / 255.0); }
 
-int ToSrgb8(double c) {
+double Encoded(double c) {
     c = std::clamp(c, 0.0, 1.0);
-    c = c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1 / 2.4) - 0.055;
-    return (int)std::lround(c * 255.0);
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1 / 2.4) - 0.055;
 }
+
+int ToSrgb8(double c) { return (int)std::lround(Encoded(c) * 255.0); }
 
 // Björn Ottosson's OKLab (https://bottosson.github.io/posts/oklab/).
 Lab ToOklab(const Rgb& c) {
@@ -68,4 +69,25 @@ COLORREF TintColor(COLORREF base, const WallpaperSample& wall, double strength) 
         }
     }
     return base;
+}
+
+double GreyOf(double lstar) {
+    const double f = (lstar + 16) / 116;
+    return Encoded(lstar > 8 ? f * f * f : lstar / 903.3);
+}
+
+double GreyOf(COLORREF c) {
+    return Encoded(0.2126 * ToLinear(GetRValue(c)) + 0.7152 * ToLinear(GetGValue(c)) + 0.0722 * ToLinear(GetBValue(c)));
+}
+
+double ContrastRatio(double greyA, double greyB) {
+    const double a = SrgbToLinear(greyA) + 0.05, b = SrgbToLinear(greyB) + 0.05;
+    return std::max(a, b) / std::min(a, b);
+}
+
+double OpacityFor(double text, double back, double ratio, bool dark) {
+    if (dark ? text >= back : text <= back) return 1;
+    const double lit = SrgbToLinear(back) + 0.05, want = (dark ? lit / ratio : lit * ratio) - 0.05;   // luminance
+    if (want < 0 || want > 1) return 1;
+    return std::clamp((Encoded(want) - back) / (text - back), 0.0, 1.0);
 }

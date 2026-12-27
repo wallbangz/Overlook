@@ -145,16 +145,17 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
         OffsetRect(&ink, pos.x, pos.y);
         OffsetRect(&lines, pos.x, pos.y);
         ChooseColour(s, wm, real(ink), c.darkState, f.color, f.dark, c.wallDim, &c.wallScene);
-        ApplyLegibility(s, LegibilityOver(s, wm, real(lines), f.color, f.dark, c.wallDim, &c.wallScene), f.lay);
+        const Legibility leg = LegibilityOver(s, wm, real(lines), f.color, f.dark, c.wallDim, &c.wallScene);   // (may change the colour)
+        ApplyLegibility(s, leg, f.color, f.dark, f.lay);
         if (c.darkState >= 0) c.darkState = f.dark ? 1 : 0;
     }
     f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
     f.win = c.mon.rc;
     f.hwnd = c.hwnd;
-    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, f.lay.legibility);
+    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%.2f|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, f.lay.legibility, f.lay.secondaryAlpha);
     f.dateKey = tx.date + col;
     f.weatherKey = tx.weather + col;
-    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused" : L"");
+    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused " + std::to_wstring(std::lround(f.lay.mediaAlpha * 100)) : L"");
     f.key = f.dateKey + L"|" + tx.time + L"|" + tx.weather + L"|" + f.mediaKey;
     return true;
 }
@@ -237,7 +238,11 @@ bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPrevie
     FrameText tx;
     if (!saver) {
         for (auto& c : g_clocks)
-            if (c->mon.handle == h && c->cur.bmp) { bmp = c->cur.bmp; frameRc = c->cur.rc; }
+            if (c->mon.handle == h && c->cur.bmp) {
+                bmp = c->cur.bmp;
+                frameRc = c->cur.rc;
+                JudgeOpacity(c->s, c->mon, c->cur, out);
+            }
         if (!bmp) {
             int darkState = -1;
             if (!BuildDesktopFrame(w->s, w->mon, nullptr, darkState, local, tx)) return false;
@@ -245,6 +250,7 @@ bool PreviewForSettings(HMONITOR h, bool saver, UINT pw, UINT ph, SettingsPrevie
             if (!local.bmp) return false;
             bmp = local.bmp;
             frameRc = local.rc;
+            JudgeOpacity(w->s, w->mon, local, out);
         }
         Clock tmp;   // the effect this monitor would show (the clock itself may be off)
         tmp.mon = w->mon;

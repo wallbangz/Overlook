@@ -2,6 +2,7 @@
 #include "app.h"
 #include "fall.h"
 #include "render.h"
+#include "color.h"
 #include "icons.h"
 #include "settings.h"
 #include "sky.h"
@@ -390,6 +391,46 @@ void BuildReal(Builder& b, ULONGLONG nowReal) {
             cs.detail += Fmt(L"      %s  %s  |  %s\r\n", names[i], LocalStr(w.sunUtc[i]).c_str(), AtOffsetStr(w.sunUtc[i], w.utcOffset).c_str());
         b.cases.push_back(std::move(cs));
     }
+}
+
+// AdaptiveLegibility over wallpapers from black to white: the small lines are never weaker than set nor stronger than
+// the time, and keep their contrast unless they are as strong as the time already.
+bool CheckLegibility(std::wstring& report) {
+    size_t n = 0, bad = 0, raised = 0;
+    for (int lo = 0; lo <= 100; lo += 5)
+        for (int hi = lo; hi <= 100; hi += 5)
+            for (const double opacity : { 100.0, 80.0, 45.0, 0.0 })
+                for (const double lines : { 100.0, 70.0, 20.0, 0.0 })
+                    for (const double clouds : { 0.0, 0.4 })
+                        for (const bool paused : { false, true }) {
+                            Settings s;
+                            s.opacity = opacity;
+                            s.secondaryOpacity = lines;
+                            WallpaperSample ws;
+                            ws.lightLo = lo; ws.lightHi = hi; ws.lightness = (lo + hi) / 2.0;
+                            ws.r = ws.g = ws.b = SrgbToLinear(GreyOf(ws.lightness));
+                            bool dark = ws.lightness > s.brightThreshold;
+                            COLORREF color = dark ? s.darkColor : s.color;
+                            FrameLayout off, f;
+                            off.secondaryAlpha = f.secondaryAlpha = (float)(lines / 100);
+                            if (paused) off.mediaAlpha = f.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100);
+                            const float media = f.mediaAlpha;
+                            const app::Legibility leg = app::LegibleChoice(s, ws, color, dark, clouds);
+                            app::ApplyLegibility(s, leg, color, dark, f);
+                            const double text = GreyOf(color), a = opacity / 100 * f.secondaryAlpha;
+                            const double ratio = ContrastRatio(leg.back + (text - leg.back) * a, leg.back);
+                            bool fine = f.secondaryAlpha >= lines / 100 - 1e-6 && f.secondaryAlpha <= 1 && f.mediaAlpha >= media && f.mediaAlpha <= 1;
+                            fine = fine && (lines > 0 || f.secondaryAlpha == 0);   // (hidden lines stay hidden)
+                            if (lines > 0 && opacity > 0 && f.secondaryAlpha < 0.999f) fine = fine && ratio > kLegibleRatio - 0.01;
+                            s.adaptiveLegibility = false;
+                            app::ApplyLegibility(s, leg, color, dark, off);
+                            fine = fine && off.secondaryAlpha == (float)(lines / 100) && off.mediaAlpha == media && off.legibility == 0;
+                            ++n;
+                            bad += !fine;
+                            raised += f.secondaryAlpha > lines / 100 + 1e-6;
+                        }
+    report += Fmt(L"    %s  %zu cases, the lines made stronger in %zu, %zu wrong\r\n", bad ? L"FAIL" : L"ok  ", n, raised, bad);
+    return !bad;
 }
 
 // Which weather effect each setting and weather gives (FxKindFor).
@@ -1053,6 +1094,8 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     report += L"\r\n";
     report += L"Weather effects by setting and weather:\r\n";
     const bool effectsOk = CheckEffects(report);
+    report += L"\r\nReadable lines on any wallpaper (AdaptiveLegibility):\r\n";
+    const bool legibleOk = CheckLegibility(report);
     report += L"\r\nPainted skies:\r\n";
     const bool skyOk = CheckSky(report);
     report += L"\r\n";
@@ -1109,7 +1152,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     }
 
     // Render the galleries at the user's two monitor DPIs.
-    int rc = linesOk && repliesOk && effectsOk && skyOk && fitOk && titlesOk && trackOk ? 0 : 1;
+    int rc = linesOk && repliesOk && effectsOk && skyOk && legibleOk && fitOk && titlesOk && trackOk ? 0 : 1;
     for (UINT dpi : { 120u, 192u }) {
         std::vector<GalleryRow> rows;
         for (const Case& c : b.cases) {
