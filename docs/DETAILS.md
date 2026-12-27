@@ -162,10 +162,7 @@ The [README](../README.md) covers installing and the main settings. This page ha
 
 ## What it costs
 
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="cost-dark.png">
-<img src="cost-light.png" width="800" alt="Bar chart of Overlook's CPU use, 0.5.1 against 0.6.0, on a 1440p screen at 240 Hz and a 4K screen at 60 Hz. Rain and thunderstorms use 80 to 90% less, snow goes from 0 to about 1% of one core. The numbers are in the tables below.">
-</picture>
+<img src="cost.png" width="800" alt="Bar chart of Overlook's CPU use, 0.5.1 against 0.6.0, on a 1440p screen at 240 Hz and a 4K screen at 60 Hz. Rain and thunderstorms use 80 to 90% less, snow goes from 0 to about 1% of one core. The numbers are in the tables below.">
 
 This version next to the last one, 0.5.1 → 0.6.0. Both are measured in one go by the same script, on one PC with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
 
