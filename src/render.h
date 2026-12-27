@@ -55,7 +55,7 @@ struct FrameLayout {
     float weatherGap = 0;        // in a corner, between the time and the weather beside it, DIPs
     float weatherEdge = 0;       // the same: where the weather's ink ends on that side, DIPs inside the bitmap
     // Style the frame was laid out with (each monitor can have its own settings).
-    double opacity = 80, shadowOpacity = 0, shadowBlur = 0, shadowOffsetY = 0;
+    double opacity = 90, shadowOpacity = 0, shadowBlur = 0, shadowOffsetY = 0;
     bool shadow = false;
     double legibility = 0;       // AdaptiveLegibility's boost for this frame, 0..1
     bool guide = false;          // self-test: draw the centre line

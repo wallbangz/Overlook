@@ -225,7 +225,7 @@ L"DateLetterSpacing=0\r\n"
 L"\r\n"
 L"; Colour (#RRGGBB) and opacity (%)\r\n"
 L"Color=#FFFFFF\r\n"
-L"Opacity=80\r\n"
+L"Opacity=90\r\n"
 L"; Auto-contrast: sample the wallpaper behind the clock and use DarkColor when it is bright\r\n"
 L"AutoContrast=1\r\n"
 L"DarkColor=#1A1A1A\r\n"
@@ -306,9 +306,9 @@ L"NowPlayingText=title-artist\r\n"
 L"; A longer line is cut at NowPlayingMaxWidth % of the time's width (and always at the screen's edge)\r\n"
 L"NowPlayingMaxWidth=150\r\n"
 L"NowPlayingLinger=60\r\n"
-L"NowPlayingPausedOpacity=50\r\n"
+L"NowPlayingPausedOpacity=60\r\n"
 L"; The weather and now-playing lines' opacity, % of Opacity (below 100 the time stands out more)\r\n"
-L"SecondaryOpacity=70\r\n"
+L"SecondaryOpacity=80\r\n"
 L"\r\n"
 L"; OLED care, usually set in a [Monitor ...] section for the OLED only:\r\n"
 L";   PixelShift moves the clock along a slow loop, 1 px every 10 minutes, within PixelShiftRange px\r\n"
@@ -577,6 +577,32 @@ bool RestoreDefaultIni(const std::wstring& path, std::wstring& kept) {
         kept = name;
     }
     return WriteFileReplace(path, def);
+}
+
+bool StrongerText(const std::wstring& ini, bool* changed) {
+    static const struct { const wchar_t* key; double was; } kOld[] = {
+        { L"Opacity", 80 }, { L"SecondaryOpacity", 70 }, { L"NowPlayingPausedOpacity", 50 } };
+    auto update = [](const std::wstring& path, bool* wrote) {
+        IniDoc doc;
+        doc.Load(path);
+        if (doc.Unread()) return false;
+        bool any = false;
+        for (auto& o : kOld) {
+            std::wstring v;
+            if (!doc.Get(kSection, o.key, v) || ParseNum(Trim(v), -1) != o.was) continue;
+            doc.Set(kSection, o.key, DefaultText(*FindKey(o.key)));
+            any = true;
+        }
+        if (any && !doc.Save(path)) return false;
+        if (wrote) *wrote = any;
+        return true;
+    };
+    if (changed) *changed = false;
+    if (!update(ini, changed)) return false;
+    std::vector<std::wstring> names;
+    AddProfileFiles(ProfilesDir(ini), names);
+    for (auto& n : names) update(ProfileFile(ini, n), nullptr);   // (one that is read-only or locked keeps its values)
+    return true;
 }
 
 // Read through IniDoc, not GetPrivateProfileString: that one takes a file without a UTF-16 BOM as

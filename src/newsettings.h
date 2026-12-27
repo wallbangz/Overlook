@@ -28,6 +28,7 @@ std::set<std::wstring> NewKeys(const NewSettings& s);     // the keys to mark
 
 void NewSettingsFirstInstall();   // Overlook.ini was just written for the first time (nothing if a version ran here before)
 void NewSettingsStart();          // the clock starts, with Overlook.ini read
+bool NewDefaultsStart();          // the same moment: StrongerText (settings.h), once per install. true: Overlook.ini changed
 std::set<std::wstring> NewSettingKeys();
 void NewSettingUsed(const std::wstring& key);
 void NewSettingsAllSeen();

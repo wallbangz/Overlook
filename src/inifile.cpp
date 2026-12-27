@@ -792,6 +792,47 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
                 "new settings: a release that was skipped counts too");
     }
 
+    // The stronger text of 0.6.0 reaches files that still have the old defaults written out, and only those values.
+    {
+        const std::wstring p = dir + L"\\t-stronger.ini", folder = dir + L"\\t-stronger profiles";
+        const std::wstring own = folder + L"\\Own.ini", old = folder + L"\\Old.ini", held = folder + L"\\Held.ini";
+        auto bytes = [](const std::wstring& path) { std::vector<char> b; ReadFileBytes(path, b); return b; };
+        auto is = [](const std::wstring& path, double all, double lines, double paused) {
+            const Settings s = LoadSettingsFrom(path);
+            return s.opacity == all && s.secondaryOpacity == lines && s.nowPlayingPausedOpacity == paused; };
+        const wchar_t oldText[] = L"; mine\r\n[Clock]\r\nOpacity=80 ; a note\r\nTint=5\r\nsecondaryopacity = 70%\r\nNowPlayingPausedOpacity=50.0\r\n"
+                                  L"NightOpacity=80\r\n[Monitor 2]\r\nOpacity=80\r\nSecondaryOpacity=70\r\n";
+        CreateDirectoryW(folder.c_str(), nullptr);
+        SetFileAttributesW(held.c_str(), FILE_ATTRIBUTE_NORMAL);   // (left by a run that was stopped)
+        WriteText(p, oldText);
+        WriteText(old, oldText);
+        WriteText(held, oldText);
+        WriteText(own, L"[Clock]\r\nOpacity=90\r\nSecondaryOpacity=75\r\nNowPlayingPausedOpacity=0\r\n");
+        SetFileAttributesW(held.c_str(), FILE_ATTRIBUTE_READONLY);
+        const auto ownWas = bytes(own);
+        bool changed = false;
+        const bool ok = StrongerText(p, &changed);
+        r.Check(ok && changed && is(p, 90, 80, 60) && is(old, 90, 80, 60), "stronger text: the old defaults become the new ones, in every profile");
+        const Settings s = LoadSettingsFrom(p), s2 = MonitorSettingsFrom(p, s, L"2");
+        IniDoc d;
+        d.Load(p);
+        std::wstring night;
+        r.Check(s2.opacity == 80 && s2.secondaryOpacity == 70 && s2.nowPlayingPausedOpacity == 60 && s.tint == 5
+                    && d.Get(L"Clock", L"NightOpacity", night) && night == L"80", "stronger text: a monitor's own values and the other keys stay");
+        r.Check(bytes(own) == ownWas, "stronger text: values someone chose stay, the file isn't written");
+        r.Check(is(held, 80, 70, 50), "stronger text: a read-only profile keeps its values and holds nothing up");
+        const auto was = bytes(p);
+        r.Check(StrongerText(p, &changed) && !changed && bytes(p) == was, "stronger text: a second time changes nothing");
+        WriteText(p, L"[Clock]\r\nOpacity=80\r\nSecondaryOpacity=55\r\n");
+        r.Check(StrongerText(p, &changed) && changed && is(p, 90, 55, 60), "stronger text: key by key, a missing one has the new default anyway");
+        WriteText(p, oldText);
+        SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_READONLY);
+        r.Check(!StrongerText(p, &changed) && !changed && is(p, 80, 70, 50), "stronger text: a read-only file is left as it is, to try again");
+        for (auto& f : { p, held }) SetFileAttributesW(f.c_str(), FILE_ATTRIBUTE_NORMAL);
+        for (auto& f : { p, own, old, held }) DeleteFileW(f.c_str());
+        RemoveDirectoryW(folder.c_str());
+    }
+
     // An empty file reads as Settings{}, and so does every key written as DefaultText.
     {
         const std::wstring p = dir + L"\\t-empty.ini";

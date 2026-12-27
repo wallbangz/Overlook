@@ -1760,7 +1760,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_iniTime = IniWriteTime();
     LogHeader();
     if (g_s.debugMode) Log(L"debug mode on");
-    if (!unread) NewSettingsStart();
+    if (!unread) {
+        NewSettingsStart();
+        if (NewDefaultsStart()) {
+            Log(L"text opacity: the old defaults became the new ones");
+            g_s = LoadSettingsAtStart();
+            g_iniTime = IniWriteTime();
+        }
+    }
     {   // an installed Overlook.scr follows the exe through updates (a copy in use is tried again next start)
         DWORD err = 0;
         const SaverSync sync = SyncSaverCopy(false, &err);

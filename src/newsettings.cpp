@@ -92,6 +92,17 @@ void NewSettingsStart() {
     WriteState(AfterUpdate(was, ThisVersion(), ini), was);
 }
 
+bool NewDefaultsStart() {
+    const wchar_t key[] = L"StrongerText";
+    if (Read(key) == L"1") return false;
+    // Noted first: where it can't be, nothing changes, or a later choice of an old default would be undone at every start.
+    if (!WritePrivateProfileStringW(kSection, key, L"1", StatePath().c_str())) return false;
+    BackupIniOnce(IniPath());
+    bool changed = false;
+    if (!StrongerText(IniPath(), &changed)) WritePrivateProfileStringW(kSection, key, nullptr, StatePath().c_str());   // (at the next start)
+    return changed;
+}
+
 std::set<std::wstring> NewSettingKeys() { return NewKeys(ReadState()); }
 
 void NewSettingUsed(const std::wstring& key) {

@@ -23,7 +23,7 @@ struct Settings {
     // Colour
     COLORREF color       = RGB(0xFF, 0xFF, 0xFF);
     COLORREF darkColor   = RGB(0x1A, 0x1A, 0x1A);
-    double opacity       = 80.0;     // %
+    double opacity       = 90.0;     // %
     bool   autoContrast  = true;
     double brightThreshold = 60.0;   // mean perceived lightness (L*, 0-100) above which darkColor is used
     double tint          = 35.0;     // % pull toward the wallpaper's hue behind the clock (0 = neutral)
@@ -59,8 +59,8 @@ struct Settings {
     std::wstring nowPlayingText = L"title-artist";   // title-artist | artist-title | title | artist
     double nowPlayingMaxWidth = 150.0;   // % of the time's width before the line is cut; unset in the ini: as WeatherMaxWidth
     double nowPlayingLinger = 60.0;  // seconds the line stays after playback pauses
-    double nowPlayingPausedOpacity = 50.0;   // % of the text's opacity while paused
-    double secondaryOpacity = 70.0;   // weather and now-playing lines, % of opacity
+    double nowPlayingPausedOpacity = 60.0;   // % of the text's opacity while paused
+    double secondaryOpacity = 80.0;   // weather and now-playing lines, % of opacity
     double weatherSize   = 28.0;     // DIPs
     double weatherGap    = 35.0;     // DIPs between the time baseline and the top of the weather line's capitals
     double rainThreshold = 30.0;     // show the chance of rain when it reaches this % ...
@@ -193,6 +193,12 @@ void WriteDefaultIni(const std::wstring& path);
 // profile first, and kept gets its name ("" when there was nothing to change or to keep). false: the profile or the
 // file couldn't be written, and Overlook.ini is as it was.
 bool RestoreDefaultIni(const std::wstring& path, std::wstring& kept);
+// 0.6.0's stronger text for a file from before it: every version since 0.2.0 wrote the old defaults (Opacity 80,
+// SecondaryOpacity 70, NowPlayingPausedOpacity 50) out, so new ones alone would only reach first installs. In [Clock] of
+// <ini> and of each profile, a key still at its old default gets the new one; any other value, and the [Monitor ...]
+// sections, stay. Only once per install (NewDefaultsStart): after that an 80 is someone's choice.
+// false: <ini> couldn't be read or written. *changed: <ini> was.
+bool StrongerText(const std::wstring& ini, bool* changed);
 
 // Profiles: <ini> is the one in use, named by its Profile= key; the others are files in "<ini's name> profiles".
 // What the General page sets (and Debug*) stays the same when switching. All of these return false when a file
