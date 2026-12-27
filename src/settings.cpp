@@ -326,12 +326,13 @@ L"; wallpaper darkened by ScreensaverWallpaperDim % (0-90). Can differ per monit
 L"ScreensaverBackground=black\r\n"
 L"ScreensaverWallpaperDim=50\r\n"
 L"; How the screensaver's clock moves to spare OLED screens: both (default: up, down and sideways),\r\n"
-L"; vertical (centred across, drifting slowly up and down), or off (still, in the centre).\r\n"
+L"; vertical (only slowly up and down), or off (still).\r\n"
 L"ScreensaverDrift=both\r\n"
 L"; Minutes between its steps (1-60); each step is at most about 1% of the screen.\r\n"
 L"ScreensaverDriftMinutes=5\r\n"
-L"; Where its clock sits: centre (default), or desktop (where the desktop clock sits: Position,\r\n"
-L"; VerticalPosition, HorizontalOffset). The drift moves it around that spot, never off the screen.\r\n"
+L"; Where its clock sits: centre (default), top (at VerticalPosition), top-left, top-right, bottom-left,\r\n"
+L"; bottom-right, or desktop (where the desktop clock sits: Position, VerticalPosition, HorizontalOffset).\r\n"
+L"; The drift moves it around that spot, never off the screen.\r\n"
 L"ScreensaverPosition=centre\r\n"
 L"; Show the clock in the screensaver on monitors whose desktop clock is hidden (HideClocks, the tray\r\n"
 L"; menu's monitor list, or Show=0); 0 leaves those monitors black. App-wide.\r\n"
@@ -641,6 +642,12 @@ Place PlaceOf(const Settings& s) {
     return p;
 }
 
+std::wstring SaverPlace(const std::wstring& v) {
+    for (const wchar_t* place : { L"desktop", L"top", L"top-left", L"top-right", L"bottom-left", L"bottom-right" })
+        if (_wcsicmp(v.c_str(), place) == 0) return place;
+    return L"centre";
+}
+
 static double Clamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // ---------------------------------------------------------------- the key table
@@ -709,7 +716,7 @@ const KeyDef kKeys[] = {
     N(L"ScreensaverWallpaperDim", &St::screensaverWallpaperDim, 0, 90),
     S(L"ScreensaverDrift", &St::screensaverDrift),   // both | vertical | off
     N(L"ScreensaverDriftMinutes", &St::screensaverDriftMinutes, 1, 60),
-    S(L"ScreensaverPosition", &St::screensaverPosition),   // centre | desktop
+    S(L"ScreensaverPosition", &St::screensaverPosition),   // centre | desktop | top | top-left | top-right | bottom-left | bottom-right
     B(L"Show", &St::show, kMon, kUnlisted),   // only mentioned in the default ini's comments
     B(L"UV", &St::uv),
     N(L"UVThreshold", &St::uvThreshold, 0, 20),

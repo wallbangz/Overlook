@@ -117,6 +117,8 @@ std::wstring PlaceName(const std::wstring& v) {
     if (!p.corner) return p.centre ? L"centre" : L"top";
     return std::wstring(p.bottom ? L"bottom-" : L"top-") + (p.right ? L"right" : L"left");
 }
+const Option kPlaces[] = { { L"top", L"Top centre" }, { L"centre", L"Centre" }, { L"top-left", L"Top left" }, { L"top-right", L"Top right" },
+                           { L"bottom-left", L"Bottom left" }, { L"bottom-right", L"Bottom right" } };
 
 // "#abc", "abc", "#AABBCC" -> "#AABBCC"; "" if it isn't a colour.
 std::wstring NormalColor(std::wstring s) {
@@ -412,8 +414,7 @@ void Window::BuildControls() {
     header(kLookPage, L"Position and size");
     {
         const int p = add(Kind::Combo, kLookPage, L"Position", L"Position", L"In a corner the clock is smaller, with the weather beside the time");
-        ctls[p].options = { { L"top", L"Top centre" }, { L"centre", L"Centre" }, { L"top-left", L"Top left" }, { L"top-right", L"Top right" },
-                            { L"bottom-left", L"Bottom left" }, { L"bottom-right", L"Bottom right" } };
+        ctls[p].options.assign(std::begin(kPlaces), std::end(kPlaces));
         expander(kLookPage, { p }, kIcoPosition, L"");
         const int v = slider(kLookPage, L"VerticalPosition", L"Vertical position", L"% of the screen height (width on a portrait screen), from the top",
                              0, 100, 0.1, 1, L" %", 1);
@@ -612,8 +613,9 @@ void Window::BuildControls() {
         row({ d });
         endExp();
         const int p = add(Kind::Combo, kSaverPage, L"ScreensaverPosition", L"Position",
-                          L"Where the clock sits on the screensaver");
-        ctls[p].options = { { L"centre", L"Centred" }, { L"desktop", L"As on the desktop" } };
+                          L"A place of its own, or the desktop clock's");
+        ctls[p].options = { { L"desktop", L"As on the desktop" } };
+        ctls[p].options.insert(ctls[p].options.end(), std::begin(kPlaces), std::end(kPlaces));
         row({ p }, kIcoPosition);
         const int m = add(Kind::Combo, kSaverPage, L"ScreensaverDrift", L"Movement",
                           L"");
@@ -1125,9 +1127,11 @@ void Window::LoadValues() {
             c.allText = Display(c, Trim(base));
             if (c.key == L"WeatherUnits") c.allText = Display(c, !base.empty() && towupper(base[0]) == L'F' ? L"F" : L"C");
             if (c.key == L"Position") c.allText = Display(c, PlaceName(base));
+            if (c.key == L"ScreensaverPosition") c.allText = Display(c, SaverPlace(Trim(base)));
         }
         if (c.key == L"WeatherUnits") c.value = !c.value.empty() && towupper(c.value[0]) == L'F' ? L"F" : L"C";
         if (c.key == L"Position") c.value = PlaceName(c.value);
+        if (c.key == L"ScreensaverPosition") c.value = SaverPlace(Trim(c.value));
         if (c.key == L"Color") c.value = NormalColor(c.value).empty() ? c.defValue : NormalColor(c.value);
         if (c.key == L"DateLocale") locale = c.value;
     }

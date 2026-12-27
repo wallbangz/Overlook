@@ -106,7 +106,7 @@ struct Settings {
     double screensaverWallpaperDim = 50.0; // % the wallpaper is darkened (only with the wallpaper background)
     std::wstring screensaverDrift = L"both";       // both (up, down and across) | vertical | off (still, centred)
     double screensaverDriftMinutes = 5.0;          // minutes between drift steps
-    std::wstring screensaverPosition = L"centre";  // centre | desktop (where the desktop clock sits)
+    std::wstring screensaverPosition = L"centre";  // desktop (where the desktop clock sits), or a place of its own: centre, or Position's others (SaverPlace)
     bool   screensaverHiddenMonitors = true;       // app-wide: a monitor whose desktop clock is hidden still shows it in the screensaver
 
     // Crossfade when the displayed text changes (0 = instant)
@@ -143,6 +143,7 @@ struct Place {
     bool operator==(const Place&) const = default;
 };
 Place PlaceOf(const Settings& s);
+std::wstring SaverPlace(const std::wstring& v);   // ScreensaverPosition as the screensaver reads it: one of its values, centre for anything else
 
 // One row per Overlook.ini key: its name, where it may be set, the Settings field it fills and,
 // for numbers, the range it is clamped to. Defaults live only in Settings{} above. The reader loops

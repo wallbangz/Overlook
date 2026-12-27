@@ -5,6 +5,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 ## [Unreleased]
 
 ### Added
+- **The screensaver's clock can have a place of its own** (Settings › Screensaver › Position, `ScreensaverPosition`), per monitor: top centre, centre or any corner, whatever the desktop clock's position is. Before, it was centred or as on the desktop. Both are still there and nothing changes by itself: **Centre** stays the default.
 - **The digits roll** (Settings › Clock › Changing digits, `TransitionStyle`): when the minute changes, the old digit rolls up out of sight as the new one comes in from below, like on a counter. Every clock does this now, also after an update; choose **Fade** and they fade into each other as before. With Windows' **Animation effects** switched off they fade too.
 - **Debug page** (Ctrl+Shift+D in Settings): **Fixed time** makes the desktop clocks stand still at a time you type, with the sky and night dimming of that hour and **FAKE TIME** under each clock, and **Play the number change** shows the digits change without waiting for the next minute. **Full weather line** fills the line with made-up weather and every extra, marked **FAKE WEATHER**, and **Moon phase** shows any phase of the moon.
 

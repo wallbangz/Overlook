@@ -88,8 +88,17 @@ POINT SaverDrift(const RECT& mon, const Settings& s) {
 // drawn. noDrift: the preview's fixed place; noMedia: no now-playing line (the /p preview).
 bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     Settings s = c.s;
-    const bool asDesktop = _wcsicmp(s.screensaverPosition.c_str(), L"desktop") == 0;
-    if (!asDesktop) s.position = L"top";   // the centred layout
+    // ScreensaverPosition=centre: the whole block (date to the last line) centred on the screen; =desktop: where the
+    // desktop clock sits (Position, VerticalPosition, HorizontalOffset); else a Position of its own, on the whole
+    // screen: no taskbar here, nor a nudge made for the desktop.
+    const std::wstring place = SaverPlace(s.screensaverPosition);
+    const bool centred = place == L"centre";
+    MonitorInfo mon = c.mon;
+    if (place != L"desktop") {
+        s.position = centred ? L"top" : place;   // (top: the centred layout)
+        s.horizontalOffset = 0;
+        mon.work = mon.rc;
+    }
     const bool corner = PlaceOf(s).corner;
     SYSTEMTIME t; GetLocalTime(&t);
     if (s.nightDim && IsNight(t, NowUtc(), s)) s.opacity = s.nightOpacity;
@@ -99,25 +108,23 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     const bool haveWeather = !g_s.weatherCity.empty() && WeatherLatest(g_s.weatherCity, wr);
     tx.media = noMedia ? std::wstring() : MediaText(s, &tx.mediaPaused);
     if (!PrepareFitted(g_r, s, c.mon.dpi, tx.date, tx.time, haveWeather ? &wr : nullptr, NowUtc(), g_s.weatherFahrenheit,
-                       f.lay, &tx.weather, nullptr, tx.media, RoomFor(c.mon, s, 0)))
+                       f.lay, &tx.weather, nullptr, tx.media, RoomFor(mon, s, 0)))
         return false;
     if (tx.mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
     const ClockGeometry& g = f.lay.g;
-    // ScreensaverPosition=centre: the whole block (date to the last line) centred on the screen;
-    // =desktop: where the desktop clock sits (Position, VerticalPosition, HorizontalOffset). Plus the
-    // drift, kept on the screen and in a corner a little off its edges.
+    // Plus the drift, kept on the screen, and in a corner or at its own top a little off its edges.
     const int monW = c.mon.rc.right - c.mon.rc.left, monH = c.mon.rc.bottom - c.mon.rc.top;
     const POINT d = noDrift ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s);
     POINT pos;
-    if (asDesktop) {
-        pos = DesktopPos(c.mon.rc, c.mon.work, c.mon.dpi, s, g);   // (the preview's dpi is scaled down with it)
+    if (!centred) {
+        pos = DesktopPos(mon.rc, mon.work, mon.dpi, s, g);   // (the preview's dpi is scaled down with it)
         pos.x += d.x; pos.y += d.y;
     } else {
         pos = { c.mon.rc.left + monW / 2 - g.anchorX + d.x,
                 c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
     }
     auto keepOn = [](LONG v, LONG lo, LONG hi) { return lo <= hi ? std::clamp(v, lo, hi) : v; };
-    const int off = corner ? CornerMargin(c.mon.rc) / 3 : 0;
+    const int off = corner || place == L"top" ? CornerMargin(c.mon.rc) / 3 : 0;
     pos.x = keepOn(pos.x, c.mon.rc.left - g.lines.left + off, c.mon.rc.right - g.lines.right - off);
     pos.y = keepOn(pos.y, c.mon.rc.top - g.lines.top + off, c.mon.rc.bottom - g.lines.bottom - off);
     f.color = s.color;   // light text on black

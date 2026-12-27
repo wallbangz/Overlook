@@ -755,6 +755,10 @@ void RunTableChecks(Report& r, const std::wstring& dir, const std::wstring& defP
         r.Check(before == 76, "new settings: a key added after 0.5.0 says in which release it arrived, with New(...) in settings.cpp ("
                               + std::to_string(before) + " without, 76 came before)");
 
+        r.Check(SaverPlace(Settings().screensaverPosition) == L"centre" && SaverPlace(L"desktop") == L"desktop" && SaverPlace(L"Top-Right") == L"top-right"
+                    && SaverPlace(L"center") == L"centre" && SaverPlace(L"") == L"centre" && SaverPlace(L"left") == L"centre",
+                "ScreensaverPosition: centre by default and for what it doesn't know, desktop, or a place of its own");
+
         auto doc = [](const wchar_t* text) { IniDoc d; d.LoadBytes(ToBytes(text, CP_UTF8)); return d; };
         const IniDoc old = doc(L"[Clock]\r\nTint=11\r\n");
         const std::set<std::wstring> in051{ L"HighLow", L"NowPlayingText", L"NowPlayingMaxWidth" };
