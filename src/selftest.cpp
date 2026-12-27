@@ -761,8 +761,8 @@ constexpr SIZE kScreens[] = {
 };
 constexpr int kScales[] = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
 
-// What rolls when a line changes (roll.h): which part, and that the part drawn by itself is what the whole
-// frame has there: else the text would jump as the transition ends.
+// What rolls when a line changes (roll.h): which part, and that the part drawn by itself stands where the whole frame has
+// it: else the text would jump as the transition ends.
 bool CheckRoll(ClockRenderer& r, std::wstring& report) {
     bool all = true;
     auto check = [&](bool ok, const std::wstring& what) { all = all && ok; report += Fmt(L"    %s  %s\r\n", ok ? L"ok  " : L"FAIL", what.c_str()); };
@@ -790,6 +790,7 @@ bool CheckRoll(ClockRenderer& r, std::wstring& report) {
     Settings s;
     s.shadow = false;
     std::wstring wrong;
+    double worstX = 0, worstY = 0;   // px; a fraction of one is only a rounding of where a glyph is drawn, and is not seen
     for (const UINT dpi : { 96u, 120u, 144u, 192u }) {
         FrameLayout f;
         const std::wstring weather = std::wstring(1, icon::Clear) + kIconGap + L"8\u00B0  H 13\u00B0  L 3\u00B0";
@@ -805,24 +806,33 @@ bool CheckRoll(ClockRenderer& r, std::wstring& report) {
             const int W = f.g.width, H = f.g.height;
             std::vector<BYTE> whole, px;
             bool ok = draw(nullptr, 0, ~0u, whole);
-            std::vector<int> sum(ok ? (size_t)W * H : 0);   // all of its parts, each where it belongs
             for (int i = 0; i < 3 && ok; ++i) {
                 if (cuts[i] == cuts[i + 1]) continue;
                 RECT box{};
                 ok = l.line == R::kTimeLine ? r.TimeBox(f, 0, (UINT32)f.timeText.size(), box) : r.LineBox(f, l.line, cuts[i], cuts[i + 1], false, box);
+                const int x0 = std::max(0L, box.left), x1 = std::min((LONG)W, box.right);   // its own columns
                 box = r.WithShadow(f, box);
-                ok = ok && draw(&box, cuts[i], cuts[i + 1], px);
+                if (!ok || !draw(&box, cuts[i], cuts[i + 1], px)) { ok = false; break; }
+                // The middle of its ink, against that of the same columns of the whole line.
+                struct Ink { double n = 0, x = 0, y = 0; } a, b;
+                auto count = [](Ink& k, int x, int y, BYTE v) { k.n += v; k.x += (double)v * x; k.y += (double)v * y; };
                 const int w = box.right - box.left;
-                for (int y = box.top; ok && y < box.bottom; ++y)
-                    for (int x = box.left; x < box.right; ++x)
-                        if (x >= 0 && y >= 0 && x < W && y < H) sum[(size_t)y * W + x] += px[((size_t)(y - box.top) * w + (x - box.left)) * 4 + 3];
+                for (int y = std::max(0L, box.top); y < std::min((LONG)H, box.bottom); ++y)
+                    for (int x = x0; x < x1; ++x) {
+                        count(a, x, y, whole[((size_t)y * W + x) * 4 + 3]);
+                        count(b, x, y, px[((size_t)(y - box.top) * w + (x - box.left)) * 4 + 3]);
+                    }
+                if (a.n <= 0 || b.n <= 0) { ok = false; break; }
+                const double dx = b.x / b.n - a.x / a.n, dy = b.y / b.n - a.y / a.n;
+                if (std::fabs(dx) > std::fabs(worstX)) worstX = dx;
+                if (std::fabs(dy) > std::fabs(worstY)) worstY = dy;
+                if (std::fabs(dx) > 0.3 || std::fabs(dy) > 0.1 || std::fabs(b.n / a.n - 1) > 0.05)
+                    wrong += Fmt(L"; %s, part %d at %u dpi: %+.2f px across, %+.2f px down, %.0f%% of the ink", l.name, i + 1, dpi, dx, dy, b.n * 100 / a.n);
             }
-            double off = 0, ink = 1;   // (a rounding error can move a glyph by a fraction of a pixel; a whole one is seen)
-            for (size_t i = 0; ok && i < sum.size(); ++i) { off += std::abs(sum[i] - (int)whole[i * 4 + 3]); ink += whole[i * 4 + 3]; }
-            if (!ok || off > ink * 0.1) wrong += Fmt(L"; %s at %u dpi: %.0f%% off", l.name, dpi, off * 100 / ink);
+            if (!ok) wrong += Fmt(L"; %s at %u dpi: not drawn", l.name, dpi);
         }
     }
-    check(wrong.empty(), L"roll: a line drawn in parts is the line of the whole frame" + wrong);
+    check(wrong.empty(), Fmt(L"roll: a part of a line stands where it does in the whole line, at worst %+.2f px across and %+.2f px down", worstX, worstY) + wrong);
     return all;
 }
 
