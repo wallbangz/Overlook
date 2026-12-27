@@ -108,7 +108,7 @@ The [README](../README.md) covers installing and the main settings. This page ha
   - The fade-out curve is shaped with the text opacity, `(1 − s) / (1 − a·s)`, so pixels covered by both fading layers blend linearly instead of dipping mid-fade.
   - Each text line starts on a whole pixel, so a sliding run lands pixel-identical to the next static frame.
   - The clock window covers its whole monitor and has no redirection bitmap, so it never moves during a transition.
-  - A transition costs about 80 ms of CPU per minute for one clock (about 120 ms for two), all of it up front.
+  - A minute change costs about 55 ms of CPU for one clock on a 2560 × 1440 screen (about 60 ms with `fade`), all of it up front.
 - **Resource use**, measured over one hour (v0.3.0, two clocks, weather and now playing on): 12.8 s of CPU in total, about 0.21 s per minute or 0.36% of one core, with the process asleep between minutes. After each frame it trims its working set (`SetProcessWorkingSetSize(-1, -1)`), so the private working set Task Manager shows had a median of 0.3 MB and stayed under 1.5 MB 95% of the time, peaking briefly at 58 MB while drawing. Committed memory was 100–150 MB, mostly the WARP device and driver; it stays paged out while idle.
 - **Weather** (`WeatherCity`, off while empty): a third line under the time, e.g. `[cloud] 12°  feels 9°  ↑15° ↓7°  [wind] 32 km/h NW  [umbrella] 60% at 15:00  [sunset] 17:21`.
   - Extras, each with its own toggle, appear only when they matter:
@@ -162,17 +162,17 @@ The [README](../README.md) covers installing and the main settings. This page ha
 
 ## What it costs
 
-This version next to the last one, 0.5.1 → 0.6.0-beta.1. Both are measured in one go by the same script, on a 2560 × 1440 screen at 240 Hz with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
+This version next to the last one, 0.5.1 → 0.6.0. Both are measured in one go by the same script, on a 2560 × 1440 screen at 240 Hz with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
 
 | | Overlook's CPU | The desktop's CPU | Overlook's memory |
 | --- | --- | --- | --- |
-| No effect | 0.09 → 0.10 | 6.6 → 6.6 | 32 → 33 MB |
-| Clouds | 0.00 → 0.00 | 19.0 → 19.3 | 39 → 37 MB |
-| Fog | 0.00 → 0.00 | 25.8 → 24.1 | 33 → 36 MB |
-| Rain | 4.19 → 1.18 | 23.5 → 21.8 | 101 → 92 MB |
-| Thunderstorm | 4.89 → 1.04 | 22.8 → 22.2 | 103 → 93 MB |
-| Snow | 0.00 → 1.14 | 27.4 → 23.5 | 50 → 91 MB |
-| Sun (new) | 0.10 | 6.9 | 32 MB |
-| Moon (new) | 0.09 | 6.6 | 33 MB |
+| No effect | 0.09 → 0.08 | 1.9 → 1.8 | 35 → 34 MB |
+| Clouds | 0.00 → 0.00 | 18.3 → 18.1 | 35 → 39 MB |
+| Fog | 0.00 → 0.00 | 23.9 → 23.1 | 33 → 34 MB |
+| Rain | 5.65 → 1.02 | 21.1 → 21.8 | 99 → 94 MB |
+| Thunderstorm | 4.84 → 0.94 | 21.6 → 20.8 | 110 → 95 MB |
+| Snow | 0.00 → 1.06 | 26.7 → 20.7 | 51 → 91 MB |
+| Sun (new) | 0.09 | 2.6 | 33 MB |
+| Moon (new) | 0.07 | 1.6 | 34 MB |
 
-Each row is one run of 20 seconds to 2 minutes, so small differences mean nothing.
+Each number is the middle one of three runs of 20 seconds to 2 minutes, so small differences mean nothing.
