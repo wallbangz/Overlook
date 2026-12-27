@@ -90,14 +90,14 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
     Settings s = c.s;
     // ScreensaverPosition=centre: the whole block (date to the last line) centred on the screen; =desktop: where the
     // desktop clock sits (Position, VerticalPosition, HorizontalOffset); else a Position of its own, on the whole
-    // screen: no taskbar here, nor a nudge made for the desktop.
+    // screen: no taskbar or icons here, nor a nudge made for the desktop.
     const std::wstring place = SaverPlace(s.screensaverPosition);
     const bool centred = place == L"centre";
     MonitorInfo mon = c.mon;
     if (place != L"desktop") {
         s.position = centred ? L"top" : place;   // (top: the centred layout)
         s.horizontalOffset = 0;
-        mon.work = mon.rc;
+        mon.work = RECT{};
     }
     const bool corner = PlaceOf(s).corner;
     SYSTEMTIME t; GetLocalTime(&t);
@@ -112,21 +112,23 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
         return false;
     if (tx.mediaPaused) f.lay.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100.0);
     const ClockGeometry& g = f.lay.g;
-    // Plus the drift, kept on the screen, and in a corner or at its own top a little off its edges.
     const int monW = c.mon.rc.right - c.mon.rc.left, monH = c.mon.rc.bottom - c.mon.rc.top;
     const POINT d = noDrift ? POINT{ 0, 0 } : SaverDrift(c.mon.rc, c.s);
     POINT pos;
     if (!centred) {
         pos = DesktopPos(mon.rc, mon.work, mon.dpi, s, g);   // (the preview's dpi is scaled down with it)
-        pos.x += d.x; pos.y += d.y;
     } else {
-        pos = { c.mon.rc.left + monW / 2 - g.anchorX + d.x,
-                c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 + d.y };
+        pos = { c.mon.rc.left + monW / 2 - g.anchorX, c.mon.rc.top + monH / 2 - (g.lines.top + g.lines.bottom) / 2 };
     }
-    auto keepOn = [](LONG v, LONG lo, LONG hi) { return lo <= hi ? std::clamp(v, lo, hi) : v; };
+    // Plus the drift, kept on the screen, and in a corner or at its own top a little off its edges: there it turns back.
+    auto keepOn = [](LONG v, LONG by, LONG lo, LONG hi) {
+        if (lo > hi) return v + by;
+        v = std::clamp(v, lo, hi) + by;
+        return std::clamp(v < lo ? 2 * lo - v : v > hi ? 2 * hi - v : v, lo, hi);
+    };
     const int off = corner || place == L"top" ? CornerMargin(c.mon.rc) / 3 : 0;
-    pos.x = keepOn(pos.x, c.mon.rc.left - g.lines.left + off, c.mon.rc.right - g.lines.right - off);
-    pos.y = keepOn(pos.y, c.mon.rc.top - g.lines.top + off, c.mon.rc.bottom - g.lines.bottom - off);
+    pos.x = keepOn(pos.x, d.x, c.mon.rc.left - g.lines.left + off, c.mon.rc.right - g.lines.right - off);
+    pos.y = keepOn(pos.y, d.y, c.mon.rc.top - g.lines.top + off, c.mon.rc.bottom - g.lines.bottom - off);
     f.color = s.color;   // light text on black
     f.dark = false;
     if (c.wall) {

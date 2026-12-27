@@ -148,20 +148,23 @@ inline float LineRoom(const RECT& mon, double dpi, double offset) {
     return (float)std::max(1.0, (mon.right - mon.left) * 96.0 / dpi - 2 * std::fabs(offset) - 2 * 24);
 }
 
-// How far a clock in a corner keeps from each edge of the monitor, px: a tenth of its shorter side or so, and from
-// the taskbar half of that. work: the monitor without the taskbar (empty: there is none).
+// How far a clock in a corner keeps from each edge of the monitor, px: a part of its shorter side, a little less from
+// the taskbar, and on the left enough for the first column of desktop icons (80 DIPs, unless that is a lot of a small
+// screen). work: the monitor without the taskbar (empty: neither it nor icons are there, as in the screensaver).
 inline int CornerMargin(const RECT& mon) {
-    return (int)std::lround(PositionBase(mon.right - mon.left, mon.bottom - mon.top) * 0.0945);
+    return (int)std::lround(PositionBase(mon.right - mon.left, mon.bottom - mon.top) * 0.06);
 }
-inline RECT CornerInsets(const RECT& mon, const RECT& work) {
+inline RECT CornerInsets(const RECT& mon, const RECT& work, double dpi) {
     const LONG m = CornerMargin(mon);
     if (IsRectEmpty(&work)) return { m, m, m, m };
-    auto inset = [m](LONG bar) { return std::max(m, bar + m / 2); };
-    return { inset(work.left - mon.left), inset(work.top - mon.top), inset(mon.right - work.right), inset(mon.bottom - work.bottom) };
+    const LONG icons = std::min(std::lround(80 * dpi / 96), std::lround(m * 1.575));
+    auto inset = [m](LONG bar) { return std::max(m, bar + m * 3 / 4); };
+    return { std::max(inset(work.left - mon.left), work.left - mon.left + icons), inset(work.top - mon.top),
+             inset(mon.right - work.right), inset(mon.bottom - work.bottom) };
 }
 // The width that leaves for the lines, DIPs (PrepareFitted's room).
 inline float CornerRoom(const RECT& mon, const RECT& work, double dpi) {
-    const RECT in = CornerInsets(mon, work);
+    const RECT in = CornerInsets(mon, work, dpi);
     return (float)((mon.right - mon.left - in.left - in.right) * 96.0 / dpi);
 }
 
@@ -180,7 +183,7 @@ inline POINT DesktopPos(const RECT& mon, const RECT& work, double dpi, const Set
     if (!place.corner)
         return { mon.left + (LONG)std::lround(monW / 2.0 + nudge) - g.anchorX,
                  mon.top + (LONG)std::lround(place.centre ? monH / 2.0 : PositionBase(monW, monH) * s.verticalPos / 100.0) - g.anchorY };
-    const RECT in = CornerInsets(mon, work);
+    const RECT in = CornerInsets(mon, work, dpi);
     const LONG x = (place.right ? mon.right - in.right : mon.left + in.left) + (LONG)std::lround(nudge) - g.anchorX;
     const LONG lo = mon.left - g.lines.left, hi = mon.right - g.lines.right;   // (a nudge made for the centre stays on the screen)
     return { lo <= hi ? std::clamp(x, lo, hi) : x, (place.bottom ? mon.bottom - in.bottom : mon.top + in.top) - g.anchorY };

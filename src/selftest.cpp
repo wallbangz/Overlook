@@ -868,7 +868,8 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                 for (const SIZE& size : kScreens) {
                     if (std::min(size.cx, size.cy) < 600 * k) continue;
                     for (int v = 0; v < 10; ++v) {   // landscape and portrait, the taskbar nowhere or on each side
-                        const LONG W = v % 2 ? size.cy : size.cx, H = v % 2 ? size.cx : size.cy, m = std::lround(std::min(W, H) * 0.0945), bar = std::lround(48 * k);
+                        const LONG W = v % 2 ? size.cy : size.cx, H = v % 2 ? size.cx : size.cy, m = std::lround(std::min(W, H) * 0.06), bar = std::lround(48 * k),
+                                   icons = std::min(std::lround(80 * k), std::lround(m * 1.575));   // (on the left, from the taskbar)
                         const RECT mon{ -W, 400, 0, 400 + H };
                         RECT work = mon;
                         switch (v / 2) {
@@ -878,11 +879,11 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                         case 4: work.bottom -= bar; break;
                         }
                         const POINT pos = app::DesktopPos(mon, work, dpi, s, f.g);
-                        const LONG x = side ? std::min(mon.right - m, work.right - m / 2) : std::max(mon.left + m, work.left + m / 2),
-                                   y = c >= 2 ? std::min(mon.bottom - m, work.bottom - m / 2) : std::max(mon.top + m, work.top + m / 2);
+                        const LONG x = side ? std::min(mon.right - m, work.right - m * 3 / 4) : std::max({ mon.left + m, work.left + m * 3 / 4, work.left + icons }),
+                                   y = c >= 2 ? std::min(mon.bottom - m, work.bottom - m * 3 / 4) : std::max(mon.top + m, work.top + m * 3 / 4);
                         ++screens;
                         // A clock too wide for its margins (AM/PM on a narrow screen) only has to stay on the screen.
-                        const RECT margins = app::CornerInsets(mon, work);
+                        const RECT margins = app::CornerInsets(mon, work, dpi);
                         if (all.right - all.left > W - margins.left - margins.right) work = mon;
                         else if (pos.x + f.g.anchorX != x || pos.y + f.g.anchorY != y) fail(name + Fmt(L" on %ldx%ld: not at its margins", W, H));
                         if (pos.x + all.left < work.left || pos.x + all.right > work.right || pos.y + all.top < work.top || pos.y + all.bottom > work.bottom)
@@ -901,7 +902,7 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
             if (!PrepareFitted(r, s, dpi, L"Wednesday, September 30", L"20:08", &busy, now, false, f, nullptr, nullptr,
                                track + std::wstring(80, L'm'), app::CornerRoom(mon, mon, dpi))) { fail(name + L": no layout"); continue; }
             const POINT pos = app::DesktopPos(mon, mon, dpi, s, f.g);
-            const LONG m = std::lround(mon.right * 0.0945);
+            const LONG m = std::lround(mon.right * 0.06);
             for (const auto& l : kLines) {
                 float off = 0, width = 0;
                 RECT b{};
