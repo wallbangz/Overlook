@@ -19,6 +19,20 @@ constexpr double kLegibleShadowOpacity = 90, kLegibleShadowBlur = 12;
 // but the shadow helps too).
 constexpr double kFaintRatio = 2.4;
 
+// The shadow in two layers (ShadowInLayers): a tight one that draws the letters' edge, over a wide soft one. Thin strokes
+// leave little of a wide blur, so small lines get narrower blurs and a stronger wide one than the big time.
+struct ShadowLayer {
+    double blur = 0;      // DIPs (gaussian std deviation)
+    double opacity = 0;   // 0..1, the most it gets
+    double gain = 1;      // how much the blurred text is strengthened, up to that
+    double offsetY = 0;   // DIPs
+    double Reach() const;   // how far from the text it shows, DIPs
+};
+struct ShadowPair { ShadowLayer wide, tight; };
+// For text of `size` DIPs, with ShadowOpacity, ShadowBlur and ShadowOffsetY as set (they scale both layers), and `need`,
+// 0..1, of AdaptiveLegibility's help.
+ShadowPair ShadowOf(double size, double opacity, double blur, double offsetY, double need);
+
 // Result of laying out one frame, in physical pixels of the target monitor.
 struct ClockGeometry {
     int width = 0, height = 0;   // bitmap/window size
@@ -54,6 +68,8 @@ struct FrameLayout {
     // Style the frame was laid out with (each monitor can have its own settings).
     double opacity = 90, shadowOpacity = 0, shadowBlur = 0, shadowOffsetY = 0;
     bool shadow = false;
+    bool shadowLayers = false;   // in two layers (ShadowInLayers); shadowOpacity and shadowBlur then stay as set, and legibility says how much more
+    double timeSize = 0, lineSize = 0;   // DIPs: the time's, and the smallest of the other lines'
     double legibility = 0;       // AdaptiveLegibility's boost for this frame, 0..1
     bool guide = false;          // self-test: draw the centre line
     int colonIndex = -1;         // the time character that keeps its place, the colon (-1 = it has none: its ink is centred instead)
@@ -86,6 +102,8 @@ public:
     // NowPlayingMaxWidth % of the time's width, and at room: the width there is on the screen, DIPs (0 = plenty).
     bool Prepare(const Settings& s, UINT dpi, const std::wstring& date, const std::wstring& time,
                  const std::wstring& weather, FrameLayout& f, const std::wstring& media = std::wstring(), float room = 0);
+    // Self-test: the pixels of a frame, premultiplied BGRA, one row after the other.
+    bool ReadFrame(ID2D1Bitmap1* bmp, std::vector<BYTE>& px);
     // Step 2: draw text + shadow into a finished, premultiplied frame bitmap.
     // timeMask: bit i set = time character i is drawn; the others keep their place but are invisible.
     // part: only these pixels of the frame, in a bitmap of that size.
@@ -235,6 +253,7 @@ private:
     std::vector<std::pair<wchar_t, ComPtr<ID2D1Geometry>>> iconGeo_;   // built once per icon, in icon units
     ComPtr<ID2D1StrokeStyle> roundCaps_;
     bool CreateDevices();
+    void DrawShadowLayer(ID2D1Bitmap1* text, const ShadowLayer& layer, bool darkText);
     void CommitFailed(HRESULT hr);   // logs; sets lost_ when the device is invalid
     bool lost_ = false;
     struct BackdropImage { ComPtr<ID2D1Bitmap1> bmp; double L = 0, T = 0, R = 0, B = 0; bool tile = false; };   // ShowBackdrop

@@ -416,6 +416,7 @@ bool CheckLegibility(std::wstring& report) {
                         FrameLayout f;
                         f.secondaryAlpha = (float)(lines / 100);
                         f.mediaAlpha = 0.5f;
+                        f.shadowLayers = clouds > 0;   // both ways of drawing it
                         f.shadow = s.shadow; f.shadowOpacity = s.shadowOpacity; f.shadowBlur = s.shadowBlur;
                         const app::Legibility leg = app::LegibleChoice(s, ws, color, dark, clouds);
                         app::ApplyLegibility(s, leg, f);
@@ -430,6 +431,83 @@ bool CheckLegibility(std::wstring& report) {
                     }
     report += Fmt(L"    %s  %zu cases, a stronger shadow in %zu, the opacity as set in all, %zu wrong\r\n", bad ? L"FAIL" : L"ok  ", n, helped, bad);
     return !bad;
+}
+
+// The shadow in layers: tuned values keep the single one, Adapt never weakens it, it fits in the frame, darkens only
+// (black stays black), helps the small lines more than the single one on a busy wallpaper, and is gone with Shadow=0.
+bool CheckShadow(ClockRenderer& r, std::wstring& report) {
+    bool all = true;
+    auto check = [&](bool ok, const std::wstring& what) { all = all && ok; report += Fmt(L"    %s  %s\r\n", ok ? L"ok  " : L"FAIL", what.c_str()); };
+    Settings s, tuned, forced;
+    tuned.shadowBlur = 8;
+    forced.shadowBlur = 8; forced.shadowStyle = L"Layers";
+    Settings single;
+    single.shadowStyle = L"single";
+    check(ShadowInLayers(s) && !ShadowInLayers(tuned) && ShadowInLayers(forced) && !ShadowInLayers(single), L"shadow: in layers by default, single where its values were changed or ShadowStyle says so");
+
+    bool stronger = true;
+    for (double size = 10; size <= 300; size += 10)
+        for (double need = 0; need < 0.95; need += 0.1) {
+            const ShadowPair a = ShadowOf(size, 30, 6, 1, need), b = ShadowOf(size, 30, 6, 1, need + 0.1);
+            stronger = stronger && b.wide.opacity > a.wide.opacity && b.tight.opacity > a.tight.opacity && b.wide.gain > a.wide.gain;
+        }
+    check(stronger, L"shadow: the more a wallpaper needs, the stronger");
+
+    // Mean shadow opacity 1 to 3 px beside the weather line, for a frame drawn with `st` at a full need.
+    struct Seen { double beside = 0; int edge = 0, colour = 0; double ms = 0; bool drawn = false; };
+    auto look = [&](Settings st, bool on) {
+        Seen seen;
+        st.shadow = on;
+        FrameLayout f;
+        if (!r.Prepare(st, 120, L"Wednesday, December 23", L"14:20", L"15\u00B0  feels 13\u00B0", f)) return seen;
+        app::Legibility leg;
+        leg.need = 1;
+        app::ApplyLegibility(st, leg, f);
+        FrameLayout bare = f;
+        bare.shadow = false;
+        std::vector<BYTE> px, ink;
+        auto text = r.RenderFrame(bare, RGB(255, 255, 255), false, false, 0u, true, false);
+        if (!text || !r.ReadFrame(text.Get(), ink)) return seen;
+        LARGE_INTEGER hz, t0, t1;
+        QueryPerformanceFrequency(&hz);
+        constexpr int kRuns = 10;
+        for (int i = 0; i <= kRuns; ++i) {   // the first one, which builds the shaders, isn't timed
+            if (i == 1) QueryPerformanceCounter(&t0);
+            auto bmp = r.RenderFrame(f, RGB(255, 255, 255), false);
+            if (!bmp || !r.ReadFrame(bmp.Get(), px)) return seen;
+        }
+        QueryPerformanceCounter(&t1);
+        seen.ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / hz.QuadPart / kRuns;
+        // The shadow alone: the same frame in black, where only the text would show a colour if the shadow had one.
+        auto dark = r.RenderFrame(f, RGB(0, 0, 0), false);
+        std::vector<BYTE> black;
+        if (!dark || !r.ReadFrame(dark.Get(), black)) return seen;
+        const int W = f.g.width, H = f.g.height;
+        auto a = [&](const std::vector<BYTE>& p, int x, int y) { return (int)p[((size_t)y * W + x) * 4 + 3]; };
+        double sum = 0;
+        size_t n = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                for (int c = 0; c < 3; ++c) seen.colour = std::max(seen.colour, (int)black[((size_t)y * W + x) * 4 + c]);
+                if (!x || !y || x == W - 1 || y == H - 1) { seen.edge = std::max(seen.edge, a(px, x, y)); continue; }
+                if (x < 3 || y < 3 || x >= W - 3 || y >= H - 3 || a(ink, x, y)) continue;
+                bool close = false;
+                for (int dy = -3; dy <= 3 && !close; ++dy)
+                    for (int dx = -3; dx <= 3 && !close; ++dx) close = a(ink, x + dx, y + dy) > 128;
+                if (close) { sum += a(px, x, y) / 255.0; ++n; }
+            }
+        seen.beside = n ? sum / n : 0;
+        seen.drawn = true;
+        return seen;
+    };
+    const Seen layers = look(s, true), one = look(single, true), none = look(s, false);
+    check(layers.drawn && one.drawn && none.drawn, L"shadow: drawn");
+    check(none.beside == 0, L"shadow: none with Shadow=0");
+    check(layers.colour == 0 && one.colour == 0, L"shadow: black stays black");
+    check(layers.edge <= 2, Fmt(L"shadow: fades out inside the frame (%d of 255 left at its edge)", layers.edge));
+    check(layers.beside > one.beside * 1.3, Fmt(L"shadow: beside the weather line on a busy wallpaper %.0f%% dark in layers, %.0f%% as a single one", layers.beside * 100, one.beside * 100));
+    report += Fmt(L"          drawing the clock and reading it back: %.1f ms in layers, %.1f ms single, %.1f ms without\r\n", layers.ms, one.ms, none.ms);
+    return all;
 }
 
 // Which weather effect each setting and weather gives (FxKindFor).
@@ -1071,7 +1149,7 @@ int RunWeatherTest(const std::wstring& outDirArg) {
     report += L"Weather effects by setting and weather:\r\n";
     const bool effectsOk = CheckEffects(report);
     report += L"\r\nReadable lines on any wallpaper (AdaptiveLegibility):\r\n";
-    const bool legibleOk = CheckLegibility(report);
+    const bool legibleOk = CheckLegibility(report) && CheckShadow(r, report);
     report += L"\r\nPainted skies:\r\n";
     const bool skyOk = CheckSky(report);
     report += L"\r\n";

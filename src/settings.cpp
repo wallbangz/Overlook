@@ -239,6 +239,9 @@ L"Shadow=1\r\n"
 L"ShadowOpacity=30\r\n"
 L"ShadowBlur=6\r\n"
 L"ShadowOffsetY=1\r\n"
+L"; How it is drawn: layers = a tight edge and a soft glow, each sized to its line; single = one blur for all lines;\r\n"
+L"; auto = layers, or single where the three values above were changed\r\n"
+L"ShadowStyle=auto\r\n"
 L"; Where the wallpaper makes the text hard to read (bright patches under light text, dark ones under dark\r\n"
 L"; text, weather effects' clouds), strengthen the shadow, if it is on, as much as needed. The opacity always stays as set here.\r\n"
 L"AdaptiveLegibility=1\r\n"
@@ -668,6 +671,13 @@ Place PlaceOf(const Settings& s) {
     return p;
 }
 
+bool ShadowInLayers(const Settings& s) {
+    if (_wcsicmp(s.shadowStyle.c_str(), L"single") == 0) return false;
+    if (_wcsicmp(s.shadowStyle.c_str(), L"layers") == 0) return true;
+    const Settings d;
+    return s.shadowOpacity == d.shadowOpacity && s.shadowBlur == d.shadowBlur && s.shadowOffsetY == d.shadowOffsetY;
+}
+
 std::wstring SaverPlace(const std::wstring& v) {
     for (const wchar_t* place : { L"desktop", L"top", L"top-left", L"top-right", L"bottom-left", L"bottom-right" })
         if (_wcsicmp(v.c_str(), place) == 0) return place;
@@ -721,6 +731,7 @@ const KeyDef kKeys[] = {
     N(L"ShadowOpacity", &St::shadowOpacity, 0, 100),
     N(L"ShadowBlur", &St::shadowBlur, 0, 100),
     N(L"ShadowOffsetY", &St::shadowOffsetY, -100, 100),
+    New(L"0.6.1", S(L"ShadowStyle", &St::shadowStyle)),   // auto | layers | single
     B(L"AdaptiveLegibility", &St::adaptiveLegibility),
     B(L"ShowWeather", &St::showWeather),
     New(L"0.5.1", B(L"HighLow", &St::highLow)),

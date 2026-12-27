@@ -266,8 +266,35 @@ static Settings CornerSizes(const Settings& s, double& mediaSize) {
     return c;
 }
 
+double ShadowLayer::Reach() const { return blur * 3 + std::fabs(offsetY); }
+
+ShadowPair ShadowOf(double size, double opacity, double blur, double offsetY, double need) {
+    // Tuned for the default sizes, 145 (time) and 28 to 32; sizes between them are in between.
+    const double small = std::clamp(std::log(145 / std::max(size, 1.0)) / std::log(145 / 30.0), 0.0, 1.0);
+    // {big calm, big at full need, small calm, small at full need}
+    auto at = [&](double b0, double b1, double s0, double s1) {
+        const double b = b0 + (b1 - b0) * need, s = s0 + (s1 - s0) * need;
+        return b + (s - b) * small;
+    };
+    const Settings d;
+    const double strong = opacity / d.shadowOpacity, soft = blur / d.shadowBlur, low = offsetY / d.shadowOffsetY;
+    ShadowPair p;
+    p.tight = { at(2, 2.5, 1.2, 1.6) * soft, std::min(at(0.22, 0.45, 0.32, 0.48) * strong, 1.0), 1, 0.5 * low };
+    p.wide = { at(9, 10, 5, 7) * soft, std::min(at(0.22, 0.55, 0.26, 0.62) * strong, 1.0), at(1.2, 1.5, 1.6, 2.4), 1.5 * low };
+    return p;
+}
+
 // Room round the text for the shadow, including the stronger one AdaptiveLegibility may add, px.
 static int ShadowPad(const Settings& s, float k) {
+    if (ShadowInLayers(s)) {
+        double reach = 0;
+        if (s.shadow)
+            for (const double size : { s.timeSize, std::min(s.dateSize, s.weatherSize) }) {
+                const ShadowPair p = ShadowOf(size, s.shadowOpacity, s.shadowBlur, s.shadowOffsetY, s.adaptiveLegibility ? 1 : 0);
+                reach = std::max({ reach, p.wide.Reach(), p.tight.Reach() });
+            }
+        return (int)std::ceil((4 + reach) * k);
+    }
     const double blur = std::max(s.shadow ? s.shadowBlur : 0.0, s.adaptiveLegibility ? kLegibleShadowBlur : 0.0);
     const float padDip = 4.f + (blur > 0 ? (float)(blur * 3 + std::fabs(s.shadowOffsetY)) : 0.f);
     return (int)std::ceil(padDip * k);
@@ -289,6 +316,9 @@ bool ClockRenderer::Prepare(const Settings& given, UINT dpi, const std::wstring&
     f.shadowOpacity = s.shadowOpacity;
     f.shadowBlur = s.shadowBlur;
     f.shadowOffsetY = s.shadowOffsetY;
+    f.shadowLayers = ShadowInLayers(s);
+    f.timeSize = s.timeSize;
+    f.lineSize = std::min(s.dateSize, s.weatherSize);
     f.secondaryAlpha = (float)(s.secondaryOpacity / 100.0);
     f.timeText = time;
     f.dateText = date;
@@ -571,7 +601,12 @@ bool ClockRenderer::TimeBox(const FrameLayout& f, UINT32 from, UINT32 to, RECT& 
 RECT ClockRenderer::WithShadow(const FrameLayout& f, RECT box) const {
     const bool shadow = f.shadow && f.shadowOpacity > 0;
     const LONG ink = (box.bottom - box.top) / 10 + 2;
-    const LONG m = ink + (shadow ? (LONG)std::ceil((3 * f.shadowBlur + std::fabs(f.shadowOffsetY)) * f.dpi / 96.0) : 0);
+    double reach = 3 * f.shadowBlur + std::fabs(f.shadowOffsetY);
+    if (f.shadowLayers) {
+        const ShadowPair p = ShadowOf(f.timeSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
+        reach = std::max(p.wide.Reach(), p.tight.Reach());
+    }
+    const LONG m = ink + (shadow ? (LONG)std::ceil(reach * f.dpi / 96.0) : 0);
     InflateRect(&box, m, m);
     const RECT all{ 0, 0, f.g.width, f.g.height };
     IntersectRect(&box, &box, &all);
@@ -629,7 +664,11 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
 
     const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
         D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), f.dpi, f.dpi);
-    ComPtr<ID2D1Bitmap1> textBmp, frame;
+    // A shadow in layers is sized to the text, so the time and the other lines are drawn apart.
+    const bool shadow = f.shadow && f.shadowOpacity > 0, layers = shadow && f.shadowLayers;
+    const bool lines = drawDate || drawWeather || drawMedia, apart = layers && timeMask && lines;
+    ComPtr<ID2D1Bitmap1> textBmp, linesBmp, frame;
+    if (apart && FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, bp, &linesBmp))) return nullptr;
     if (FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, bp, &textBmp))) return nullptr;
     if (FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, bp, &frame))) return nullptr;
 
@@ -654,8 +693,12 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     if (part) offDc_->SetTransform(D2D1::Matrix3x2F::Translation(-part->left * 96.f / f.dpi, -part->top * 96.f / f.dpi));
     offDc_->BeginDraw();
     offDc_->Clear(D2D1::ColorF(0, 0, 0, 0));
-    if (drawDate) offDc_->DrawTextLayout(f.dateOrigin, f.date.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
     if (timeMask) offDc_->DrawTextLayout(f.timeOrigin, f.time.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
+    if (apart) {
+        offDc_->SetTarget(linesBmp.Get());
+        offDc_->Clear(D2D1::ColorF(0, 0, 0, 0));
+    }
+    if (drawDate) offDc_->DrawTextLayout(f.dateOrigin, f.date.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
     bool drawn = true;   // false: a line is missing, so the frame isn't used
     // A line in the date's font with drawn icons (the weather and now-playing lines).
     auto drawLine = [&](IDWriteTextLayout* layout, D2D1_POINT_2F origin, float baseline, float cap,
@@ -702,7 +745,17 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
         offDc_->SetTarget(frame.Get());
         offDc_->BeginDraw();
         offDc_->Clear(D2D1::ColorF(0, 0, 0, 0));
-        if (f.shadow && f.shadowOpacity > 0) {
+        if (layers) {
+            // The wide layers first, so that no line's glow lies over another's edge.
+            const ShadowPair big = ShadowOf(f.timeSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
+            const ShadowPair small = ShadowOf(f.lineSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
+            ID2D1Bitmap1* time = timeMask ? textBmp.Get() : nullptr;
+            ID2D1Bitmap1* rest = apart ? linesBmp.Get() : timeMask ? nullptr : textBmp.Get();
+            if (time) DrawShadowLayer(time, big.wide, darkText);
+            if (rest) DrawShadowLayer(rest, small.wide, darkText);
+            if (time) DrawShadowLayer(time, big.tight, darkText);
+            if (rest) DrawShadowLayer(rest, small.tight, darkText);
+        } else if (shadow) {
             ComPtr<ID2D1Effect> fx;
             if (SUCCEEDED(offDc_->CreateEffect(CLSID_D2D1Shadow, &fx))) {
                 // Dark shadow under light text; a faint light halo under dark text.
@@ -715,11 +768,51 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
             }
         }
         offDc_->DrawImage(textBmp.Get());
+        if (apart) offDc_->DrawImage(linesBmp.Get());
         hr = offDc_->EndDraw();
     }
     offDc_->SetTarget(nullptr);
     if (FAILED(hr)) { Log(L"frame draw failed 0x%08X", hr); return nullptr; }
     return frame;
+}
+
+// One layer of the shadow of what is drawn in `text`, onto the current target.
+void ClockRenderer::DrawShadowLayer(ID2D1Bitmap1* text, const ShadowLayer& layer, bool darkText) {
+    ComPtr<ID2D1Effect> blur, gain, fade;
+    if (layer.opacity <= 0 || FAILED(offDc_->CreateEffect(CLSID_D2D1Shadow, &blur))) return;
+    const float tone = darkText ? 1.f : 0.f;   // dark under light text; a fainter light halo under dark text
+    const float opacity = (float)(layer.opacity * (darkText ? 0.8 : 1.0));
+    const D2D1_POINT_2F at = { 0, (float)layer.offsetY };
+    blur->SetInput(0, text);
+    blur->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, (float)layer.blur);
+    const bool plain = layer.gain <= 1;
+    blur->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(tone, tone, tone, plain ? opacity : 1.f));
+    if (plain) { offDc_->DrawImage(blur.Get(), at); return; }
+    // Strengthened up to solid, then faded. In half floats: the gain would make the steps of 8 bits visible.
+    if (FAILED(offDc_->CreateEffect(CLSID_D2D1ColorMatrix, &gain)) || FAILED(offDc_->CreateEffect(CLSID_D2D1ColorMatrix, &fade))) return;
+    auto alpha = [](float a) { return D2D1::Matrix5x4F(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, a, 0, 0, 0, 0); };
+    gain->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, alpha((float)layer.gain));
+    gain->SetValue(D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT, TRUE);
+    fade->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, alpha(opacity));
+    for (ID2D1Effect* e : { blur.Get(), gain.Get(), fade.Get() }) e->SetValue(D2D1_PROPERTY_PRECISION, D2D1_BUFFER_PRECISION_16BPC_FLOAT);
+    gain->SetInputEffect(0, blur.Get());
+    fade->SetInputEffect(0, gain.Get());
+    offDc_->DrawImage(fade.Get(), at);
+}
+
+bool ClockRenderer::ReadFrame(ID2D1Bitmap1* bmp, std::vector<BYTE>& px) {
+    if (!bmp || !offDc_) return false;
+    const D2D1_SIZE_U sz = bmp->GetPixelSize();
+    const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, bmp->GetPixelFormat());
+    ComPtr<ID2D1Bitmap1> cpu;
+    D2D1_MAPPED_RECT mr{};
+    if (FAILED(offDc_->CreateBitmap(sz, nullptr, 0, bp, &cpu)) || FAILED(cpu->CopyFromBitmap(nullptr, bmp, nullptr)) ||
+        FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mr))) return false;
+    const size_t row = (size_t)sz.width * 4;
+    px.resize(row * sz.height);
+    for (UINT y = 0; y < sz.height; ++y) memcpy(px.data() + y * row, mr.bits + (size_t)y * mr.pitch, row);
+    cpu->Unmap();
+    return true;
 }
 
 bool ClockRenderer::SaveGallery(const std::wstring& path, const std::vector<GalleryRow>& rows, float dpi) {

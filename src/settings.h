@@ -33,6 +33,7 @@ struct Settings {
     double shadowOpacity = 30.0;     // %
     double shadowBlur    = 6.0;      // DIPs (gaussian std deviation)
     double shadowOffsetY = 1.0;      // DIPs
+    std::wstring shadowStyle = L"auto";   // auto | layers | single (ShadowInLayers)
     bool   adaptiveLegibility = true;   // stronger shadow where the wallpaper needs it
 
     // Weather line under the time (Open-Meteo); off while weatherCity is empty
@@ -143,6 +144,10 @@ struct Place {
     bool operator==(const Place&) const = default;
 };
 Place PlaceOf(const Settings& s);
+// Whether the shadow is drawn in two layers sized to each line (ShadowOf in render.h) or as one blur for all lines.
+// ShadowStyle=auto, the default: in layers, unless ShadowOpacity, ShadowBlur or ShadowOffsetY was changed; what someone
+// tuned keeps the look it was tuned for.
+bool ShadowInLayers(const Settings& s);
 std::wstring SaverPlace(const std::wstring& v);   // ScreensaverPosition as the screensaver reads it: one of its values, centre for anything else
 
 // One row per Overlook.ini key: its name, where it may be set, the Settings field it fills and,

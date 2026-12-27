@@ -790,7 +790,7 @@ double LegibilityNeed(const WallpaperSample& ws, COLORREF text, bool darkText) {
 // window says when it is hard to read (JudgeOpacity).
 void ApplyLegibility(const Settings& s, const Legibility& leg, FrameLayout& f) {
     f.legibility = s.adaptiveLegibility && s.shadow ? leg.need : 0;
-    if (f.legibility <= 0) return;
+    if (f.legibility <= 0 || f.shadowLayers) return;   // (the layers take it from f.legibility: ShadowOf)
     const double k = f.legibility;
     auto toward = [k](double from, double to) { return from + (std::max(from, to) - from) * k; };
     f.shadowOpacity = toward(s.shadowOpacity, kLegibleShadowOpacity);
