@@ -108,6 +108,7 @@ struct Builder {
         Settings s;
         s.weatherCity = L"Fakeville";
         s.adaptiveLegibility = false;   // no wallpaper here; and its shadow room would make the galleries too tall to save
+        s.shadowStyle = L"single";      // (the layers need more room too: CheckShadow looks at them)
         return s;
     }
     void Add(const std::wstring& label, const WeatherReading& w, const Settings& s, bool f = false, bool expectEmpty = false,
@@ -468,7 +469,7 @@ bool CheckShadow(ClockRenderer& r, std::wstring& report) {
         std::vector<BYTE> px, ink;
         auto text = r.RenderFrame(bare, RGB(255, 255, 255), false, false, 0u, true, false);
         if (!text || !r.ReadFrame(text.Get(), ink)) return seen;
-        LARGE_INTEGER hz, t0, t1;
+        LARGE_INTEGER hz, t0{}, t1;
         QueryPerformanceFrequency(&hz);
         constexpr int kRuns = 10;
         for (int i = 0; i <= kRuns; ++i) {   // the first one, which builds the shaders, isn't timed

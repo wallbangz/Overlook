@@ -270,11 +270,11 @@ double ShadowLayer::Reach() const { return blur * 3 + std::fabs(offsetY); }
 
 ShadowPair ShadowOf(double size, double opacity, double blur, double offsetY, double need) {
     // Tuned for the default sizes, 145 (time) and 28 to 32; sizes between them are in between.
-    const double small = std::clamp(std::log(145 / std::max(size, 1.0)) / std::log(145 / 30.0), 0.0, 1.0);
+    const double slim = std::clamp(std::log(145 / std::max(size, 1.0)) / std::log(145 / 30.0), 0.0, 1.0);
     // {big calm, big at full need, small calm, small at full need}
     auto at = [&](double b0, double b1, double s0, double s1) {
         const double b = b0 + (b1 - b0) * need, s = s0 + (s1 - s0) * need;
-        return b + (s - b) * small;
+        return b + (s - b) * slim;
     };
     const Settings d;
     const double strong = opacity / d.shadowOpacity, soft = blur / d.shadowBlur, low = offsetY / d.shadowOffsetY;
@@ -748,13 +748,13 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
         if (layers) {
             // The wide layers first, so that no line's glow lies over another's edge.
             const ShadowPair big = ShadowOf(f.timeSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
-            const ShadowPair small = ShadowOf(f.lineSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
+            const ShadowPair fine = ShadowOf(f.lineSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
             ID2D1Bitmap1* time = timeMask ? textBmp.Get() : nullptr;
             ID2D1Bitmap1* rest = apart ? linesBmp.Get() : timeMask ? nullptr : textBmp.Get();
             if (time) DrawShadowLayer(time, big.wide, darkText);
-            if (rest) DrawShadowLayer(rest, small.wide, darkText);
+            if (rest) DrawShadowLayer(rest, fine.wide, darkText);
             if (time) DrawShadowLayer(time, big.tight, darkText);
-            if (rest) DrawShadowLayer(rest, small.tight, darkText);
+            if (rest) DrawShadowLayer(rest, fine.tight, darkText);
         } else if (shadow) {
             ComPtr<ID2D1Effect> fx;
             if (SUCCEEDED(offDc_->CreateEffect(CLSID_D2D1Shadow, &fx))) {
