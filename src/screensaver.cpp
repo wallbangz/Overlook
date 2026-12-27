@@ -135,8 +135,8 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
         // The desktop clock's colour logic, against the darkened wallpaper under the lines. This window's
         // px -> the wallpaper monitor's (the same in /s; the preview is a scaled copy).
         auto real = [&c](RECT r) {
-            auto x = [&c](LONG v) { return c.wallRc.left + (LONG)lround((v - c.mon.rc.left) / c.wallK); };
-            auto y = [&c](LONG v) { return c.wallRc.top + (LONG)lround((v - c.mon.rc.top - c.wallShiftY) / c.wallK); };
+            auto x = [&c](LONG v) { return c.wallRc.left + (LONG)lround((v - c.mon.rc.left - c.wallShift.x) / c.wallK); };
+            auto y = [&c](LONG v) { return c.wallRc.top + (LONG)lround((v - c.mon.rc.top - c.wallShift.y) / c.wallK); };
             return RECT{ x(r.left), y(r.top), x(r.right), y(r.bottom) };
         };
         MonitorInfo wm = c.mon;
@@ -178,21 +178,21 @@ void SaverRender(Clock& c, bool animate) {
     }
 }
 
-// ScreensaverBackground=wallpaper: draws the wallpaper `monRc` shows (k times its size, its top at
-// shiftY: the preview is a small copy) under the clock, darkened by ScreensaverWallpaperDim. It is
+// ScreensaverBackground=wallpaper: draws the wallpaper `monRc` shows (k times its size, its top left
+// corner at shift: the preview is a small copy) under the clock, darkened by ScreensaverWallpaperDim. It is
 // drawn once; the clock's text colour is then chosen against it. If it can't be read the monitor stays black.
-void SaverBackdrop(Clock& c, const RECT& monRc, double k, int shiftY) {
+void SaverBackdrop(Clock& c, const RECT& monRc, double k, POINT shift) {
     if (!c.s.screensaverWallpaper) return;
     WallpaperInfo w;
     if (!WallpaperScene(monRc, w)) { Log(L"screensaver: no wallpaper information, black instead"); return; }
     const double dim = c.s.screensaverWallpaperDim / 100.0;
     const SIZE size{ c.mon.rc.right - c.mon.rc.left, c.mon.rc.bottom - c.mon.rc.top };
-    if (!g_r.ShowBackdrop(c.hwnd, w.path, w.position, w.bg, w.monitor, w.virtualRect, size, k, { 0, shiftY }, dim)) return;
+    if (!g_r.ShowBackdrop(c.hwnd, w.path, w.position, w.bg, w.monitor, w.virtualRect, size, k, shift, dim)) return;
     c.wall = true;
     c.wallScene = w;   // the colour is judged against this image, even if the desktop's changes while the saver runs
     c.wallDim = dim;
     c.wallK = k;
-    c.wallShiftY = shiftY;
+    c.wallShift = shift;
     c.wallRc = monRc;
 }
 
@@ -529,7 +529,7 @@ void SaverBuildClocks() {
             if (w.mon.handle != m.handle) continue;
             if (SaverShows(w)) {
                 SaverAddClock(hwnd, m, w.s);
-                SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, 0);
+                SaverBackdrop(*g_saver.clocks.back(), m.rc, 1, {});
                 clock = true;
                 wall = g_saver.clocks.back()->wall;
             }
@@ -563,7 +563,7 @@ void SaverRecover() {
         c->wall = false;
         c->darkState = -1;
         const RECT rc = c->wallRc;
-        SaverBackdrop(*c, rc, c->wallK, c->wallShiftY);   // (black if it can't be read now, as at the start)
+        SaverBackdrop(*c, rc, c->wallK, c->wallShift);   // (black if it can't be read now, as at the start)
     }
     if (ok) SaverRenderAll(false);
     if (ok && !g_r.DeviceLost()) {
@@ -762,9 +762,10 @@ int RunScreensaver(wchar_t mode, HWND parent) {
         }
         s.transitionMs = 0;
         SaverAddClock(hwnd, mon, s);
-        if (mon.handle) {   // the wallpaper at the same scale as the clock, the monitor's middle on the window's
-            const double k = double(rc.right) / monW;
-            SaverBackdrop(*g_saver.clocks.back(), realRc, k, (int)lround((rc.bottom - (realRc.bottom - realRc.top) * k) / 2));
+        if (mon.handle) {   // the wallpaper as large as it takes to leave no bars, the monitor's middle on the window's
+            const int monH = realRc.bottom - realRc.top;
+            const double k = std::max(double(rc.right) / monW, double(rc.bottom) / monH);
+            SaverBackdrop(*g_saver.clocks.back(), realRc, k, { lround((rc.right - monW * k) / 2), lround((rc.bottom - monH * k) / 2) });
         }
     } else {
         GetCursorPos(&g_saver.mouse);

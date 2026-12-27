@@ -57,12 +57,12 @@ struct Clock {
     bool animating = false;
     int darkState = -1;       // auto-contrast choice so far (-1 none, 0 light, 1 dark text), for hysteresis
     // Screensaver only: the backdrop is the monitor's wallpaper, darkened by wallDim (0..1). The wallpaper
-    // lives in the monitor's real rect; in the preview that rect is drawn wallK times its size, its top
-    // at wallShiftY, inside mon.rc (the preview's client area).
+    // lives in the monitor's real rect; in the preview that rect is drawn wallK times its size, its top left
+    // corner at wallShift, inside mon.rc (the preview's client area).
     bool wall = false;
     WallpaperInfo wallScene;   // what was drawn (the colour is sampled from this, not the current wallpaper)
     double wallDim = 0, wallK = 1;
-    int wallShiftY = 0;
+    POINT wallShift{};
     RECT wallRc{};
     std::wstring fxKey;      // weatherfx::Describe of the effect shown ("" = none built yet)
     bool fxHidden = false;   // its effect layer is out of the tree while a window covers the monitor
