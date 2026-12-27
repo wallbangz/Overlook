@@ -393,17 +393,20 @@ void BuildReal(Builder& b, ULONGLONG nowReal) {
     }
 }
 
-// AdaptiveLegibility over wallpapers from black to white: it may strengthen the shadow and change the colour, never the
-// opacity someone set, and does nothing when off. And the opacity the settings window names is as readable as it says.
+// AdaptiveLegibility over wallpapers from black to white: it may strengthen a shadow that is on (never bring back
+// one that is off) and change the colour, never the opacity someone set, and does nothing when off.
+// And the opacity the settings window names is as readable as it says.
 bool CheckLegibility(std::wstring& report) {
     size_t n = 0, bad = 0, helped = 0;
     for (int lo = 0; lo <= 100; lo += 5)
         for (int hi = lo; hi <= 100; hi += 5)
             for (const double lines : { 100.0, 70.0, 1.0, 0.0 })
                 for (const double clouds : { 0.0, 0.4 })
-                    for (const bool adapt : { true, false }) {
+                    for (const int mode : { 0, 1, 2, 3 }) {
+                        const bool adapt = mode & 1;
                         Settings s;
                         s.adaptiveLegibility = adapt;
+                        s.shadow = !(mode & 2);
                         WallpaperSample ws;
                         ws.lightLo = lo; ws.lightHi = hi; ws.lightness = (lo + hi) / 2.0;
                         ws.r = ws.g = ws.b = SrgbToLinear(GreyOf(ws.lightness));
@@ -417,7 +420,7 @@ bool CheckLegibility(std::wstring& report) {
                         const app::Legibility leg = app::LegibleChoice(s, ws, color, dark, clouds);
                         app::ApplyLegibility(s, leg, f);
                         bool fine = f.secondaryAlpha == (float)(lines / 100) && f.mediaAlpha == 0.5f;
-                        fine = fine && f.shadowOpacity >= s.shadowOpacity && f.shadowBlur >= s.shadowBlur;
+                        fine = fine && f.shadow == s.shadow && f.shadowOpacity >= s.shadowOpacity && f.shadowBlur >= s.shadowBlur;
                         if (!adapt) fine = fine && color == first && f.legibility == 0 && f.shadowOpacity == s.shadowOpacity;
                         const double text = GreyOf(color), a = OpacityFor(text, leg.back, kFaintRatio, dark);
                         if (a < 1) fine = fine && ContrastRatio(leg.back + (text - leg.back) * a, leg.back) > kFaintRatio - 0.01;

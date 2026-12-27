@@ -1323,6 +1323,8 @@ void Window::UpdateSummaries() {
         : prev_.clearLines ? L"Hard to read on this wallpaper, clearer " + From(prev_.clearLines)
                            : L"Hard to read on this wallpaper, raise Opacity too";
     ctls[find(L"Shadow")].desc = on(L"AdaptiveLegibility") ? L"A soft shadow for legibility, stronger on busy wallpapers" : L"A soft shadow for legibility";
+    ctls[find(L"AdaptiveLegibility")].desc = on(L"Shadow") ? L"A stronger shadow where the wallpaper is busy, and light or dark text, whichever reads better"
+                                                           : L"Light or dark text, whichever reads better where the wallpaper is busy";
     const bool still = _wcsicmp(ctls[find(L"ScreensaverDrift")].value.c_str(), L"off") == 0;
     ctls[find(L"ScreensaverDrift")].desc = still ? L"A slow drift would spare OLED screens" : L"A slow drift every " + text(L"ScreensaverDriftMinutes") + L" spares OLED screens";
     ctls[find(L"CheckForUpdates")].desc = UpdateStatusText(UpdateCurrent());

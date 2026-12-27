@@ -19,6 +19,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ### Fixed
 - **The wallpaper no longer jumps when the screensaver starts**, with `ScreensaverBackground=wallpaper` and a picture taller than the screen's shape, such as a 3:2 photo set to **Fill**. Windows cuts such a picture less at the top than at the bottom; Overlook now cuts it at the same place, also in the settings window's preview and where it judges the text colour.
+- **Turning Shadow off now always removes the shadow** (`Shadow=0`). While **Adapt to busy wallpapers** was on, a busy wallpaper brought the shadow back, so the switch could seem to do nothing.
 - In a bottom corner, the screensaver's clock no longer jumps when the song's line appears or goes while the clock has drifted close to the screen's edge.
 - The small preview in Windows' Screen Saver Settings shows the wallpaper without bars of the background colour above and below it.
 - **Backups go on after `Overlook.ini` has been read-only.** Its copy, `Overlook.ini.bak`, became read-only too, so later changes could no longer replace it, and nothing said so. A copy left like that is replaced now.

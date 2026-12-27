@@ -785,16 +785,16 @@ double LegibilityNeed(const WallpaperSample& ws, COLORREF text, bool darkText) {
     return std::round(t * t * (3 - 2 * t) * 10) / 10;   // in steps, so a pixel shift doesn't redraw every line
 }
 
-// Moves the frame's shadow toward kLegibleShadow* as the wallpaper needs; never weakens it. The opacity is left as set:
-// how strong the text is stays the user's choice, and the settings window says when it is hard to read (JudgeOpacity).
+// Moves the frame's shadow toward kLegibleShadow* as the wallpaper needs; never weakens it. Someone who turned the
+// shadow off gets none. The opacity is left as set too: how the text looks stays the user's choice, and the settings
+// window says when it is hard to read (JudgeOpacity).
 void ApplyLegibility(const Settings& s, const Legibility& leg, FrameLayout& f) {
-    f.legibility = s.adaptiveLegibility ? leg.need : 0;
+    f.legibility = s.adaptiveLegibility && s.shadow ? leg.need : 0;
     if (f.legibility <= 0) return;
     const double k = f.legibility;
     auto toward = [k](double from, double to) { return from + (std::max(from, to) - from) * k; };
-    f.shadowOpacity = toward(s.shadow ? s.shadowOpacity : 0, kLegibleShadowOpacity);
-    f.shadowBlur = toward(s.shadow ? s.shadowBlur : kLegibleShadowBlur, kLegibleShadowBlur);
-    f.shadow = true;
+    f.shadowOpacity = toward(s.shadowOpacity, kLegibleShadowOpacity);
+    f.shadowBlur = toward(s.shadowBlur, kLegibleShadowBlur);
 }
 
 // The need for the chosen text colour over `ws` (the wallpaper behind all the lines). Auto-contrast
