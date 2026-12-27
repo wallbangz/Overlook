@@ -492,11 +492,16 @@ void ClockRenderer::PlaceInCorner(const Settings& s, double mediaSize, FrameLayo
     f.mediaCap = (float)mediaSize * capRatio;
 
     // Baselines in DIPs, y = 0 at the digits' top.
-    const float weatherPitch = (float)s.weatherSize * kMediaPitch, mediaPitch = (float)mediaSize * kMediaPitch;
     const float timeBase = timeCap, dateBase = timeBase + (float)s.gap + (float)s.dateSize * capRatio;
-    const float weatherBase = dateBase + weatherPitch, mediaBase = (f.weather ? weatherBase : dateBase) + mediaPitch;
+    // The first line under the date: as far from it as the date is from the time (a small Gap doesn't push them together).
+    auto underDate = [&](float size, float cap) { return dateBase + std::max((float)s.gap + cap, size * kMediaPitch); };
+    const float weatherBase = underDate((float)s.weatherSize, f.weatherCap);
+    auto mediaUnder = [&](bool weatherLine) {
+        return weatherLine ? weatherBase + (float)mediaSize * kMediaPitch : underDate((float)mediaSize, f.mediaCap);
+    };
+    const float mediaBase = mediaUnder(f.weather != nullptr);
     const bool weatherRoom = f.weather || (s.showWeather && !s.weatherCity.empty());
-    const float lastBase = dateBase + (weatherRoom ? weatherPitch : 0.f) + (s.nowPlaying ? mediaPitch : 0.f);
+    const float lastBase = s.nowPlaying ? mediaUnder(weatherRoom) : weatherRoom ? weatherBase : dateBase;
     float top = timeBase - time.baseline, bottom = top + time.height;
     auto include = [&](const Metrics& m, float base) {
         if (m.height <= 0) return;
@@ -517,6 +522,8 @@ void ClockRenderer::PlaceInCorner(const Settings& s, double mediaSize, FrameLayo
     const float timePx = row(timeBase), datePx = row(dateBase), weatherPx = row(weatherBase), mediaPx = row(mediaBase);
     const float digitsPx = timePx - std::round(timeCap * k);
     g.anchorY = (int)(!f.place.bottom ? digitsPx : row(lastBase));
+    // With the room kept for a line that isn't there: else the screensaver's drift would turn back elsewhere as it goes.
+    if (f.place.bottom) g.lines.bottom = g.anchorY + (LONG)std::ceil((date.height - date.baseline) * k);
     // The wallpaper is sampled behind the time and the date, whatever the digits (as in the centred layout).
     const LONG wide = (LONG)(std::max(date.width, f.timeRefWidth > 0 ? f.timeRefWidth : time.width) * k);
     g.ink = { right ? g.anchorX - wide : g.anchorX, (LONG)digitsPx, right ? g.anchorX : g.anchorX + wide, (LONG)datePx };

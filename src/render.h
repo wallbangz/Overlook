@@ -26,7 +26,7 @@ struct ClockGeometry {
     int anchorY = 0;             // vertical centre of the date+time block (date cap top .. time baseline); in a corner the
                                  // digits' top, or at the bottom the last line's baseline
     RECT ink{};                  // approximate text area inside the bitmap (for wallpaper sampling)
-    RECT lines{};                // every line's box (date to now playing), inside the bitmap
+    RECT lines{};                // every line's box (date to now playing), inside the bitmap; in a bottom corner also the room kept for one that is missing
 };
 
 // Everything needed to draw one frame; kept alive so the previous minute can be re-drawn

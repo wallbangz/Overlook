@@ -864,8 +864,9 @@ bool CheckPlaces(ClockRenderer& r, const Settings& base, ULONGLONG now, std::wst
                                        v == 1 ? std::wstring() : track)) { fail(name + L": no layout"); continue; }
                     const float dx = (g.timeOrigin.x - f.timeOrigin.x) * k - (float)(g.g.anchorX - f.g.anchorX),
                                 dy = (g.timeOrigin.y - f.timeOrigin.y) * k - (float)(g.g.anchorY - f.g.anchorY),
-                                line = v == 0 ? 0 : (g.weatherOrigin.x - f.weatherOrigin.x) * k - (float)(g.g.anchorX - f.g.anchorX);   // the weather's
-                    if (std::max({ std::fabs(dx), std::fabs(dy), std::fabs(line) }) > 0.01f)
+                                line = v == 0 ? 0 : (g.weatherOrigin.x - f.weatherOrigin.x) * k - (float)(g.g.anchorX - f.g.anchorX),   // the weather's
+                                foot = c < 2 ? 0 : (float)((g.g.lines.bottom - g.g.anchorY) - (f.g.lines.bottom - f.g.anchorY));   // (where the screensaver's drift turns back)
+                    if (std::max({ std::fabs(dx), std::fabs(dy), std::fabs(line), std::fabs(foot) }) > 0.01f)
                         fail(name + Fmt(L": %s moves the clock", v == 0 ? L"the weather" : v == 1 ? L"now playing" : L"another time"));
                 }
                 for (const SIZE& size : kScreens) {
