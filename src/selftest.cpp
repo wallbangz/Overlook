@@ -393,43 +393,39 @@ void BuildReal(Builder& b, ULONGLONG nowReal) {
     }
 }
 
-// AdaptiveLegibility over wallpapers from black to white: the small lines are never weaker than set nor stronger than
-// the time, and keep their contrast unless they are as strong as the time already.
+// AdaptiveLegibility over wallpapers from black to white: it may strengthen the shadow and change the colour, never the
+// opacity someone set, and does nothing when off. And the opacity the settings window names is as readable as it says.
 bool CheckLegibility(std::wstring& report) {
-    size_t n = 0, bad = 0, raised = 0;
+    size_t n = 0, bad = 0, helped = 0;
     for (int lo = 0; lo <= 100; lo += 5)
         for (int hi = lo; hi <= 100; hi += 5)
-            for (const double opacity : { 100.0, 80.0, 45.0, 0.0 })
-                for (const double lines : { 100.0, 70.0, 20.0, 0.0 })
-                    for (const double clouds : { 0.0, 0.4 })
-                        for (const bool paused : { false, true }) {
-                            Settings s;
-                            s.opacity = opacity;
-                            s.secondaryOpacity = lines;
-                            WallpaperSample ws;
-                            ws.lightLo = lo; ws.lightHi = hi; ws.lightness = (lo + hi) / 2.0;
-                            ws.r = ws.g = ws.b = SrgbToLinear(GreyOf(ws.lightness));
-                            bool dark = ws.lightness > s.brightThreshold;
-                            COLORREF color = dark ? s.darkColor : s.color;
-                            FrameLayout off, f;
-                            off.secondaryAlpha = f.secondaryAlpha = (float)(lines / 100);
-                            if (paused) off.mediaAlpha = f.mediaAlpha = (float)(s.nowPlayingPausedOpacity / 100);
-                            const float media = f.mediaAlpha;
-                            const app::Legibility leg = app::LegibleChoice(s, ws, color, dark, clouds);
-                            app::ApplyLegibility(s, leg, color, dark, f);
-                            const double text = GreyOf(color), a = opacity / 100 * f.secondaryAlpha;
-                            const double ratio = ContrastRatio(leg.back + (text - leg.back) * a, leg.back);
-                            bool fine = f.secondaryAlpha >= lines / 100 - 1e-6 && f.secondaryAlpha <= 1 && f.mediaAlpha >= media && f.mediaAlpha <= 1;
-                            fine = fine && (lines > 0 || f.secondaryAlpha == 0);   // (hidden lines stay hidden)
-                            if (lines > 0 && opacity > 0 && f.secondaryAlpha < 0.999f) fine = fine && ratio > kLegibleRatio - 0.01;
-                            s.adaptiveLegibility = false;
-                            app::ApplyLegibility(s, leg, color, dark, off);
-                            fine = fine && off.secondaryAlpha == (float)(lines / 100) && off.mediaAlpha == media && off.legibility == 0;
-                            ++n;
-                            bad += !fine;
-                            raised += f.secondaryAlpha > lines / 100 + 1e-6;
-                        }
-    report += Fmt(L"    %s  %zu cases, the lines made stronger in %zu, %zu wrong\r\n", bad ? L"FAIL" : L"ok  ", n, raised, bad);
+            for (const double lines : { 100.0, 70.0, 1.0, 0.0 })
+                for (const double clouds : { 0.0, 0.4 })
+                    for (const bool adapt : { true, false }) {
+                        Settings s;
+                        s.adaptiveLegibility = adapt;
+                        WallpaperSample ws;
+                        ws.lightLo = lo; ws.lightHi = hi; ws.lightness = (lo + hi) / 2.0;
+                        ws.r = ws.g = ws.b = SrgbToLinear(GreyOf(ws.lightness));
+                        bool dark = ws.lightness > s.brightThreshold;
+                        COLORREF color = dark ? s.darkColor : s.color;
+                        const COLORREF first = color;
+                        FrameLayout f;
+                        f.secondaryAlpha = (float)(lines / 100);
+                        f.mediaAlpha = 0.5f;
+                        f.shadow = s.shadow; f.shadowOpacity = s.shadowOpacity; f.shadowBlur = s.shadowBlur;
+                        const app::Legibility leg = app::LegibleChoice(s, ws, color, dark, clouds);
+                        app::ApplyLegibility(s, leg, f);
+                        bool fine = f.secondaryAlpha == (float)(lines / 100) && f.mediaAlpha == 0.5f;
+                        fine = fine && f.shadowOpacity >= s.shadowOpacity && f.shadowBlur >= s.shadowBlur;
+                        if (!adapt) fine = fine && color == first && f.legibility == 0 && f.shadowOpacity == s.shadowOpacity;
+                        const double text = GreyOf(color), a = OpacityFor(text, leg.back, kFaintRatio, dark);
+                        if (a < 1) fine = fine && ContrastRatio(leg.back + (text - leg.back) * a, leg.back) > kFaintRatio - 0.01;
+                        ++n;
+                        bad += !fine;
+                        helped += f.legibility > 0;
+                    }
+    report += Fmt(L"    %s  %zu cases, a stronger shadow in %zu, the opacity as set in all, %zu wrong\r\n", bad ? L"FAIL" : L"ok  ", n, helped, bad);
     return !bad;
 }
 

@@ -146,16 +146,16 @@ bool SaverBuild(Clock& c, bool noDrift, bool noMedia, Shown& f, FrameText& tx) {
         OffsetRect(&lines, pos.x, pos.y);
         ChooseColour(s, wm, real(ink), c.darkState, f.color, f.dark, c.wallDim, &c.wallScene);
         const Legibility leg = LegibilityOver(s, wm, real(lines), f.color, f.dark, c.wallDim, &c.wallScene);   // (may change the colour)
-        ApplyLegibility(s, leg, f.color, f.dark, f.lay);
+        ApplyLegibility(s, leg, f.lay);
         if (c.darkState >= 0) c.darkState = f.dark ? 1 : 0;
     }
     f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
     f.win = c.mon.rc;
     f.hwnd = c.hwnd;
-    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%.2f|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, f.lay.legibility, f.lay.secondaryAlpha);
+    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, f.lay.legibility);
     f.dateKey = tx.date + col;
     f.weatherKey = tx.weather + col;
-    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused " + std::to_wstring(std::lround(f.lay.mediaAlpha * 100)) : L"");
+    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused" : L"");
     f.key = f.dateKey + L"|" + tx.time + L"|" + tx.weather + L"|" + f.mediaKey;
     return true;
 }

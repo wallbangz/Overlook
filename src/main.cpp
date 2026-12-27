@@ -785,32 +785,16 @@ double LegibilityNeed(const WallpaperSample& ws, COLORREF text, bool darkText) {
     return std::round(t * t * (3 - 2 * t) * 10) / 10;   // in steps, so a pixel shift doesn't redraw every line
 }
 
-// The weather and now-playing lines' share of Opacity, 0..1: SecondaryOpacity, more on a wallpaper that needs it, and as
-// much as it takes to keep kLegibleRatio with what is behind them. Never less than set, never stronger than the time.
-double LinesAlpha(const Settings& s, const Legibility& leg, COLORREF color, bool dark) {
-    double a = s.secondaryOpacity / 100;
-    if (!s.adaptiveLegibility || a <= 0 || s.opacity <= 0) return a;
-    a += (std::max(a, kLegibleSecondary / 100) - a) * leg.need;
-    if (leg.back < 0) return a;
-    const double least = OpacityFor(GreyOf(color), leg.back, kLegibleRatio, dark) / (s.opacity / 100);
-    return std::max(a, std::min(std::ceil(least * 20 - 1e-6) / 20, 1.0));   // (in steps, as the need)
-}
-
-// Moves the frame's shadow and weather/now-playing opacity toward kLegible* as the wallpaper needs; never weakens them.
-void ApplyLegibility(const Settings& s, const Legibility& leg, COLORREF color, bool dark, FrameLayout& f) {
+// Moves the frame's shadow toward kLegibleShadow* as the wallpaper needs; never weakens it. The opacity is left as set:
+// how strong the text is stays the user's choice, and the settings window says when it is hard to read (JudgeOpacity).
+void ApplyLegibility(const Settings& s, const Legibility& leg, FrameLayout& f) {
     f.legibility = s.adaptiveLegibility ? leg.need : 0;
-    if (!s.adaptiveLegibility) return;
-    if (const double k = f.legibility; k > 0) {
-        auto toward = [k](double from, double to) { return from + (std::max(from, to) - from) * k; };
-        f.shadowOpacity = toward(s.shadow ? s.shadowOpacity : 0, kLegibleShadowOpacity);
-        f.shadowBlur = toward(s.shadow ? s.shadowBlur : kLegibleShadowBlur, kLegibleShadowBlur);
-        f.shadow = true;
-    }
-    f.secondaryAlpha = (float)LinesAlpha(s, leg, color, dark);
-    if (f.mediaAlpha < 1 && f.mediaAlpha > 0 && f.secondaryAlpha > 0 && leg.back >= 0 && s.opacity > 0) {   // paused: fainter than the weather line, but still there
-        const double least = OpacityFor(GreyOf(color), leg.back, kLegiblePausedRatio, dark) / (s.opacity / 100 * f.secondaryAlpha);
-        f.mediaAlpha = std::max(f.mediaAlpha, (float)std::min(std::ceil(least * 20 - 1e-6) / 20, kLegiblePausedMost));
-    }
+    if (f.legibility <= 0) return;
+    const double k = f.legibility;
+    auto toward = [k](double from, double to) { return from + (std::max(from, to) - from) * k; };
+    f.shadowOpacity = toward(s.shadow ? s.shadowOpacity : 0, kLegibleShadowOpacity);
+    f.shadowBlur = toward(s.shadow ? s.shadowBlur : kLegibleShadowBlur, kLegibleShadowBlur);
+    f.shadow = true;
 }
 
 // The need for the chosen text colour over `ws` (the wallpaper behind all the lines). Auto-contrast
@@ -845,8 +829,8 @@ Legibility LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT&
     const bool wasDark = dark;
     const double clouds = scene ? 0 : FxCloudsOver(s, mon, rc);   // (the screensaver has no effects)
     const Legibility leg = LegibleChoice(s, ws, color, dark, clouds);
-    Log(L"legibility %s: L* %.0f..%.0f (mean %.0f), clouds %.2f -> %.1f, lines at %.0f %%%s", mon.device.c_str(), ws.lightLo, ws.lightHi,
-        ws.lightness, clouds, leg.need, LinesAlpha(s, leg, color, dark) * 100,
+    Log(L"legibility %s: L* %.0f..%.0f (mean %.0f), clouds %.2f -> %.1f%s", mon.device.c_str(), ws.lightLo, ws.lightHi,
+        ws.lightness, clouds, leg.need,
         dark != wasDark ? (dark ? L", dark text instead" : L", light text instead") : L"");
     return leg;
 }
@@ -874,11 +858,12 @@ void JudgeOpacity(const Settings& s, const MonitorInfo& mon, const Shown& f, Set
         const double r = ContrastRatio(leg.back + (text - leg.back) * a, leg.back);
         return r < kFaintRatio && solid > r * 1.2;
     };
-    const double lines = LinesAlpha(s, leg, color, dark);
-    const bool any = f.lay.weather || f.lay.media;
+    const double clear = OpacityFor(text, leg.back, kFaintRatio, dark);
+    auto percent = [](double v) { return v > 1 ? 0 : (int)std::ceil(v * 20 - 1e-6) * 5; };
     out.faintClock = faint(s.opacity / 100);
-    out.faintLines = any && faint(s.opacity / 100 * lines);
-    out.linesAt = any && lines * 100 > s.secondaryOpacity + 0.5 ? (int)std::lround(lines * 100) : 0;
+    out.clearClock = percent(clear);
+    out.faintLines = (f.lay.weather || f.lay.media) && faint(s.opacity / 100 * s.secondaryOpacity / 100);
+    out.clearLines = s.opacity > 0 ? percent(clear / (s.opacity / 100)) : 0;
 }
 
 // The debug menu's Simulate weather is set (debug mode only): it wins over WeatherEffectsForce.
@@ -1026,17 +1011,16 @@ bool BuildDesktopFrame(const Settings& s0, const MonitorInfo& mon, HWND hwnd, in
     OffsetRect(&ink, pos.x, pos.y);
     ChooseColour(s, mon, ink, darkState, f.color, f.dark);
     const Legibility leg = LegibilityAt(s, mon, f.lay, pos, f.color, f.dark);   // (may change the colour)
-    ApplyLegibility(s, leg, f.color, f.dark, f.lay);
+    ApplyLegibility(s, leg, f.lay);
     if (darkState >= 0) darkState = f.dark ? 1 : 0;   // (the hysteresis follows a switch made for legibility)
 
     f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
     f.win = mon.rc;
     f.hwnd = hwnd;
-    wchar_t col[80]; swprintf_s(col, L"|%06X|%.0f|%d|%u|%.2f|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, g_styleGen, f.lay.legibility,
-                                f.lay.secondaryAlpha);
+    wchar_t col[64]; swprintf_s(col, L"|%06X|%.0f|%d|%u|%.2f", (unsigned)f.color, s.opacity, f.dark ? 1 : 0, g_styleGen, f.lay.legibility);
     f.dateKey = tx.date + col;
     f.weatherKey = tx.weather + col;
-    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused " + std::to_wstring(std::lround(f.lay.mediaAlpha * 100)) : L"");
+    f.mediaKey = tx.media + col + (tx.mediaPaused ? L"|paused" : L"");
     f.key = f.dateKey + L"|" + tx.time + L"|" + tx.weather + L"|" + f.mediaKey;   // (mediaKey carries the paused state)
     return true;
 }

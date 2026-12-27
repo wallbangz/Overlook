@@ -194,16 +194,16 @@ inline POINT DesktopPos(const RECT& mon, const RECT& work, double dpi, const Set
 void ChooseColour(const Settings& s, const MonitorInfo& mon, const RECT& ink, int& darkState, COLORREF& color, bool& dark,
                   double dim = 0, const WallpaperInfo* scene = nullptr);
 struct Legibility {
-    double need = 0;      // how much help the text needs, 0..1: a stronger shadow, stronger small lines
+    double need = 0;      // how much help the text needs, 0..1: how much stronger the shadow gets
     double back = -1;     // the tenth of the wallpaper that clashes most with the text, clouds included, as a grey (GreyOf); -1 = not known
 };
-void ApplyLegibility(const Settings& s, const Legibility& leg, COLORREF color, bool dark, FrameLayout& f);
+void ApplyLegibility(const Settings& s, const Legibility& leg, FrameLayout& f);
 Legibility LegibleChoice(const Settings& s, const WallpaperSample& ws, COLORREF& color, bool& dark, double clouds = 0);
 Legibility LegibilityAt(const Settings& s, const MonitorInfo& mon, const FrameLayout& lay, POINT pos, COLORREF& color, bool& dark);
 Legibility LegibilityOver(const Settings& s, const MonitorInfo& mon, const RECT& rc, COLORREF& color, bool& dark, double dim = 0,
                           const WallpaperInfo* scene = nullptr);
-// For the settings window: whether a desktop clock's frame is faint at its opacity (out.faintClock, faintLines), and how
-// strong AdaptiveLegibility made its small lines (out.linesAt).
+// For the settings window: whether a desktop clock's frame is faint at its opacity (out.faintClock, faintLines), and from
+// which value on it is easy to read (out.clearClock, clearLines).
 void JudgeOpacity(const Settings& s, const MonitorInfo& mon, const Shown& f, SettingsPreview& out);
 
 // screensaver.cpp: the settings window's live preview (the clock, or the screensaver, over the

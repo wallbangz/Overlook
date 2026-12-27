@@ -65,7 +65,7 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
                 OffsetRect(&ink, mon.rc.left + pos.x, mon.rc.top + pos.y);
                 ChooseColour(s, mon, ink, darkState, color, dark);
                 const Legibility leg = LegibilityAt(s, mon, lay, { mon.rc.left + pos.x, mon.rc.top + pos.y }, color, dark);
-                ApplyLegibility(s, leg, color, dark, lay);
+                ApplyLegibility(s, leg, lay);
             } else {   // the image given, filling the monitor (monitor px)
                 OffsetRect(&ink, pos.x, pos.y);
                 WallpaperSample ws;
@@ -77,7 +77,7 @@ int RunPreview(std::wstring dir, const std::wstring& wallpaperOverride) {
                 OffsetRect(&lines, pos.x, pos.y);
                 if (s.adaptiveLegibility && r.SampleImage(wall, { monW, monH }, lines, spread)) {
                     const Legibility leg = LegibleChoice(s, spread, color, dark);
-                    ApplyLegibility(s, leg, color, dark, lay);
+                    ApplyLegibility(s, leg, lay);
                 }
             }
             auto bmp = r.RenderFrame(lay, color, dark);
@@ -167,7 +167,7 @@ int RunDemo(std::wstring dir, const std::wstring& darkBg, const std::wstring& li
         OffsetRect(&lines, pos.x, pos.y);
         if (s.adaptiveLegibility && g_r.SampleImage(bgPath, monSz, lines, ws)) {
             const Legibility leg = LegibleChoice(s, ws, f.color, f.dark);
-            ApplyLegibility(s, leg, f.color, f.dark, f.lay);
+            ApplyLegibility(s, leg, f.lay);
         }
         f.rc = { pos.x, pos.y, pos.x + g.width, pos.y + g.height };
         f.win = mon.rc;

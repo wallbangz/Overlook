@@ -441,7 +441,7 @@ void Window::BuildControls() {
     note(kLookPage, L"", kFaint);
     expander(kLookPage, { add(Kind::Toggle, kLookPage, L"Shadow", L"Shadow", L"") }, kIcoShadow, L"-");
     row({ add(Kind::Toggle, kLookPage, L"AdaptiveLegibility", L"Adapt to busy wallpapers",
-              L"A stronger shadow and brighter weather and now playing where the wallpaper makes them hard to read") });
+              L"A stronger shadow where the wallpaper is busy, and light or dark text, whichever reads better") });
     header(kLookPage, L"Night and OLED care");
     {
         const int nd = add(Kind::Toggle, kLookPage, L"NightDim", L"Night dimming", L"Lower opacity between sunset and sunrise");
@@ -1310,17 +1310,18 @@ void Window::UpdateExpanders() {
 }
 
 // The line under a card's title that says how the settings inside it are set.
+static std::wstring From(int percent) { return percent < 100 ? L"from " + std::to_wstring(percent) + L" % up" : L"at 100 %"; }
+
 void Window::UpdateSummaries() {
     auto find = [&](const wchar_t* key) { for (size_t i = 0; i < ctls.size(); ++i) if (ctls[i].key == key) return (int)i; return 0; };
     auto text = [&](const wchar_t* key) { return ValueText(find(key)); };
     auto on = [&](const wchar_t* key) { return ToggleOn(find(key)); };
     ctls[find(L"Color")].desc = L"Used on dark wallpapers. Tint " + text(L"Tint") + (on(L"AutoContrast") ? L", auto-contrast on" : L", auto-contrast off");
-    // What the wallpaper made of the small lines' opacity, as the live preview found it: else the slider seems to do nothing.
-    const int raised = PreviewIsDesktop() ? prev_.linesAt : 0;
-    ctls[find(L"Opacity")].desc = L"Weather and now playing at " + text(L"SecondaryOpacity") + L" of it" +
-                                  (raised ? L", " + std::to_wstring(raised) + L" % here" : L"");
-    ctls[find(L"SecondaryOpacity")].desc = raised ? L"Raised to " + std::to_wstring(raised) + L" % here, to be readable on this wallpaper"
-                                                  : L"% of the clock's opacity, so the time stands out";
+    ctls[find(L"Opacity")].desc = L"Weather and now playing at " + text(L"SecondaryOpacity") + L" of it";
+    // The slider says so itself when its value is hard to read, as the live preview found it.
+    ctls[find(L"SecondaryOpacity")].desc = !PreviewIsDesktop() || !prev_.faintLines ? L"% of the clock's opacity, so the time stands out"
+        : prev_.clearLines ? L"Hard to read on this wallpaper, clearer " + From(prev_.clearLines)
+                           : L"Hard to read on this wallpaper, raise Opacity too";
     ctls[find(L"Shadow")].desc = on(L"AdaptiveLegibility") ? L"A soft shadow for legibility, stronger on busy wallpapers" : L"A soft shadow for legibility";
     const bool still = _wcsicmp(ctls[find(L"ScreensaverDrift")].value.c_str(), L"off") == 0;
     ctls[find(L"ScreensaverDrift")].desc = still ? L"A slow drift would spare OLED screens" : L"A slow drift every " + text(L"ScreensaverDriftMinutes") + L" spares OLED screens";
@@ -2620,14 +2621,12 @@ void Window::LayoutPage(Page& p) {
                 if (!spec.empty() && _wcsicmp(spec.c_str(), L"all") != 0)
                     text += L" Monitor=" + spec + L" in Overlook.ini picks which monitors are listed.";
             } else if (it.noteKind == kFaint) {
-                bool adapt = true;
-                for (auto& c : ctls) if (c.key == L"AdaptiveLegibility") adapt = ParseBool(c.value, true);
                 text.clear();
                 if (PreviewIsDesktop() && prev_.faintClock)
-                    text = L"The clock is hard to read on this wallpaper at this opacity. Raise Opacity to make it clearer.";
+                    text = L"The clock is hard to read on this wallpaper at this opacity. It is clearer " + From(prev_.clearClock) + L".";
                 else if (PreviewIsDesktop() && prev_.faintLines)
-                    text = std::wstring(L"The weather and now-playing lines are hard to read on this wallpaper at this opacity. ") +
-                           (adapt ? L"Raise Opacity to make them clearer." : L"Raise them, or turn on Adapt to busy wallpapers under Shadow.");
+                    text = L"The weather and now-playing lines are hard to read on this wallpaper at this opacity. " +
+                           (prev_.clearLines ? L"They are clearer " + From(prev_.clearLines) + L"." : std::wstring(L"Raise Opacity too."));
             } else if (it.noteKind == kEffectForced || it.noteKind == kDebugForced) {
                 // A forced effect, by its name in the Effect list; and the debug menu's simulated weather.
                 std::wstring force, sim, name;
@@ -4678,14 +4677,15 @@ void Window::UpdatePreview() {
     prev_.mon = mon->handle;
     prev_.effect = out.effect;
     prev_.bmp.Reset();
-    if (kind == 1) SetFaint(out.faintClock, out.faintLines, out.linesAt);
+    if (kind == 1) SetFaint(out);
     Invalidate();
 }
 
-// The caution under Opacity and the lines that tell what the wallpaper made of it.
-void Window::SetFaint(bool clock, bool lines, int linesAt) {
-    const bool nothing = !clock && !lines && !linesAt && !prev_.faintClock && !prev_.faintLines && !prev_.linesAt;
-    prev_.faintClock = clock; prev_.faintLines = lines; prev_.linesAt = linesAt;
+// The caution under Opacity, and the slider for the small lines.
+void Window::SetFaint(const SettingsPreview& p) {
+    const bool nothing = !p.faintClock && !p.faintLines && !prev_.faintClock && !prev_.faintLines;
+    prev_.faintClock = p.faintClock; prev_.faintLines = p.faintLines;
+    prev_.clearClock = p.clearClock; prev_.clearLines = p.clearLines;
     if (nothing) return;
     const bool listen = UiaListening(*this);   // (a screen reader is told of a note that came or went)
     std::vector<long long> before;
@@ -4850,7 +4850,6 @@ int Window::Shot(const std::wstring& dir, bool light) {
         { L"look-expanded", 1, false, false, false, 1, -1, false },
         { L"look-monitor2-expanded", 1, true, false, false, 1, -1, false },
         { L"look-faint", 1, false, false, false, 1, -1, false },    // the caution under Opacity
-        { L"look-raised", 1, false, false, false, 1, -1, false },   // the small lines made stronger for the wallpaper
         { L"general-monitor2", 5, true, false, false, -1, -1, false },   // "Settings for" is greyed
         { L"nowplaying-expanded", 3, true, false, false, 1, -1, false },
         { L"weather-effects-expanded", 2, true, false, false, 1, kSubWeatherEffects, false },
@@ -4929,8 +4928,7 @@ int Window::Shot(const std::wstring& dir, bool light) {
         };
         fit();
         UpdatePreview();   // (synchronously: the picture is part of the shot)
-        if (wcsstr(job.name, L"-faint")) { SetFaint(false, true, 0); fit(); }
-        if (wcsstr(job.name, L"-raised")) SetFaint(false, false, 90);
+        if (wcsstr(job.name, L"-faint")) { SettingsPreview faint; faint.faintLines = true; faint.clearLines = 85; SetFaint(faint); fit(); }
         if (job.popup)   // the first drop-down on the page, open
             for (size_t i = 1; i < ctls.size(); ++i)
                 if ((ctls[i].kind == Kind::Combo || ctls[i].kind == Kind::EditCombo) && Shown(ctls[i]) && ctls[i].page == ActivePage()) { focus_ = (int)i; OpenPopup((int)i); break; }

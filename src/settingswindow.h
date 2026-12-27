@@ -21,7 +21,7 @@ struct SettingsPreview {
     UINT w = 0, h = 0, pitch = 0;
     std::wstring effect;       // desktop: the weather effect that is on but can't be shown here ("Rain"), else empty
     bool faintClock = false, faintLines = false;   // desktop: the time and date, or the weather and now-playing lines, are hard to read at this opacity
-    int linesAt = 0;           // desktop: % of the clock's opacity AdaptiveLegibility raised those lines to; 0 = as set
+    int clearClock = 0, clearLines = 0;            // desktop: the Opacity and SecondaryOpacity from which they are easy to read; 0 = none is enough
 };
 
 struct SettingsHost {

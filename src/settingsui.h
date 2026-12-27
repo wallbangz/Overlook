@@ -346,7 +346,7 @@ private:
     bool PreviewGeo(const D2D1_RECT_F& item, PrevGeo& g) const;
     const Item* PreviewItem() const;                   // the page's preview item once laid out
     bool PreviewIsDesktop() const;                     // the last picture is the desktop clock's on that monitor
-    void SetFaint(bool clock, bool lines, int linesAt);   // what the host said of the opacity (SettingsPreview)
+    void SetFaint(const SettingsPreview& p);           // what the host said of the opacity (SettingsPreview)
     void UpdatePreview();                              // ask the host for a new picture (WM_APP_PREVIEW)
     void CheckPreviewSize();                           // after a layout: a new size wants a new picture
     void ArmPreviewTimer();                            // the minute: the time in the picture changes
@@ -468,7 +468,7 @@ private:
         int kind = 0; HMONITOR mon = nullptr;    // what it shows: Window::PreviewKind and the monitor
         std::wstring effect;                     // "Rain": an effect that is on but can't be drawn in a still picture
         bool faintClock = false, faintLines = false;   // hard to read at this opacity (SettingsPreview)
-        int linesAt = 0;                         // the small lines' opacity, % of the clock's, when raised for the wallpaper
+        int clearClock = 0, clearLines = 0;      // ... and the values that would do
         ComPtr<ID2D1Bitmap> bmp;                 // the picture on the current target
     } prev_;
     bool previewPosted_ = false;   // a WM_APP_PREVIEW is on its way
