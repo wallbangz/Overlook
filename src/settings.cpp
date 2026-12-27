@@ -731,7 +731,7 @@ const KeyDef kKeys[] = {
     N(L"ShadowOpacity", &St::shadowOpacity, 0, 100),
     N(L"ShadowBlur", &St::shadowBlur, 0, 100),
     N(L"ShadowOffsetY", &St::shadowOffsetY, -100, 100),
-    New(L"0.6.1", S(L"ShadowStyle", &St::shadowStyle)),   // auto | layers | single
+    New(L"0.6.0", S(L"ShadowStyle", &St::shadowStyle)),   // auto | layers | single
     B(L"AdaptiveLegibility", &St::adaptiveLegibility),
     B(L"ShowWeather", &St::showWeather),
     New(L"0.5.1", B(L"HighLow", &St::highLow)),
