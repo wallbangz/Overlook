@@ -14,6 +14,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **The weather beside a corner clock lines up in columns** (`Position`): the high stands under the temperature and the low under what comes next, such as the sunset, with the arrows under the icons and the numbers under each other. In a right corner a temperature with nothing after it stands over the low, next to the time. Before, each of the two lines had its own spacing.
 
 ### Fixed
+- **The wallpaper no longer jumps when the screensaver starts**, with `ScreensaverBackground=wallpaper` and a picture taller than the screen's shape, such as a 3:2 photo set to **Fill**. Windows cuts such a picture less at the top than at the bottom; Overlook now cuts it at the same place, also in the settings window's preview and where it judges the text colour.
 - **Now playing** no longer cuts a remix or a word that only starts like a credit: `Firestarter (Prodigy Remix)` and `(Feathers)` keep their full title. Credits such as `(feat. …)`, `(prod. by …)` and now also `(produced by …)` still go.
 - **The diagnostic log gives away less.** Hidden names are now only numbered (`<private 2>`). Before, each showed its length and a short code, which could be enough to guess a city. If you posted a log from an earlier version and mind that, remove it there.
 - A server that answers very slowly can no longer keep the weather or the update check waiting for hours: they give up after about a minute and try again later.

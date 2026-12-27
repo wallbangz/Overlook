@@ -886,9 +886,9 @@ const ClockRenderer::Image* ClockRenderer::DecodeImage(const std::wstring& path)
 bool ClockRenderer::SampleImage(const std::wstring& path, SIZE mon, const RECT& rc, WallpaperSample& out) {
     const Image* im = DecodeImage(path);
     if (!im || rc.right <= rc.left || rc.bottom <= rc.top) return false;
-    // The image fills the monitor (centred, cropped), as the desktop's "fill" mode shows it.
+    // The image fills the monitor (cropped), as the desktop's "fill" mode shows it.
     const double s = std::max((double)mon.cx / im->w, (double)mon.cy / im->h);
-    const double ox = (mon.cx - im->w * s) / 2, oy = (mon.cy - im->h * s) / 2;
+    const double ox = (mon.cx - im->w * s) / 2, oy = FillTop(mon.cy, im->h * s);
     auto lin = [](int v) { return SrgbToLinear(v / 255.0); };
     double r = 0, g = 0, b = 0;
     const int kCols = 48, kRows = 16;
@@ -937,7 +937,8 @@ bool ClockRenderer::SaveScene(const std::wstring& path, SIZE mon, const std::vec
         if (position == 0) { dw = iw; dh = ih; }
         else if (position == 2) { dw = mw; dh = mh; }
         else if (position == 3) { dw = iw * std::min(mw / iw, mh / ih); dh = ih * std::min(mw / iw, mh / ih); }
-        const D2D1_RECT_F dst = D2D1::RectF((mw - dw) / 2, (mh - dh) / 2, (mw + dw) / 2, (mh + dh) / 2);
+        const float top = position == 0 || position == 3 ? (mh - dh) / 2 : (float)FillTop(mh, dh);
+        const D2D1_RECT_F dst = D2D1::RectF((mw - dw) / 2, top, (mw + dw) / 2, top + dh);
         offDc_->DrawBitmap(wall.Get(), &dst, w.opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
     }
     for (const ScenePart& p : parts) {
@@ -1322,7 +1323,7 @@ bool ClockRenderer::LoadBackdrop(const std::wstring& path, int position, const R
         case 3: { const double s = std::min(mw / iw, mh / ih); w = iw * s; h = ih * s; x = (mw - w) / 2; y = (mh - h) / 2; break; }
         case 5: { const double s = std::max(vw / iw, vh / ih); w = iw * s; h = ih * s;
                   x = (vw - w) / 2 + virt.left - mon.left; y = (vh - h) / 2 + virt.top - mon.top; break; }
-        default: { const double s = std::max(mw / iw, mh / ih); w = iw * s; h = ih * s; x = (mw - w) / 2; y = (mh - h) / 2; break; }
+        default: { const double s = std::max(mw / iw, mh / ih); w = iw * s; h = ih * s; x = (mw - w) / 2; y = FillTop(mh, h); break; }
         }
         L = std::floor(x * k + shift.x + 1e-3); T = std::floor(y * k + shift.y + 1e-3);
         R = std::ceil((x + w) * k + shift.x - 1e-3); B = std::ceil((y + h) * k + shift.y - 1e-3);

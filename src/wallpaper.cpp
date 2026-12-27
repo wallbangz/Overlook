@@ -307,7 +307,7 @@ Lin SamplePixel(const Image* img, const ResolvedWallpaper& rw, double sx, double
     default: {
         double s = (std::max)(mw / iw, mh / ih);
         ix = (rx - (mw - iw * s) / 2) / s;
-        iy = (ry - (mh - ih * s) / 2) / s;
+        iy = (ry - FillTop(mh, ih * s)) / s;
         break;
     }
     }

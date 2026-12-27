@@ -17,6 +17,10 @@ double SrgbToLinear(double c);
 // Fills lightLo/lightHi from the L* of every sample point (reorders `l`).
 void SetLightSpread(std::vector<double>& l, WallpaperSample& out);
 
+// Where Windows puts the top of a picture `h` high that fills a screen `mh` high (Fill), px from the screen's top: what
+// doesn't fit is cut off a third at the top and two thirds at the bottom (measured on Windows 11), not half and half.
+inline double FillTop(double mh, double h) { return (mh - h) / 3; }
+
 // Samples the desktop wallpaper inside `region` (physical screen pixels, PerMonitorV2
 // coordinates) on the monitor whose full rect is `monitorRect`. Honours the wallpaper
 // position mode (fill/fit/stretch/tile/center/span) and the solid background colour.
