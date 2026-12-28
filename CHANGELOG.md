@@ -4,6 +4,27 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
+## [0.6.0-beta.2] - 2026-12-28
+
+The second beta of 0.6.0, with everything planned for it. Your settings carry over, from beta.1 and from 0.5.1.
+
+**Do you have AMD or Intel graphics? Please try rain, snow and hail.** They are drawn in a new way that has only run on NVIDIA cards so far. In Settings › Weather › Effects, turn the effects on and choose each one under **Effect** for a minute. Then [open an issue](https://github.com/wallbangz/Overlook/issues/new) with your graphics card's name and what you saw, also when everything looked right.
+
+Anything else that looks wrong is just as welcome, on any PC.
+
+### New since 0.6.0-beta.1
+- **A clock that rolls:** when the minute changes, the old digit rolls up as the new one comes in, like on a counter. The date, the weather and the song do the same. To have the fade back: Settings › Clock › **Changing text**.
+- **Easier to read:** a clearer shadow, stronger text by default, and Settings tells you when your text is hard to read on your wallpaper.
+- **Corner clocks look better:** the time is bigger, the date, the weather and the song have one line each, and the clock sits closer to the edges.
+- **Centre is the centre:** the whole clock is in the middle of the screen now, not only the date and time.
+- **The screensaver's clock can have a place of its own**, on each monitor.
+- **Nine fixes:** turning Shadow off always works, the wallpaper no longer jumps when the screensaver starts, and more.
+
+Coming from 0.5.1? [The notes of beta.1](https://github.com/wallbangz/Overlook/releases/tag/v0.6.0-beta.1) have the rest: profiles, a sun and a moon, the Paper style, better weather effects and a calmer settings window.
+
+<details>
+<summary><b>Every change since 0.6.0-beta.1 in detail</b></summary>
+
 ### Added
 - **The screensaver's clock can have a place of its own** (Settings › Screensaver › Position, `ScreensaverPosition`), per monitor: top centre, centre or any corner, whatever the desktop clock's position is. Before, it was centred or as on the desktop. Both are still there and nothing changes by itself: **Centre** stays the default.
 - **The clock rolls** (Settings › Clock › Changing text, `TransitionStyle`): when the minute changes, the old digit rolls up out of sight as the new one comes in from below, like on a counter. The date, a new song and the part of the weather line that changed do the same. Every clock does this now, also after an update; choose **Fade** and they fade into each other as before. With Windows' **Animation effects** switched off they fade too.
@@ -14,7 +35,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **Your opacity is always used as set.** **Adapt to busy wallpapers** (`AdaptiveLegibility`, on by default) used to make the weather and now-playing lines stronger than their slider said. Now it only strengthens the shadow and picks light or dark text, whichever reads better, and it counts the weather effects' own clouds in front of the wallpaper too (not while Windows' **Animation effects** are off, as there are none then).
 - **Settings tells you when text is hard to read** (Settings › Look, under **Opacity**): a note appears when the opacity leaves the clock, or the weather and now-playing lines, too faint on your wallpaper, and says from which value on it is clearer. It is only advice: nothing is changed for you. Text you hide with 0 % gets no note.
 - **Stronger text by default**: `Opacity` is 90 instead of 80, `SecondaryOpacity` (the weather and now-playing lines) 80 instead of 70, and `NowPlayingPausedOpacity` 60 instead of 50. If you already have Overlook, the first start after the update brings these values too, in every profile, but only where a value was still the old default. Anything you set yourself stays, and so do the values set for a single monitor. To go back, set the old value again: this happens only once.
-- **A corner clock sits closer to the edges** (`Position`): the margin is 6% of the screen's height instead of 9.45%, so 65 px instead of 102 on a 1920 × 1080 screen. In the left corners it still keeps clear of the first column of desktop icons. If you have a corner clock from the beta, it moves a little.
+- **A corner clock sits closer to the edges** (`Position`): the margin is 6% of the screen's height instead of 9.45%, so 65 px instead of 102 on a 1920 × 1080 screen. In the left corners it still keeps clear of the first column of desktop icons. If you have a corner clock from beta.1, it moves a little.
 - **A new layout for a corner clock** (`Position`): the time is a fifth bigger, with more space under it and under the date, and the date, the weather and what is playing are on one line each, all lined up with the screen's edge. Before, the weather stood on two lines beside the time. The line shows the temperature and what is due, such as rain or the sunset; the high and low are left out in the corners.
 - **Centre puts the whole clock in the middle of the screen** (`Position=centre`). Before, only the date and time were in the middle, so with the weather and a track under them the clock looked too low.
 
@@ -28,6 +49,8 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 - **The diagnostic log gives away less.** Hidden names are now only numbered (`<private 2>`). Before, each showed its length and a short code, which could be enough to guess a city. If you posted a log from an earlier version and mind that, remove it there.
 - A server that answers very slowly can no longer keep the weather or the update check waiting for hours: they give up after about a minute and try again later.
 - Assistive tools can't open a list that is switched off, or set a slider to something that isn't a number.
+
+</details>
 
 ## [0.6.0-beta.1] - 2026-12-25
 
@@ -384,7 +407,8 @@ First public release.
 - OLED care: slow pixel shift and night dimming.
 - Pauses while the screen is off or locked; tray menu to hide the clocks or pick monitors; Start with Windows.
 
-[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.6.0-beta.1...HEAD
+[Unreleased]: https://github.com/wallbangz/Overlook/compare/v0.6.0-beta.2...HEAD
+[0.6.0-beta.2]: https://github.com/wallbangz/Overlook/compare/v0.6.0-beta.1...v0.6.0-beta.2
 [0.6.0-beta.1]: https://github.com/wallbangz/Overlook/compare/v0.5.1...v0.6.0-beta.1
 [0.5.1]: https://github.com/wallbangz/Overlook/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wallbangz/Overlook/compare/v0.4.0...v0.5.0
