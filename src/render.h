@@ -259,7 +259,6 @@ private:
     std::vector<std::pair<wchar_t, ComPtr<ID2D1Geometry>>> iconGeo_;   // built once per icon, in icon units
     ComPtr<ID2D1StrokeStyle> roundCaps_;
     bool CreateDevices();
-    void DrawShadowLayer(ID2D1Bitmap1* text, const ShadowLayer& layer, bool darkText);
     void CommitFailed(HRESULT hr);   // logs; sets lost_ when the device is invalid
     bool lost_ = false;
     struct BackdropImage { ComPtr<ID2D1Bitmap1> bmp; double L = 0, T = 0, R = 0, B = 0; bool tile = false; };   // ShowBackdrop

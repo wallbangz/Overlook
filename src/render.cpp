@@ -6,10 +6,10 @@
 #include "weatherline.h"
 #include "../res/resource.h"
 #include <d2d1_1helper.h>
-#include <d2d1effects.h>
 #include <d3d11.h>
 #include <cmath>
 #include <algorithm>
+#include <initializer_list>
 #include <numeric>
 #include <vector>
 
@@ -689,6 +689,107 @@ void ClockRenderer::ReleaseTarget(HWND hwnd) {
     if (dcomp_ && targets_.size() != n) dcomp_->Commit();
 }
 
+namespace {
+// Blurs a w x h picture with a Gaussian of `sigma` px; outside it is 0. `t`: a second buffer of the same size.
+void Blur(std::vector<float>& a, std::vector<float>& t, int w, int h, float sigma) {
+    if (sigma < 0.2f) return;
+    std::vector<float> line, sum((size_t)w);
+    if (sigma < 3) {   // the curve itself, across and then down
+        const int r = (int)std::ceil(3 * sigma);
+        std::vector<float> k((size_t)r + 1);
+        float all = 0;
+        for (int i = 0; i <= r; ++i) { k[i] = std::exp(-(float)(i * i) / (2 * sigma * sigma)); all += i ? 2 * k[i] : k[i]; }
+        for (float& v : k) v /= all;
+        line.assign((size_t)w + 2 * r, 0.f);
+        for (int y = 0; y < h; ++y) {
+            const float* const from = a.data() + (size_t)y * w;
+            float* const to = t.data() + (size_t)y * w;
+            std::copy(from, from + w, line.begin() + r);
+            const float* const mid = line.data() + r;
+            for (int x = 0; x < w; ++x) to[x] = mid[x] * k[0];
+            for (int i = 1; i <= r; ++i) for (int x = 0; x < w; ++x) to[x] += (mid[x - i] + mid[x + i]) * k[i];
+        }
+        for (int y = 0; y < h; ++y) {
+            float* const to = a.data() + (size_t)y * w;
+            std::fill(to, to + w, 0.f);
+            for (int i = std::max(-r, -y); i <= std::min(r, h - 1 - y); ++i) {
+                const float* const from = t.data() + (size_t)(y + i) * w;
+                const float v = k[std::abs(i)];
+                for (int x = 0; x < w; ++x) to[x] += from[x] * v;
+            }
+        }
+        return;
+    }
+    // Three running averages, each way, come within 1% of the curve and cost the same however wide it is. Their widths
+    // are odd, and differ by 2 where that gets nearer to `sigma`.
+    const double ideal = std::sqrt(4.0 * sigma * sigma + 1);
+    int low = (int)ideal;
+    if (low % 2 == 0) --low;
+    const int lows = (int)std::lround((12.0 * sigma * sigma - 3.0 * low * low - 12.0 * low - 9) / (-4.0 * low - 4));
+    for (int pass = 0; pass < 3; ++pass) {
+        const int r = (pass < lows ? low : low + 2) / 2;
+        const float share = 1.f / (float)(2 * r + 1);
+        line.assign((size_t)w + 2 * r + 1, 0.f);
+        for (int y = 0; y < h; ++y) {
+            const float* const from = a.data() + (size_t)y * w;
+            float* const to = t.data() + (size_t)y * w;
+            std::copy(from, from + w, line.begin() + r + 1);   // line[x] leaves as line[x + 2r + 1] comes in
+            double run = 0;
+            for (int x = 0; x < std::min(r, w); ++x) run += from[x];
+            for (int x = 0; x < w; ++x) {
+                run += (x + r < w ? from[x + r] : 0.f) - line[x];
+                to[x] = (float)run * share;
+            }
+        }
+        std::fill(sum.begin(), sum.end(), 0.f);
+        for (int y = -r; y < h; ++y) {
+            if (y + r < h) { const float* const in = t.data() + (size_t)(y + r) * w; for (int x = 0; x < w; ++x) sum[x] += in[x]; }
+            if (y - r - 1 >= 0) { const float* const out = t.data() + (size_t)(y - r - 1) * w; for (int x = 0; x < w; ++x) sum[x] -= out[x]; }
+            if (y < 0) continue;
+            float* const to = a.data() + (size_t)y * w;
+            for (int x = 0; x < w; ++x) to[x] = sum[x] * share;
+        }
+    }
+}
+
+// Lays the shadow of what is drawn in `text` (premultiplied BGRA, W x H) over `shade` (opacity 0..1): these layers.
+void AddShadow(std::vector<float>& shade, const std::vector<BYTE>& text, int W, int H, std::initializer_list<ShadowLayer> layers, float px) {
+    auto ink = [&](int x, int y) { return text[((size_t)y * W + x) * 4 + 3]; };
+    int left = W, top = H, right = -1, bottom = -1;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x)
+            if (ink(x, y)) { left = std::min(left, x); right = std::max(right, x); top = std::min(top, y); bottom = y; }
+    if (right < 0) return;
+    std::vector<float> a, t;
+    for (const ShadowLayer& layer : layers) {
+        if (layer.opacity <= 0) continue;
+        // Only as far as it reaches: most of a frame has no text near.
+        const float sigma = (float)layer.blur * px, down = (float)layer.offsetY * px;
+        const int reach = (int)std::ceil(3 * sigma) + 2;
+        const int x0 = std::max(0, left - reach), x1 = std::min(W, right + reach + 1), y0 = std::max(0, top - reach), y1 = std::min(H, bottom + reach + 1);
+        const int w = x1 - x0, h = y1 - y0;
+        a.assign((size_t)w * h, 0.f);
+        t.resize(a.size());
+        for (int y = top; y <= bottom; ++y)
+            for (int x = left; x <= right; ++x) a[(size_t)(y - y0) * w + (x - x0)] = (float)ink(x, y) / 255.f;
+        Blur(a, t, w, h, sigma);
+        const int whole = (int)std::floor(down);
+        const float part = down - (float)whole, gain = (float)layer.gain, opacity = (float)layer.opacity;
+        for (int y = 0; y < h; ++y) {
+            const int at = y0 + y + whole;   // this row lands here, `part` of it on the next one
+            if (at < 0 || at >= H) continue;
+            const float* const here = a.data() + (size_t)y * w;
+            const float* const above = y ? here - w : here;
+            float* const to = shade.data() + (size_t)at * W + x0;
+            for (int x = 0; x < w; ++x) {
+                const float v = std::min((here[x] * (1 - part) + above[x] * part) * gain, 1.f) * opacity;
+                to[x] += v * (1 - to[x]);
+            }
+        }
+    }
+}
+}  // namespace
+
 ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF color, bool darkText,
                                                bool drawDate, UINT32 timeMask, bool drawWeather, bool drawMedia,
                                                const RECT* part, UINT32 weatherFrom, UINT32 weatherTo) {
@@ -704,7 +805,6 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     ComPtr<ID2D1Bitmap1> textBmp, linesBmp, frame;
     if (apart && FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, bp, &linesBmp))) return nullptr;
     if (FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, bp, &textBmp))) return nullptr;
-    if (FAILED(offDc_->CreateBitmap(D2D1::SizeU(W, H), nullptr, 0, bp, &frame))) return nullptr;
 
     offDc_->SetDpi(f.dpi, f.dpi);
     offDc_->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -728,7 +828,7 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
         if (weatherTo < weatherLen) f.weather->SetDrawingEffect(clear.Get(), { weatherTo, weatherLen - weatherTo });
     }
 
-    // 1) Text on its own layer (the shadow effect's input).
+    // 1) The text, in a bitmap of its own.
     offDc_->SetTarget(textBmp.Get());
     if (part) offDc_->SetTransform(D2D1::Matrix3x2F::Translation(-part->left * 96.f / f.dpi, -part->top * 96.f / f.dpi));
     offDc_->BeginDraw();
@@ -782,64 +882,42 @@ ComPtr<ID2D1Bitmap1> ClockRenderer::RenderFrame(const FrameLayout& f, COLORREF c
     if (cut) f.weather->SetDrawingEffect(nullptr, { 0, weatherLen });
     offDc_->SetTransform(D2D1::Matrix3x2F::Identity());
 
-    // 2) Shadow + text = the finished frame.
+    offDc_->SetTarget(nullptr);
+    if (SUCCEEDED(hr) && !shadow) return textBmp;
+
+    // 2) Its shadow, under it. Blurred here and not by Direct2D's effects: on the software device those cost over ten
+    // times as much, and their shaders and buffers stay in memory.
+    std::vector<BYTE> px, over;
+    if (SUCCEEDED(hr) && (!ReadFrame(textBmp.Get(), px) || (apart && !ReadFrame(linesBmp.Get(), over)))) hr = E_FAIL;
     if (SUCCEEDED(hr)) {
-        offDc_->SetTarget(frame.Get());
-        offDc_->BeginDraw();
-        offDc_->Clear(D2D1::ColorF(0, 0, 0, 0));
+        std::vector<float> shade((size_t)W * H, 0.f);
+        const float k = f.dpi / 96.f;
         if (layers) {
-            // The wide layers first, so that no line's glow lies over another's edge.
             const ShadowPair big = ShadowOf(f.timeSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
             const ShadowPair fine = ShadowOf(f.lineSize, f.shadowOpacity, f.shadowBlur, f.shadowOffsetY, f.legibility);
-            ID2D1Bitmap1* time = timeMask ? textBmp.Get() : nullptr;
-            ID2D1Bitmap1* rest = apart ? linesBmp.Get() : timeMask ? nullptr : textBmp.Get();
-            if (time) DrawShadowLayer(time, big.wide, darkText);
-            if (rest) DrawShadowLayer(rest, fine.wide, darkText);
-            if (time) DrawShadowLayer(time, big.tight, darkText);
-            if (rest) DrawShadowLayer(rest, fine.tight, darkText);
-        } else if (shadow) {
-            ComPtr<ID2D1Effect> fx;
-            if (SUCCEEDED(offDc_->CreateEffect(CLSID_D2D1Shadow, &fx))) {
-                // Dark shadow under light text; a faint light halo under dark text.
-                const float a = (float)(f.shadowOpacity / 100.0);
-                const D2D1_VECTOR_4F c = darkText ? D2D1::Vector4F(1, 1, 1, a * 0.6f) : D2D1::Vector4F(0, 0, 0, a);
-                fx->SetInput(0, textBmp.Get());
-                fx->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, (float)f.shadowBlur);
-                fx->SetValue(D2D1_SHADOW_PROP_COLOR, c);
-                offDc_->DrawImage(fx.Get(), D2D1::Point2F(0, (float)f.shadowOffsetY));
+            const ShadowPair& first = timeMask ? big : fine;
+            AddShadow(shade, px, W, H, { first.wide, first.tight }, k);
+            if (apart) AddShadow(shade, over, W, H, { fine.wide, fine.tight }, k);
+        } else {
+            AddShadow(shade, px, W, H, { { f.shadowBlur, f.shadowOpacity / 100.0, 1, f.shadowOffsetY } }, k);
+        }
+        // Dark under light text; a fainter light halo under dark text.
+        const float strength = !darkText ? 1.f : layers ? 0.8f : 0.6f, tone = darkText ? 1.f : 0.f;
+        for (size_t i = 0; i < shade.size(); ++i) {
+            BYTE* const p = &px[i * 4];
+            const BYTE* const o = apart ? &over[i * 4] : nullptr;
+            if (!o && shade[i] <= 0) continue;
+            const float keep = o ? 1 - (float)o[3] / 255.f : 1.f;
+            const float under = shade[i] * strength * (1 - (float)p[3] / 255.f);
+            for (int c = 0; c < 4; ++c) {
+                const float v = ((float)p[c] + under * (c == 3 ? 255.f : tone * 255.f)) * keep + (o ? (float)o[c] : 0.f);
+                p[c] = (BYTE)std::min(v + 0.5f, 255.f);
             }
         }
-        offDc_->DrawImage(textBmp.Get());
-        if (apart) offDc_->DrawImage(linesBmp.Get());
-        hr = offDc_->EndDraw();
+        hr = offDc_->CreateBitmap(D2D1::SizeU(W, H), px.data(), (UINT32)W * 4, bp, &frame);
     }
-    offDc_->SetTarget(nullptr);
     if (FAILED(hr)) { Log(L"frame draw failed 0x%08X", hr); return nullptr; }
     return frame;
-}
-
-// One layer of the shadow of what is drawn in `text`, onto the current target.
-void ClockRenderer::DrawShadowLayer(ID2D1Bitmap1* text, const ShadowLayer& layer, bool darkText) {
-    ComPtr<ID2D1Effect> blur, gain, fade;
-    if (layer.opacity <= 0 || FAILED(offDc_->CreateEffect(CLSID_D2D1Shadow, &blur))) return;
-    const float tone = darkText ? 1.f : 0.f;   // dark under light text; a fainter light halo under dark text
-    const float opacity = (float)(layer.opacity * (darkText ? 0.8 : 1.0));
-    const D2D1_POINT_2F at = { 0, (float)layer.offsetY };
-    blur->SetInput(0, text);
-    blur->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, (float)layer.blur);
-    const bool plain = layer.gain <= 1;
-    blur->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(tone, tone, tone, plain ? opacity : 1.f));
-    if (plain) { offDc_->DrawImage(blur.Get(), at); return; }
-    // Strengthened up to solid, then faded. In half floats: the gain would make the steps of 8 bits visible.
-    if (FAILED(offDc_->CreateEffect(CLSID_D2D1ColorMatrix, &gain)) || FAILED(offDc_->CreateEffect(CLSID_D2D1ColorMatrix, &fade))) return;
-    auto alpha = [](float a) { return D2D1::Matrix5x4F(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, a, 0, 0, 0, 0); };
-    gain->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, alpha((float)layer.gain));
-    gain->SetValue(D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT, TRUE);
-    fade->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, alpha(opacity));
-    for (ID2D1Effect* e : { blur.Get(), gain.Get(), fade.Get() }) e->SetValue(D2D1_PROPERTY_PRECISION, D2D1_BUFFER_PRECISION_16BPC_FLOAT);
-    gain->SetInputEffect(0, blur.Get());
-    fade->SetInputEffect(0, gain.Get());
-    offDc_->DrawImage(fade.Get(), at);
 }
 
 bool ClockRenderer::ReadFrame(ID2D1Bitmap1* bmp, std::vector<BYTE>& px) {
