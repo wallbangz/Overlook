@@ -49,7 +49,7 @@ Overlook is new. If you try it, please [tell me how it went](#feedback).
 
 ## Coming in 0.6.0
 
-New weather effects, a Paper style and corner positions. Most of it is in the [beta](https://github.com/wallbangz/Overlook/releases/tag/v0.6.0-beta.1) already. The sound and the gliding clock are only in the video.
+New weather effects, a Paper style and corner positions. Most of it is in the [beta](https://github.com/wallbangz/Overlook/releases/tag/v0.6.0-beta.2) already. The sound and the gliding clock are only in the video.
 
 https://github.com/user-attachments/assets/695ec91f-ec39-442c-8f87-3d1e9282b682
 
