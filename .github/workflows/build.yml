@@ -52,6 +52,13 @@ jobs:
           Copy-Item bin\Overlook.exe, bin\OFL.txt, LICENSE, README.md dist\
           Compress-Archive -Path dist\* -DestinationPath Overlook.zip -Force
 
+      # A published release can't be corrected (immutable releases), so what is in the zip is checked before there is one.
+      - name: Check the zip
+        shell: pwsh
+        env:
+          REF: ${{ github.ref }}
+        run: .github/scripts/check-zip.ps1 -Zip Overlook.zip -Exe bin\Overlook.exe -Ref $env:REF
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: Overlook
