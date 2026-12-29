@@ -169,18 +169,18 @@ The [README](../README.md) covers installing and the main settings. This page ha
 
 This version next to the last one, 0.5.1 → 0.6.0. Both are measured in one go by the same script, on one PC with an NVIDIA card. CPU is in % of one core. The desktop's share is all of Windows' own drawing (DWM), which works harder whenever anything on the screen moves. Memory is what Overlook has committed, most of it paged out.
 
-On a 2560 × 1440 screen at 240 Hz:
+On a 2560 × 1440 screen at 240 Hz, over a black background:
 
 | | Overlook's CPU | The desktop's CPU | Overlook's memory |
 | --- | --- | --- | --- |
-| No effect | 0.09 → 0.08 | 1.9 → 1.8 | 35 → 34 MB |
-| Clouds | 0.00 → 0.00 | 18.3 → 18.1 | 35 → 39 MB |
-| Fog | 0.00 → 0.00 | 23.9 → 23.1 | 33 → 34 MB |
-| Rain | 5.65 → 1.02 | 21.1 → 21.8 | 99 → 94 MB |
-| Thunderstorm | 4.84 → 0.94 | 21.6 → 20.8 | 110 → 95 MB |
-| Snow | 0.00 → 1.06 | 26.7 → 20.7 | 51 → 91 MB |
-| Sun (new) | 0.09 | 2.6 | 33 MB |
-| Moon (new) | 0.07 | 1.6 | 34 MB |
+| No effect | 0.10 → 0.05 | 0.0 → 0.1 | 34 → 23 MB |
+| Clouds | 0.00 → 0.00 | 11.6 → 11.6 | 36 → 27 MB |
+| Fog | 0.00 → 0.00 | 11.5 → 13.3 | 28 → 23 MB |
+| Rain | 7.01 → 1.13 | 13.2 → 14.1 | 101 → 91 MB |
+| Thunderstorm | 6.78 → 1.11 | 15.0 → 13.6 | 104 → 82 MB |
+| Snow | 0.00 → 1.07 | 15.9 → 13.1 | 49 → 92 MB |
+| Sun (new) | 0.06 | 1.0 | 23 MB |
+| Moon (new) | 0.05 | 0.2 | 24 MB |
 
 On a 3840 × 2160 (4K) screen at 60 Hz:
 
@@ -195,4 +195,4 @@ On a 3840 × 2160 (4K) screen at 60 Hz:
 | Sun (new) | 0.09 | 0.2 | 29 MB |
 | Moon (new) | 0.08 | 0.1 | 33 MB |
 
-Each number is the middle one of three runs of 20 seconds to 2 minutes, so small differences mean nothing. The two screens were measured at different times, the 4K one with the other off, so compare the versions within a table rather than one table with the other.
+Each number is the middle one of five runs (three on the 4K screen) of 20 seconds to 2 minutes, so small differences mean nothing. The two screens were measured on different days, the 4K one with an earlier build of 0.6.0 and the other screen off, so compare the versions within a table rather than one table with the other.
