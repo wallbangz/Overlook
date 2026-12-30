@@ -4,7 +4,7 @@ What changed in each version of Overlook. Each release on GitHub shows its secti
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-30
+## [0.6.0] - 2026-12-31
 
 New places for the clock, text that rolls when it changes, profiles, a sun and a moon, and rain that costs much less. Your settings from 0.5.1 carry over; some are on another page than before.
 
